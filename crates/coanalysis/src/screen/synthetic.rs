@@ -486,6 +486,21 @@ impl Panels {
         figures.push((format!("a label given in {n}, never allowed"), Some(n == 0)));
     }
 
+    /// At least `least` of 100 must meet `problem`. A gate on 100 drawn pairs cannot stop
+    /// every panel, so the number stopped and the labels given are reported.
+    fn mostly_caught(&self, problem: Problem, least: usize, figures: &mut Figures) {
+        let all = self.reports.len();
+        let met = |r: &&Report| r.problems().contains(&problem);
+        let met = self.reports.iter().filter(met).count();
+        figures.push((
+            format!("\"{}\" in {met} of {all}, {least}% needed", problem.text()),
+            Some(100 * met >= least * all),
+        ));
+        let labelled = |r: &&Report| r.methods.iter().any(|m| m.label.is_some());
+        let n = self.reports.iter().filter(labelled).count();
+        figures.push((format!("a label given in {n}"), None));
+    }
+
     /// No method may get a label that shows a gain in more than 1.7 of 100.
     fn seldom_shows_a_gain(&self, figures: &mut Figures) {
         for arm in Arm::METHODS {
@@ -724,7 +739,7 @@ fn judged(row: Row, world: &World, effort: &Effort, figures: &mut Figures) {
             }; 2];
             let panels = Panels::new(world, models, effort, &truly);
             panels.random_yes(figures);
-            panels.caught(Problem::RandomAccepted, figures);
+            panels.mostly_caught(Problem::RandomAccepted, 95, figures);
         }
         Row::LenientAndStrict => {
             let lenient = Simulated {

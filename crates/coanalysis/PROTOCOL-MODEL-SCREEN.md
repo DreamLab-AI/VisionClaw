@@ -211,6 +211,9 @@ every pair alike, by the binomial distribution:
 |---|---|---|---|---|---|---|---|
 | the joint gate passes | 100.0% | 99.7% | 91.3% | 55.3% | 16.3% | 2.1% | 0.1% |
 
+A gate on 100 pairs cannot stop every pair of lenient models. Of 6,000 simulated panels in which both models say yes to
+the same 40% of random pairs, with 1% of quotes wrong, 11 passed (0.18%; the binomial distribution gives 0.20%).
+
 | Answers that change when the sides are swapped | 5% | 10% | 15% | 20% |
 |---|---|---|---|---|
 | one model passes | 100.0% | 99.4% | 89.4% | 57.6% |
