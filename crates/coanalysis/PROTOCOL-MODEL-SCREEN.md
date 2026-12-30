@@ -185,7 +185,9 @@ method's pairs, 30% of NL's and 10% of random ones, then with yes to 90%, 70%, 5
 | fewer yeses | 99.8% | 97.7% | 90.3% | 55.0% | 7.1% |
 | more yeses | 99.5% | 93.7% | 74.9% | 19.2% | 0.1% |
 
-So the gate holds back a model that invents one quote in twenty, and is meant to. QUOTETRIAL
+So the gate holds back a model that invents one quote in twenty, and is meant to. In the two trials on made-up pages, with
+real calls, all 51 yeses with the texts had both quotes found. In the second, one model changed its answer on 2 of 6 pairs
+when the sides were swapped, which would fail the third gate. Six pairs say little, and no gate was moved for it.
 
 ## 9. The models and how they are asked
 * **Models:** `claude-opus-5-6` and `claude-sonnet-5-6`, each once per request. Effort medium. Temperature: not settable.
