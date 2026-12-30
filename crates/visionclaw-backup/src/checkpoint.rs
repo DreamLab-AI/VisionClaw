@@ -21,6 +21,7 @@
 //! folder only counts as complete when its name matches the pattern *and* its
 //! sidecar parses. [`write()`] keeps the newest [`KEEP`] complete checkpoints.
 
+use crate::regular;
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 use oxigraph::store::Store;
@@ -208,7 +209,7 @@ pub fn list(dir: &Path) -> Result<Vec<Checkpoint>> {
         if !is_checkpoint_name(&name) || !entry.path().join(STORE_SUBDIR).is_dir() {
             continue;
         }
-        let Ok(bytes) = fs::read(entry.path().join(SIDECAR_FILE)) else {
+        let Ok(bytes) = regular::read_small(&entry.path().join(SIDECAR_FILE)) else {
             continue;
         };
         let Ok(sidecar) = serde_json::from_slice::<Sidecar>(&bytes) else {

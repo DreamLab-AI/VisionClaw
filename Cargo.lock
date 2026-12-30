@@ -6550,6 +6550,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "libc",
  "oxigraph",
  "rusqlite",
  "serde",

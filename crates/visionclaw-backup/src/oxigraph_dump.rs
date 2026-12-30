@@ -1,5 +1,6 @@
 //! N-Quads dump and reload of an Oxigraph store.
 
+use crate::regular;
 use anyhow::{bail, Context, Result};
 use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::{GraphNameRef, NamedNodeRef};
@@ -107,7 +108,8 @@ pub(crate) fn dump(store_dir: &Path, out: &Path, access: Access) -> Result<DumpF
 pub(crate) fn load(dump: &Path, store_dir: &Path) -> Result<u64> {
     let store = Store::open(store_dir)
         .with_context(|| format!("creating Oxigraph store {}", store_dir.display()))?;
-    let reader = BufReader::new(File::open(dump)?);
+    let reader =
+        BufReader::new(regular::open(dump).with_context(|| format!("opening {}", dump.display()))?);
     // Parsed here and handed over as quads: the store's own loaders give blank nodes new
     // labels, and the restored graph has to be the dumped one.
     store
@@ -133,7 +135,7 @@ fn check_provenance(store: &Store, dump: &Path) -> Result<u64> {
     // The dump's statements go through a store of their own, so that both sides hold each term
     // as Oxigraph keeps it.
     let dumped = Store::new()?;
-    let file = File::open(dump).with_context(|| format!("opening {}", dump.display()))?;
+    let file = regular::open(dump).with_context(|| format!("opening {}", dump.display()))?;
     for quad in RdfParser::from_format(RdfFormat::NQuads).for_reader(BufReader::new(file)) {
         let quad = quad.with_context(|| format!("reading {}", dump.display()))?;
         if quad.graph_name.as_ref() == GraphNameRef::from(graph) {

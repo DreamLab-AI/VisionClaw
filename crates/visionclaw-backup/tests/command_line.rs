@@ -7,14 +7,17 @@ use oxigraph::store::Store;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use visionclaw_backup::{checkpoint, MANIFEST_FILE, REQUIRED_SQLITE};
 
 const DEST: &str = "VISIONCLAW_BACKUP_DEST";
 const CHECKPOINTS: &str = "VISIONCLAW_BACKUP_CHECKPOINT_DIR";
 const OXIGRAPH: &str = "VISIONCLAW_BACKUP_OXIGRAPH_DIR";
+/// How long a call of the tool may take. One that waits for something fails its test.
+const TIME_LIMIT: Duration = Duration::from_secs(60);
 const UNIT: &str = include_str!("../../../scripts/systemd/visionclaw-backup.service.example");
 
 struct Site {
@@ -111,13 +114,25 @@ impl Site {
 
     /// Runs the tool with these variables and no others that it knows.
     fn run(&self, vars: &[(&str, &Path)], args: &[&str]) -> Said {
-        let out = Command::new(env!("CARGO_BIN_EXE_visionclaw-backup"))
+        let mut tool = Command::new(env!("CARGO_BIN_EXE_visionclaw-backup"))
             .current_dir(self.root.path())
             .env_clear()
             .envs(vars.iter().copied())
             .args(args)
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .expect("run the tool");
+        let started = Instant::now();
+        while tool.try_wait().expect("look at the tool").is_none() {
+            if started.elapsed() > TIME_LIMIT {
+                tool.kill().expect("stop the tool");
+                tool.wait().expect("the end of the tool");
+                panic!("{args:?} did not end within {TIME_LIMIT:?}");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let out = tool.wait_with_output().expect("what the tool printed");
         Said {
             ok: out.status.success(),
             code: out.status.code(),
@@ -534,7 +549,7 @@ fn runs_that_are_passed_over_are_named_with_the_reason() {
     assert_eq!(site.runs().len(), before + 1);
 
     // With `--allow-empty` nothing is removed, and the same folders are named.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::thread::sleep(Duration::from_millis(1100));
     let said = site
         .run(
             &[],
@@ -704,4 +719,129 @@ fn a_folder_name_cannot_add_a_line_to_the_drop_warning() {
         .run(&[], &[&TYPED[..], &["--keep", "1"]].concat())
         .passed(&["of the 5000 in", "nas/2020\\n101T000000Z\n", "pruned"]);
     assert!(!said.text.contains("2020\n"), "{}", said.text);
+}
+
+fn make_pipe(path: &Path) {
+    let made = Command::new("mkfifo").arg(path).status().expect("mkfifo");
+    assert!(made.success(), "{}", path.display());
+}
+
+/// Puts a pipe in the place of the file `path`.
+fn swap_for_pipe(path: &Path) {
+    fs::remove_file(path).expect("remove");
+    make_pipe(path);
+}
+
+#[test]
+fn a_manifest_that_is_not_a_file_or_far_too_large_is_named_and_does_not_hold_up_the_backup() {
+    let site = Site::new(5, 5);
+    for day in 1..=7 {
+        site.run(&[], &TYPED).passed(&[]);
+        site.age_run(&format!("2020010{day}T000000Z"), Some(5));
+    }
+    let manifest = |day: u8| site.path(&format!("nas/2020010{day}T000000Z/{MANIFEST_FILE}"));
+    swap_for_pipe(&manifest(1));
+    make_pipe(&site.path("pipe"));
+    fs::remove_file(manifest(2)).expect("remove");
+    symlink(site.path("pipe"), manifest(2)).expect("link");
+    fs::remove_file(manifest(3)).expect("remove");
+    symlink("/dev/null", manifest(3)).expect("link");
+    fs::remove_file(manifest(4)).expect("remove");
+    fs::create_dir(manifest(4)).expect("mkdir");
+    fs::File::create(manifest(5))
+        .and_then(|file| file.set_len((16 << 20) + 1))
+        .expect("a manifest of more than 16 MiB");
+    // A link to a regular file is as good as the file: run 7 counts, and run 6 goes.
+    fs::rename(manifest(7), site.path("elsewhere.json")).expect("move");
+    symlink(site.path("elsewhere.json"), manifest(7)).expect("link");
+
+    let said = site.run(&[], &[&TYPED[..], &["--keep", "2"]].concat());
+    let said = said.passed(&["20200106T000000Z"]);
+    let warnings: Vec<&str> = said
+        .text
+        .lines()
+        .filter(|line| line.contains("WARNING"))
+        .collect();
+    assert_eq!(warnings.len(), 5, "{}", said.text);
+    for (day, reason) in [
+        (1, "not a regular file"),
+        (2, "not a regular file"),
+        (3, "not a regular file"),
+        (4, "not a regular file"),
+        (5, "larger than 16 MiB"),
+    ] {
+        let run = format!("2020010{day}T000000Z was not counted and not removed");
+        assert!(
+            warnings
+                .iter()
+                .any(|line| line.contains(&run) && line.contains(reason)),
+            "{run}: {reason}\n{}",
+            said.text
+        );
+    }
+    let runs = site.runs();
+    assert_eq!(runs.len(), 7, "{runs:?}");
+    assert!(!runs.contains(&"20200106T000000Z".to_owned()), "{runs:?}");
+}
+
+#[test]
+fn a_run_whose_manifest_is_a_pipe_is_refused_with_that_reason() {
+    let site = Site::new(5, 5);
+    for stamp in ["20200101T000000Z", "20200102T000000Z"] {
+        site.run(&[], &TYPED).passed(&[]);
+        site.age_run(stamp, None);
+    }
+    swap_for_pipe(&site.path("nas/20200102T000000Z/manifest.json"));
+    for (run, wanted) in [("nas/20200102T000000Z", false), ("nas", true)] {
+        for args in [
+            &["verify", "--run", run][..],
+            &["restore", "--run", run, "--target", "restored"],
+        ] {
+            let said = site.run(&[], args);
+            assert_eq!(said.ok, wanted, "{}", said.text);
+            said.says(&["20200102T000000Z", "not a regular file"]);
+        }
+    }
+}
+
+#[test]
+fn a_pipe_among_the_files_of_a_run_is_refused_and_a_link_to_a_file_is_not() {
+    let site = Site::new(5, 5);
+    site.run(&[], &TYPED).passed(&[]);
+    let run = "20200101T000000Z";
+    site.age_run(run, None);
+    let run = format!("nas/{run}");
+    let verify = ["verify", "--run", &run];
+    let restore = ["restore", "--run", &run, "--target", "restored"];
+    for name in ["oxigraph.nq", "settings.sqlite3"] {
+        let file = site.path(&run).join(name);
+        fs::rename(&file, site.path(name)).expect("move");
+        make_pipe(&file);
+        let reason = format!("{name}: not a regular file");
+        site.run(&[], &verify).refused(&[&reason]);
+        site.run(&[], &restore).refused(&[&reason]);
+        assert!(!site.path("restored").exists());
+        fs::remove_file(&file).expect("remove");
+        symlink(site.path(name), &file).expect("link");
+    }
+    site.run(&[], &verify).passed(&[]);
+    site.run(&[], &restore).passed(&[]);
+}
+
+#[test]
+fn a_checkpoint_whose_sidecar_is_a_pipe_is_passed_over() {
+    let site = Site::new(5, 5);
+    let newer = site.path("checkpoints/checkpoint-29990101T000000000Z");
+    fs::create_dir_all(newer.join("store")).expect("mkdir");
+    make_pipe(&newer.join(checkpoint::SIDECAR_FILE));
+    let args = [
+        "backup",
+        "--data-dir",
+        "data",
+        "--checkpoint-dir",
+        "checkpoints",
+        "--dest",
+        "nas",
+    ];
+    site.run(&[], &args).passed(&["5 statements"]);
 }
