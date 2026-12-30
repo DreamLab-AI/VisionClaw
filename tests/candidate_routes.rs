@@ -1855,8 +1855,9 @@ const MORE_WORK: std::time::Duration = std::time::Duration::from_millis(4);
 /// took 127 ms and more on that thread. It is wider, because in some runs the kernel uses the thread
 /// for 5 to 16 ms once. On a machine with more than one memory node it goes through the memory of a
 /// process now and then (`kernel.numa_balancing`), on whichever thread has used enough processor time.
-/// The room's thread has when it has worked for half a second, some 15 s after it began; it does as often in
-/// runs where no question is ever shown (ADR-2282, point 7). It is less than the 33 ms between two rounds.
+/// The room's thread has at about 0.5 s and again at about 1.0 s of its own work: in this test the first
+/// falls where a question is shown and the second after it was taken back. It does as often in runs
+/// where no question is ever shown (ADR-2282, point 7). It is less than the 33 ms between two rounds.
 ///
 /// The gap that this leaves: work of 4 to 30 ms in fewer than half of the seconds would pass.
 const MORE_WORK_ONCE: std::time::Duration = std::time::Duration::from_millis(30);
@@ -2218,7 +2219,8 @@ async fn a_question_does_not_hold_up_the_room() {
         Verdict::HeldUp(how) => panic!("{how}; the numbers are above"),
         Verdict::TooBusy => panic!(
             "this machine was too busy to measure pauses, twice: they were long without a question \
-             too. This does not say that the code is slow; run it again on a quieter machine"
+             too. If only the first 'before' above is short, the room may stay held up after a question \
+             is taken back; otherwise run it again on a quieter machine"
         ),
     }
 }
