@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: f3e9547b71c4db232620aab61488961b007fe5d9
+verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -54,6 +54,7 @@ still node-only. This source check does not establish headset acceptance.
    - **F4, F8, locks.** No grab starts while an arrangement ease is in flight (the first room entry eases with no dim). While any node is held a link press, the HUD Front action and a box grip on the holding volume move no volume.
    - **F6.** The double-click state is per hand, so interleaved presses do not defeat a double-click and a hand-off to the other hand grabs.
    - **F7.** The hand-local catch offset (lateral x / y, depth) is stored at grab and applied by the drive, so a node caught up to 5 cm off the aim axis no longer snaps onto it.
+   - **Depth control (2026-12-30).** The holding wand's vertical primary axis changes depth, bounded by the existing minimum and room reach. Lateral offset and the other hand are independent. The same axis cannot fly until released. The shared drag still uses ADR-2263's movement and time thresholds. The orange selection label now shows an attributed phrase for a matching ontology page in the local trial. The ordinary title and HUD identify the node.
 8. **Edge opacity rises and falls over one minute** (updated 2026-12-30). All four relation styles move together on a cosine curve. The shader reduces alpha by up to 80% while keeping the tint steady. Modulating both once left only 4% of the original strength. Near cylinders and far ribbons share the period and depth through `NodeLod.EDGE_FLOW_PARAMS`. Sixty seconds divides Godot’s 3600-second clock rollover exactly. Reduced motion sets the depth to zero.
 
 ## Consequences
@@ -101,6 +102,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D7 F8: while a node is held, a link press and HUD Front move no volume, and a box grip does not move the holding volume (`graph_scene.gd:624`, `test_grab_client.gd:660`)
 - D7 F6: double-click state is per hand (`graph_scene.gd:1150-1151`, `test_grab_client.gd:698`)
 - D7 F7: the hand-local catch offset is stored at grab and applied by the drive (`graph_scene.gd:5102-5107`)
+- D7 (2026-12-30). `test_grab_client.gd` checks pull, push, neutral return, the other hand, phrase lookup and clearing a stale match.
 - D8 (2026-12-30). `test_instance_color_space.gd` samples the shared shader on OpenGL at 0, 15, 30, 45 and 60 seconds. With pulse and style dimming neutralised, the relative alpha is 1, 0.6, 0.2, 0.6 and 1. The tint remains steady.
 - 2026-11-05 note: a topology change releases grabs on that connection; links plus endpoint markers are capped at 512 instances (`graph_scene.gd`, `xr-client/rust/src/render_store_pack.rs:793`)
 - 2026-11-10 note: a socket swap releases grabs first, on the old socket (`graph_scene.gd`, `test_grab_client.gd:756`)
