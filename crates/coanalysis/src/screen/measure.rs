@@ -27,12 +27,20 @@ pub struct Judged {
 /// What one arm has over another.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Gain {
+    #[serde(serialize_with = "three_decimals")]
     /// The gain, with one success and one failure added to each share.
     pub value: f64,
+    #[serde(serialize_with = "three_decimals")]
     /// The gain less [`Z`] standard errors.
     pub lower: f64,
+    #[serde(serialize_with = "three_decimals")]
     /// The gain plus as many. It decides nothing.
     pub upper: f64,
+}
+
+/// As published. What is decided, is decided on the whole figure.
+fn three_decimals<S: serde::Serializer>(value: &f64, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_f64((value * 1_000.0).round() / 1_000.0)
 }
 
 /// Pairs and yeses of an arm.
@@ -203,5 +211,18 @@ mod tests {
         assert_eq!(label(0.2, 0.0, &[]), Label::NoDirection);
         let down = [of(0.2), of(-0.1)];
         assert_eq!(label(0.2, 0.2, &[down]), Label::PointsUpward);
+    }
+
+    #[test]
+    fn a_gain_is_published_with_three_decimals() {
+        let gain = Gain {
+            value: 1.0 / 3.0,
+            lower: -0.000_04,
+            upper: 2.0 / 3.0,
+        };
+        let json = serde_json::to_value(gain).unwrap();
+        assert_eq!(json["value"], 0.333);
+        assert_eq!(json["lower"].as_f64().unwrap().abs(), 0.0);
+        assert_eq!(json["upper"], 0.667);
     }
 }

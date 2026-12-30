@@ -104,7 +104,7 @@ impl Simulated {
             (false, false) if similar => self.leniency_if_similar,
             (false, false) => self.leniency,
         };
-        let asked_again = matches!(call.pass, Pass::Again | Pass::Reworded);
+        let asked_again = Pass::REPEATS.contains(&call.pass);
         let changes = asked_again && once.gen::<f64>() < self.changes;
         let yes = (lean < chance) != changes;
         if once.gen::<f64>() < self.rambles {
@@ -150,8 +150,10 @@ pub enum Row {
     FollowsSimilarity,
     /// Models that quote the right words with other marks, capitals and spaces.
     InexactQuotes,
-    /// A model that says yes too easily.
-    Lenient,
+    /// Two models that both say yes too easily, and to the same pairs.
+    TwoLenient,
+    /// One model that says yes too easily beside one that seldom says it.
+    LenientAndStrict,
     /// A model that tosses a coin.
     Coin,
     /// A model that says no to nearly all.
@@ -168,7 +170,7 @@ pub enum Row {
 
 impl Row {
     /// Every row.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Better,
         Self::Moderate,
         Self::NoBetter,
@@ -176,7 +178,8 @@ impl Row {
         Self::SimilarFalseYes,
         Self::FollowsSimilarity,
         Self::InexactQuotes,
-        Self::Lenient,
+        Self::TwoLenient,
+        Self::LenientAndStrict,
         Self::Coin,
         Self::Strict,
         Self::Changeable,
@@ -196,7 +199,8 @@ impl Row {
             Self::SimilarFalseYes => "similar-false-yes",
             Self::FollowsSimilarity => "follows-similarity",
             Self::InexactQuotes => "inexact-quotes",
-            Self::Lenient => "lenient-model",
+            Self::TwoLenient => "two-lenient-models",
+            Self::LenientAndStrict => "lenient-and-strict",
             Self::Coin => "coin-model",
             Self::Strict => "strict-model",
             Self::Changeable => "changeable-model",
@@ -452,6 +456,22 @@ impl Panels {
         ));
     }
 
+    /// The mean share of random pairs that each model says yes to, and that both do.
+    fn random_yes(&self, figures: &mut Figures) {
+        let mean = |of: &dyn Fn(&Report) -> f64| {
+            self.reports.iter().map(of).sum::<f64>() / self.reports.len() as f64
+        };
+        figures.push((
+            format!(
+                "yes to random pairs: {:.2} and {:.2}, both {:.2}",
+                mean(&|r| r.gates[0].random),
+                mean(&|r| r.gates[1].random),
+                mean(&|r| r.joint.random)
+            ),
+            None,
+        ));
+    }
+
     /// Every report must meet `problem`, and no method may get a label.
     fn caught(&self, problem: Problem, figures: &mut Figures) {
         let all = self.reports.len();
@@ -694,14 +714,37 @@ fn judged(row: Row, world: &World, effort: &Effort, figures: &mut Figures) {
             // What rests on similarity alone must get the mark and no label.
             panels.seldom_shows_a_gain(figures);
         }
-        Row::Lenient => {
+        Row::TwoLenient => {
+            let models = [Simulated {
+                accuracy: 0.95,
+                leniency: 0.4,
+                leniency_if_similar: 0.4,
+                shared: 1.0,
+                ..careful
+            }; 2];
+            let panels = Panels::new(world, models, effort, &truly);
+            panels.random_yes(figures);
+            panels.caught(Problem::RandomAccepted, figures);
+        }
+        Row::LenientAndStrict => {
             let lenient = Simulated {
                 accuracy: 0.95,
-                leniency: 0.6,
-                leniency_if_similar: 0.6,
+                leniency: 0.4,
+                leniency_if_similar: 0.4,
                 ..careful
             };
-            caught(lenient, Problem::RandomAccepted, figures);
+            let strict = Simulated {
+                accuracy: 0.6,
+                leniency: 0.01,
+                leniency_if_similar: 0.01,
+                ..careful
+            };
+            // No pair but the known links is right, so no method has a gain.
+            let panels = Panels::new(world, [lenient, strict], effort, &only_known);
+            panels.random_yes(figures);
+            panels.pass_the_gates(95, figures);
+            panels.labels(figures);
+            panels.seldom_shows_a_gain(figures);
         }
         Row::Coin => {
             let coin = Simulated {
@@ -711,7 +754,7 @@ fn judged(row: Row, world: &World, effort: &Effort, figures: &mut Figures) {
                 shared: 0.0,
                 ..careful
             };
-            caught(coin, Problem::RandomAccepted, figures);
+            caught(coin, Problem::Difference, figures);
         }
         Row::Strict => {
             let strict = Simulated {

@@ -480,6 +480,87 @@ fn bench_program(dir: &Path) -> Program {
     stand_in(dir, "")
 }
 
+/// When nothing works any more, the calls that got no answer stay open, also if an
+/// earlier call is answered after the run has stopped.
+#[test]
+fn calls_without_an_answer_stay_open_when_five_fail_in_a_row() {
+    let bench = Bench::new();
+    bench.begin();
+    let (calls, dir) = (bench.calls(), bench.dir.path());
+    let slots = dir.join("slots");
+    std::fs::create_dir(&slots).unwrap();
+    // The first call is slow and is answered; the others end without a word.
+    let body = format!(
+        "if mkdir {}/first 2>/dev/null; then sleep 12; else exit 1; fi",
+        slots.display()
+    );
+    let ran = run(&calls, &stand_in(dir, &for_items(&body)), 6).unwrap();
+    assert_eq!((ran.answered, ran.failed), (1, 0), "{ran:?}");
+    assert!(ran.stopped.is_some());
+    let left = ran.left;
+    let ran = run(&calls, &bench_program(dir), 8).unwrap();
+    assert_eq!((ran.answered, ran.failed, ran.left), (left, 0, 0));
+}
+
+/// The call that met the limit stays open; one that had used up its tries has failed.
+#[test]
+fn the_limit_leaves_only_its_own_call_open() {
+    let bench = Bench::new();
+    bench.begin();
+    let (calls, dir) = (bench.calls(), bench.dir.path());
+    let tries = dir.join("tries");
+    let body = format!(
+        "echo x >> {0}; if [ $(wc -l < {0}) -le 3 ]; then exit 1; fi; \
+         echo '{{\"type\":\"rate_limit_event\",\"rate_limit_info\":{{\"status\":\"rejected\"}}}}'",
+        tries.display()
+    );
+    let ran = run(&calls, &stand_in(dir, &for_items(&body)), 1).unwrap();
+    assert_eq!((ran.answered, ran.failed), (0, 1), "{ran:?}");
+    assert!(ran.stopped.unwrap().contains("limit"));
+    let left = ran.left;
+    let ran = run(&calls, &bench_program(dir), 8).unwrap();
+    assert_eq!((ran.answered, ran.left), (left, 0));
+}
+
+/// Each repeated pair is asked about three times more: swapped, as it was, and in the
+/// second wording.
+#[test]
+fn the_three_repeats_are_written_as_the_rules_say() {
+    let bench = Bench::new();
+    bench.begin();
+    let calls: Vec<Value> = read(&bench.screen.folder().join("calls.json"));
+    let request = |call: &Value| {
+        let model = if call["model"] == "opus" {
+            Model::Opus
+        } else {
+            Model::Sonnet
+        };
+        let name = format!("{}.json", call["name"].as_str().unwrap());
+        let path = bench.calls().join("requests").join(model.id()).join(name);
+        read::<Value>(&path)
+    };
+    let of = |pass: &str| -> Vec<&Value> { calls.iter().filter(|c| c["pass"] == pass).collect() };
+    let (pairs, repeats) = (of("full").len() / 2, 2 * sizes().repeats);
+    assert_eq!(calls.len(), 4 * pairs + 3 * repeats);
+    for pass in ["again", "same-order", "reworded"] {
+        assert_eq!(of(pass).len(), repeats, "{pass}");
+        for call in of(pass) {
+            let first = *of("full")
+                .iter()
+                .find(|c| c["pair"] == call["pair"] && c["model"] == call["model"])
+                .unwrap();
+            let (one, two) = (request(first), request(call));
+            let same = [one["prompt"] == two["prompt"], one["item"] == two["item"]];
+            let wanted = match pass {
+                "again" => [true, false],
+                "same-order" => [true, true],
+                _ => [false, true],
+            };
+            assert_eq!(same, wanted, "{pass}");
+        }
+    }
+}
+
 /// One page with markup in its text must not be able to stop a screen.
 #[test]
 fn pages_with_markup_are_passed_over_and_counted() {

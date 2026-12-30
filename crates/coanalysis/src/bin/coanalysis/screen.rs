@@ -22,11 +22,11 @@ usage: coanalysis screen <step>
 
 Directional screen by language models. No person judges anything in it.
 
-  seen --recovery <private dir of the recovery run> --out <file> [--extra <file>]
+  seen --recovery <private dir of the recovery run> --out <file>
       Before the rules are pushed: write the private list of the pairs that the
-      recovery test scored or tried, with those of --extra (a JSON list of two page ids
-      on each line), and a random salt beside it in <file>.salt. Prints the salted
-      digest, which goes into the line `Seen-pairs digest:` of the rules. The number of
+      recovery test scored or tried, and a random salt beside it in <file>.salt. The
+      private files must be those that its public report names. Prints the salted digest,
+      which goes into the line `Seen-pairs digest:` of the rules. The number of
       pairs is not to be published. Keep both files.
   freeze --snapshot <dir> --seen <file> --context <file>
       Write model-screen-freeze.json. Needs the rules, with the digest of --seen, and
@@ -119,7 +119,6 @@ fn context(file: &str) -> Result<Context, Failure> {
 fn seen(mut options: Options) -> Result<ExitCode, Failure> {
     let recovery = PathBuf::from(options.need("--recovery")?);
     let out = PathBuf::from(options.need("--out")?);
-    let extra = options.take("--extra").map(PathBuf::from);
     // A made-up run has its report beside its private files.
     let report = if options.switch("--made-up") {
         recovery.join("coanalysis-1/public/report.json")
@@ -129,7 +128,7 @@ fn seen(mut options: Options) -> Result<ExitCode, Failure> {
     options.end()?;
     let report =
         std::fs::read_to_string(&report).map_err(|e| format!("{}: {e}", report.display()))?;
-    let seen = Seen::of_the_recovery(&recovery, &report, extra.as_deref())?;
+    let seen = Seen::of_the_recovery(&recovery, &report)?;
     seen.save(&out)?;
     println!(
         "wrote the list and its salt; keep both private. The line for {RULES}:\n\n{MARKED}`{}`",
@@ -150,6 +149,7 @@ fn freeze(mut options: Options) -> Result<ExitCode, Failure> {
     let subject = Subject::real(&snapshot)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let beacon = Beacon::fetch(Seed::round(&registered)?, now)?;
+    let commits = registered.commits;
     let seed = Seed { registered, beacon };
     seed.check()?;
     let freeze = ScreenFreeze::compute(subject.digest(), &seen, &context, Some(seed))?;
@@ -157,7 +157,11 @@ fn freeze(mut options: Options) -> Result<ExitCode, Failure> {
     check_table(&tests.unwrap_or_default(), &freeze.code)?;
     let path = root().join(FREEZE);
     std::fs::write(&path, freeze.to_json())?;
-    println!("{}\nfreeze digest {}", path.display(), freeze.digest());
+    println!(
+        "{}\nfreeze digest {}\nregistering commits pushed to the branch so far: {commits}",
+        path.display(),
+        freeze.digest()
+    );
     Ok(ExitCode::SUCCESS)
 }
 

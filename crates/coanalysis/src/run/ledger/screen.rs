@@ -92,6 +92,9 @@ pub struct Registered {
     /// The time of that push, UTC, as GitHub gives it. The seed's round follows from
     /// it; the time that the commit carries counts for nothing.
     pub pushed: String,
+    /// How many registering commits were pushed to the branch, this one among them. Each
+    /// could have given a seed.
+    pub commits: usize,
 }
 
 /// One line.
@@ -238,8 +241,8 @@ impl Log {
     ///
     /// # Errors
     /// If git or GitHub fails, the remote has no rules, the checkout's rules or code are
-    /// not those of the remote, the branch was ever rewritten or deleted, or the commit
-    /// was not the tip of the push that brought it.
+    /// not those of the remote, a merge set them back, the branch was ever rewritten or
+    /// deleted, or the commit was not the tip of the push that brought it.
     pub fn registered(&mut self) -> Result<Option<Registered>, LedgerError> {
         let Place::Git(git) = &mut self.0 else {
             return Ok(None);
@@ -250,7 +253,12 @@ impl Log {
         })?;
         let pushed = first_push(&answer, &commit, |after| git.is_ancestor(&commit, after))
             .map_err(|why| LedgerError::Repository(why.into()))?;
-        Ok(Some(Registered { commit, pushed }))
+        let commits = registering_commits(git, &answer)?;
+        Ok(Some(Registered {
+            commit,
+            pushed,
+            commits,
+        }))
     }
 
     /// The lines that the remote holds.
@@ -360,6 +368,36 @@ impl Log {
     }
 }
 
+/// The paths of the rules and of the code, from the root of the checkout, where git is
+/// run.
+fn registered_paths() -> Vec<String> {
+    let frozen = FROZEN.map(|path| format!("crates/{path}"));
+    std::iter::once(RULES.to_owned())
+        .chain(frozen)
+        .chain(SHARED.map(str::to_owned))
+        .collect()
+}
+
+/// The last commit up to `tip` that touches one of `paths`; empty if there is none.
+fn last_change(git: &Git, tip: &str, paths: &[String]) -> Result<String, LedgerError> {
+    let mut last = vec!["log", "-1", "--format=%H", tip, "--"];
+    last.extend(paths.iter().map(String::as_str));
+    git.run(&last)
+}
+
+/// How many commits were ever the registering one after a push: each could have given a
+/// seed.
+fn registering_commits(git: &Git, pushes: &[Push]) -> Result<usize, LedgerError> {
+    let paths = registered_paths();
+    let mut found = std::collections::BTreeSet::new();
+    for push in pushes {
+        if git.file_at(&push.after, RULES)?.is_some() {
+            found.insert(last_change(git, &push.after, &paths)?);
+        }
+    }
+    Ok(found.len())
+}
+
 /// The last commit on the remote branch that touches the rules or the code.
 fn registering(git: &mut Git) -> Result<String, LedgerError> {
     git.fetch()?;
@@ -367,12 +405,8 @@ fn registering(git: &mut Git) -> Result<String, LedgerError> {
         let why = format!("{RULES} is not on the remote branch");
         return Err(LedgerError::Repository(why));
     }
-    let frozen = FROZEN.map(|path| format!("crates/{path}"));
-    let paths: Vec<&str> = std::iter::once(RULES)
-        .chain(frozen.iter().map(String::as_str))
-        .chain(SHARED)
-        .collect();
-    // Paths are read from the root of the checkout, where git is run.
+    let owned = registered_paths();
+    let paths: Vec<&str> = owned.iter().map(String::as_str).collect();
     let mut difference = vec!["diff", "--name-only", &git.tip, "--"];
     difference.extend(&paths);
     let mut untracked = vec!["ls-files", "--others", "--exclude-standard", "--"];
@@ -381,11 +415,19 @@ fn registering(git: &mut Git) -> Result<String, LedgerError> {
         let why = "the rules or the code here are not those of the remote branch";
         return Err(LedgerError::Repository(why.into()));
     }
-    let mut last = vec!["log", "-1", "--format=%H", &git.tip, "--"];
-    last.extend(&paths);
-    let found = git.run(&last)?;
+    let found = last_change(git, &git.tip, &owned)?;
     if found.is_empty() {
         return Err(LedgerError::Repository("no commit has the rules".into()));
+    }
+    // A merge that takes the tree of an earlier commit hides those after it, and would
+    // give that commit's old push, and so its seed, a second time. Merges themselves are
+    // left out: one that changes nothing here is innocent.
+    let since = format!("{found}..{}", git.tip);
+    let mut later = vec!["rev-list", "--full-history", "--no-merges", &since, "--"];
+    later.extend(&paths);
+    if !git.run(&later)?.is_empty() {
+        let why = "a merge set the rules or the code back to an earlier commit: commit anew";
+        return Err(LedgerError::Repository(why.into()));
     }
     Ok(found)
 }
@@ -684,6 +726,99 @@ mod tests {
         git(&here, &["checkout", "--", "."]);
         std::fs::write(here.join("crates/coanalysis/src/b.rs"), "new").unwrap();
         assert!(registering(&mut remote).is_err());
+    }
+
+    /// A reviewer's attack: five commits of the rules, each pushed, and then a merge with
+    /// the tree of the second one, to have its seed after all.
+    #[test]
+    fn a_merge_cannot_bring_back_an_earlier_commit() {
+        for old_first in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (here, address) = checkout(dir.path());
+            let Log(Place::Git(mut remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+                unreachable!()
+            };
+            let commits = [1, 2, 3, 4, 5].map(|n| commit(&here, RULES, &format!("rules {n}")));
+            let tree = format!("{}^{{tree}}", commits[1]);
+            let mut parents = [commits[4].as_str(), commits[1].as_str()];
+            if old_first {
+                parents.reverse();
+            }
+            let [p, q] = parents;
+            let merge = git(
+                &here,
+                &["commit-tree", &tree, "-p", p, "-p", q, "-m", "merge"],
+            );
+            git(&here, &["reset", "--quiet", "--hard", &merge]);
+            git(&here, &["push", "--quiet", REMOTE, BRANCH]);
+            let why = registering(&mut remote).unwrap_err().to_string();
+            assert!(why.contains("a merge set the rules"), "{old_first}: {why}");
+            // A new commit registers anew.
+            let anew = commit(&here, RULES, "rules 6");
+            assert_eq!(registering(&mut remote).unwrap(), anew);
+        }
+    }
+
+    #[test]
+    fn an_innocent_merge_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (here, address) = checkout(dir.path());
+        let Log(Place::Git(mut remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+            unreachable!()
+        };
+        git(&here, &["checkout", "--quiet", "-b", "main"]);
+        std::fs::write(here.join("other"), "other").unwrap();
+        git(&here, &["add", "."]);
+        git(&here, &["commit", "--quiet", "-m", "other"]);
+        git(&here, &["checkout", "--quiet", BRANCH]);
+        let rules = commit(&here, RULES, "rules anew");
+        let merge = |message: &str| {
+            git(
+                &here,
+                &["merge", "--quiet", "--no-ff", "-m", message, "main"],
+            );
+            git(&here, &["push", "--quiet", REMOTE, BRANCH]);
+            git(&here, &["rev-parse", "HEAD"])
+        };
+        merge("one");
+        assert_eq!(registering(&mut remote).unwrap(), rules);
+        // One that brings new code is itself the registering commit.
+        git(&here, &["checkout", "--quiet", "main"]);
+        std::fs::write(here.join("crates/coanalysis/src/a.rs"), "code").unwrap();
+        git(&here, &["add", "."]);
+        git(&here, &["commit", "--quiet", "-m", "code"]);
+        git(&here, &["checkout", "--quiet", BRANCH]);
+        let merged = merge("two");
+        assert_eq!(registering(&mut remote).unwrap(), merged);
+    }
+
+    #[test]
+    fn every_registering_commit_that_was_pushed_is_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (here, address) = checkout(dir.path());
+        let first = git(&here, &["rev-parse", "HEAD"]);
+        let changes = [
+            commit(&here, "crates/coanalysis/src/a.rs", "code"),
+            commit(&here, "other", "something else"),
+            commit(&here, RULES, "rules anew"),
+        ];
+        let Log(Place::Git(remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+            unreachable!()
+        };
+        let mut pushes = vec![push(&first, "2026-12-30T08:00:00Z")];
+        assert_eq!(registering_commits(&remote, &pushes).unwrap(), 1);
+        pushes.extend(changes.iter().map(|c| push(c, "2026-12-30T09:00:00Z")));
+        assert_eq!(registering_commits(&remote, &pushes).unwrap(), 3);
+    }
+
+    /// If the branch must have another name, the code and the rules change together.
+    #[test]
+    fn the_rules_name_the_branch_of_the_code() {
+        let rules = crate::run::crates_dir().join("coanalysis/PROTOCOL-MODEL-SCREEN.md");
+        let rules = std::fs::read_to_string(rules).unwrap();
+        let steps = rules.split("\n## 10.").nth(1).unwrap();
+        let steps = steps.split("\n## 11.").next().unwrap();
+        assert!(steps.contains(&format!("on the branch `{BRANCH}`")));
     }
 
     #[test]

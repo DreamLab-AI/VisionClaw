@@ -1,4 +1,4 @@
-//! The pairs that no arm may hold because they were scored, tried or shown before
+//! The pairs that no arm may hold because they the recovery test scored or tried
 //! (`PROTOCOL-MODEL-SCREEN.md` section 3).
 //!
 //! The list is made from the private output of the recovery test, before the rules are
@@ -87,19 +87,14 @@ impl Seen {
     }
 
     /// Every pair that the recovery test scored or tried, from its private folder
-    /// (the one given to `coanalysis run --private`), with the pairs of `extra`, a file
-    /// with a JSON list of two page ids on each line. The salt is random.
+    /// (the one given to `coanalysis run --private`). The salt is random.
     ///
     /// `report` is the run's published `report.json`: the private files must have the
     /// digests that it gives, so that none can be shortened.
     ///
     /// # Errors
     /// [`Error::Input`] or [`Error::Io`].
-    pub fn of_the_recovery(
-        private: &Path,
-        report: &str,
-        extra: Option<&Path>,
-    ) -> Result<Self, Error> {
+    pub fn of_the_recovery(private: &Path, report: &str) -> Result<Self, Error> {
         #[derive(Deserialize)]
         struct Published {
             private_files: std::collections::BTreeMap<String, String>,
@@ -129,9 +124,6 @@ impl Seen {
                     "a line of the recovery test's private files names no pair",
                 ))?);
             }
-        }
-        if let Some(extra) = extra {
-            pairs.extend(pairs_of(&read(extra)?)?);
         }
         let mut salt = [0; 32];
         OsRng.fill_bytes(&mut salt);
@@ -265,21 +257,14 @@ mod tests {
     }
 
     #[test]
-    fn the_list_is_what_the_run_scored_or_tried_and_the_extra_pairs() {
+    fn the_list_is_what_the_run_scored_or_tried() {
         let dir = tempfile::tempdir().unwrap();
         let report = made_up(dir.path());
-        let extra = dir.path().join("extra");
-        std::fs::write(&extra, "[\"z\",\"y\"]\n\n[\"a\",\"b\"]\n").unwrap();
-        let seen = Seen::of_the_recovery(dir.path(), &report, Some(&extra)).unwrap();
-        let all = [
-            pair("a", "b"),
-            pair("c", "d"),
-            pair("e", "f"),
-            pair("y", "z"),
-        ];
+        let seen = Seen::of_the_recovery(dir.path(), &report).unwrap();
+        let all = [pair("a", "b"), pair("c", "d"), pair("e", "f")];
         assert_eq!(seen.pairs(), all);
         // The same pairs each time, under another salt.
-        let again = Seen::of_the_recovery(dir.path(), &report, Some(&extra)).unwrap();
+        let again = Seen::of_the_recovery(dir.path(), &report).unwrap();
         assert_eq!(seen.pairs(), again.pairs());
         assert_ne!(seen.digest(), again.digest());
 
@@ -291,7 +276,7 @@ mod tests {
         // A private file with a line less is not the one that was published.
         let items = dir.path().join(RECOVERY).join("private/items.jsonl");
         std::fs::write(&items, "").unwrap();
-        assert!(Seen::of_the_recovery(dir.path(), &report, None).is_err());
+        assert!(Seen::of_the_recovery(dir.path(), &report).is_err());
     }
 
     /// The list must be fixed before the seed is known, so the rules name it.

@@ -62,16 +62,21 @@ pub enum Pass {
     Titles,
     /// Some pairs once more, with the sides swapped.
     Again,
+    /// The same pairs once more as they were: the same request again.
+    SameOrder,
     /// The same pairs with the second wording.
     Reworded,
 }
 
 impl Pass {
+    /// The three ways in which a pair is asked about again. Only the first is a gate.
+    pub const REPEATS: [Self; 3] = [Self::Again, Self::SameOrder, Self::Reworded];
+
     /// The frozen prompt.
     #[must_use]
     pub fn prompt(self) -> &'static str {
         match self {
-            Self::Full | Self::Again => FULL,
+            Self::Full | Self::Again | Self::SameOrder => FULL,
             Self::Titles => TITLES,
             Self::Reworded => REWORDED,
         }
@@ -111,7 +116,7 @@ pub fn calls(key: &[Key], seeds: &Seeds) -> Vec<Call> {
             // no method is free of the bias that this pass bounds.
             of.extend([Pass::Full, Pass::Titles].map(|pass| (pass, item.number)));
             if item.repeated {
-                of.extend([Pass::Again, Pass::Reworded].map(|pass| (pass, item.number)));
+                of.extend(Pass::REPEATS.map(|pass| (pass, item.number)));
             }
         }
         of.shuffle(&mut seeds.indexed("screen/calls", at as u64));

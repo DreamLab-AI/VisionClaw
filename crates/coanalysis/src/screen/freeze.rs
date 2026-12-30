@@ -238,6 +238,7 @@ mod tests {
         let registered = Registered {
             commit: "c".into(),
             pushed: PUSHED.into(),
+            commits: 1,
         };
         Seed {
             beacon: Beacon {

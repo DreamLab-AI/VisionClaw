@@ -22,10 +22,11 @@ use visionclaw_candidate::SYNTHETIC_LABEL;
 
 /// Each model must say yes this much more often to known links than to random pairs.
 pub const LEAST_DIFFERENCE: f64 = 0.25;
-/// Each model may say yes to at most this share of the random pairs.
+/// At most this share of the random pairs may be counted right, by a yes of both models.
+/// A pair counts only so, and so only what both let through can distort a gain.
 pub const MOST_RANDOM: f64 = 0.25;
-/// Each model must give at least this share of the pairs asked about again the same
-/// answer.
+/// Each model must give at least this share of the pairs asked about again with the
+/// sides swapped the same answer.
 pub const LEAST_SAME: f64 = 0.80;
 /// Largest share of unusable answers of a model, in any arm of a pass.
 pub const MOST_UNUSABLE: f64 = 0.05;
@@ -64,7 +65,7 @@ pub struct Input<'a> {
 pub enum Problem {
     /// A model says yes to known links hardly more often than to random pairs.
     Difference,
-    /// A model says yes to too many random pairs.
+    /// Both models say yes to too many random pairs.
     RandomAccepted,
     /// A model changes its answer too often when asked again.
     NotTheSame,
@@ -78,7 +79,7 @@ impl Problem {
     pub fn text(self) -> &'static str {
         match self {
             Self::Difference => "known links are told from random pairs too seldom",
-            Self::RandomAccepted => "yes to too many random pairs",
+            Self::RandomAccepted => "too many random pairs are counted right by both models",
             Self::NotTheSame => "another answer to the same pair too often",
             Self::Unusable => "too many unusable answers",
         }
@@ -92,14 +93,27 @@ pub struct Gates {
     pub model: Model,
     /// Its share of yes to known links.
     pub known: f64,
-    /// Its share of yes to random pairs.
+    /// Its share of yes to random pairs. No gate of its own.
     pub random: f64,
-    /// Share of the pairs asked about again that got the same usable answer.
+    /// Share of the pairs asked about again with the sides swapped that got the same
+    /// usable answer.
     pub same: f64,
+    /// The same for the pairs asked about again as they were. It is no gate: beside
+    /// `same` it tells an effect of the order from chance.
+    pub same_order: f64,
     /// The largest share of unusable answers in an arm of a pass.
     pub unusable: f64,
     /// What failed.
     pub problems: Vec<Problem>,
+}
+
+/// The gate that both models meet together.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Joint {
+    /// Share of the random pairs that are counted right.
+    pub random: f64,
+    /// Whether it is at most [`MOST_RANDOM`].
+    pub passed: bool,
 }
 
 /// Yes, and of how many.
@@ -158,15 +172,16 @@ pub struct Row {
     pub unusable: [usize; 3],
 }
 
-/// Yes to the pairs asked about again: at first, again, and in the second wording.
+/// Yes to the pairs asked about again: at first, with the sides swapped, in the same
+/// order, and in the second wording.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Repeat {
     /// The model.
     pub model: Model,
     /// The arm.
     pub arm: Arm,
-    /// The three counts.
-    pub yes: [usize; 3],
+    /// The four counts.
+    pub yes: [usize; 4],
     /// How many pairs of the arm were asked about again. As many are drawn from each
     /// arm, and some of another arm may be in this one too.
     pub pairs: Count,
@@ -247,6 +262,8 @@ pub struct Report {
     pub freeze_digest: String,
     /// The gates of each model.
     pub gates: Vec<Gates>,
+    /// The gate of both together.
+    pub joint: Joint,
     /// The methods.
     pub methods: Vec<Method>,
     /// The arms.
@@ -265,6 +282,11 @@ pub struct Report {
     /// What was shown, by arm. Each check of section 6 found nothing, or no model was
     /// asked.
     pub shown: Vec<Look>,
+}
+
+/// A share that is meant to be exactly at a limit must not miss it by rounding.
+fn below(value: f64, limit: f64) -> bool {
+    value < limit - 1e-9
 }
 
 struct Table<'a>(&'a Input<'a>);
@@ -303,12 +325,15 @@ impl Table<'_> {
         };
         let (known, random) = (share(Arm::KnownTrue), share(Arm::Random));
         let again: Vec<&Key> = self.0.key.iter().filter(|key| key.repeated).collect();
-        let same = again.iter().filter(|key| {
-            let of = |pass| self.reading(model, pass, key.number);
-            let first = of(Pass::Full).filter(|r| r.is_usable());
-            first.is_some() && first == of(Pass::Again)
-        });
-        let same = same.count() as f64 / again.len().max(1) as f64;
+        let same = |pass| {
+            let is = |key: &&&Key| {
+                let of = |pass| self.reading(model, pass, key.number);
+                let first = of(Pass::Full).filter(|r| r.is_usable());
+                first.is_some() && first == of(pass)
+            };
+            again.iter().filter(is).count() as f64 / again.len().max(1) as f64
+        };
+        let (same, same_order) = (same(Pass::Again), same(Pass::SameOrder));
         let mut unusable: f64 = 0.0;
         for pass in [Pass::Full, Pass::Titles] {
             for arm in Arm::ALL {
@@ -323,11 +348,8 @@ impl Table<'_> {
                 unusable = unusable.max(bad as f64 / of.len().max(1) as f64);
             }
         }
-        // A share that is meant to be exactly at a limit must not miss it by rounding.
-        let below = |value: f64, limit: f64| value < limit - 1e-9;
         let problems = [
             (below(known - random, LEAST_DIFFERENCE), Problem::Difference),
-            (below(MOST_RANDOM, random), Problem::RandomAccepted),
             (below(same, LEAST_SAME), Problem::NotTheSame),
             (below(MOST_UNUSABLE, unusable), Problem::Unusable),
         ];
@@ -336,11 +358,24 @@ impl Table<'_> {
             known,
             random,
             same,
+            same_order,
             unusable,
             problems: problems
                 .into_iter()
                 .filter_map(|(failed, problem)| failed.then_some(problem))
                 .collect(),
+        }
+    }
+
+    fn joint(&self) -> Joint {
+        let (yes, all) = count(
+            &self.judged(Pass::Full, |pair| self.supported(Pass::Full, pair)),
+            Arm::Random,
+        );
+        let random = yes as f64 / all.max(1) as f64;
+        Joint {
+            random,
+            passed: !below(MOST_RANDOM, random),
         }
     }
 
@@ -414,7 +449,7 @@ impl Table<'_> {
         Repeat {
             model,
             arm,
-            yes: [Pass::Full, Pass::Again, Pass::Reworded].map(yes),
+            yes: [Pass::Full, Pass::Again, Pass::SameOrder, Pass::Reworded].map(yes),
             pairs: if is_small(of.len().abs_diff(drawn)) {
                 Count::HeldBack
             } else {
@@ -479,7 +514,8 @@ impl Table<'_> {
 pub fn make(input: &Input<'_>) -> Report {
     let table = Table(input);
     let gates = Model::ALL.map(|model| table.gates(model)).to_vec();
-    let may_label = gates.iter().all(|gates| gates.problems.is_empty());
+    let joint = table.joint();
+    let may_label = joint.passed && gates.iter().all(|gates| gates.problems.is_empty());
     let counts = input.counts;
     let repeats = Model::ALL
         .iter()
@@ -494,6 +530,7 @@ pub fn make(input: &Input<'_>) -> Report {
         freeze: input.freeze.clone(),
         freeze_digest: input.freeze.digest(),
         gates,
+        joint,
         methods: Arm::METHODS
             .map(|arm| table.method(arm, may_label))
             .to_vec(),
@@ -526,10 +563,13 @@ impl Report {
         self.methods.iter().find(|m| m.arm == arm)?.label
     }
 
-    /// What failed, for either model.
+    /// What failed, for either model or for both together.
     #[must_use]
     pub fn problems(&self) -> Vec<Problem> {
         let mut all: Vec<_> = self.gates.iter().flat_map(|g| g.problems.clone()).collect();
+        if !self.joint.passed {
+            all.push(Problem::RandomAccepted);
+        }
         all.sort_unstable();
         all.dedup();
         all
@@ -582,20 +622,21 @@ impl Report {
 
     fn gates_table(&self) -> String {
         let mut out = format!(
-            "| Model | Yes to known links | Yes to random pairs | Difference, at least \
-             {LEAST_DIFFERENCE:.2}; random at most {MOST_RANDOM:.2} | Same answer again, at least \
-             {LEAST_SAME:.2} | Most unusable in an arm, at most {MOST_UNUSABLE:.2} | Passed |\n\
-             |---|---|---|---|---|---|---|"
+            "| Model | Yes to known links | Yes to random pairs (no gate) | Difference, at least \
+             {LEAST_DIFFERENCE:.2} | Same answer with the sides swapped, at least {LEAST_SAME:.2} \
+             | Same answer in the same order (no gate) | Most unusable in an arm, at most \
+             {MOST_UNUSABLE:.2} | Passed |\n|---|---|---|---|---|---|---|---|"
         );
         for gates in &self.gates {
             let _ = write!(
                 out,
-                "\n| {} | {:.2} | {:.2} | {:+.2} | {:.2} | {:.2} | {} |",
+                "\n| {} | {:.2} | {:.2} | {:+.2} | {:.2} | {:.2} | {:.2} | {} |",
                 name(gates.model),
                 gates.known,
                 gates.random,
                 gates.known - gates.random,
                 gates.same,
+                gates.same_order,
                 gates.unusable,
                 if gates.problems.is_empty() {
                     "yes"
@@ -604,6 +645,13 @@ impl Report {
                 }
             );
         }
+        let _ = write!(
+            out,
+            "\n\nRandom pairs counted right, by a yes of both models: {:.2}, at most \
+             {MOST_RANDOM:.2}. Passed: {}.",
+            self.joint.random,
+            if self.joint.passed { "yes" } else { "no" }
+        );
         out
     }
 
@@ -663,9 +711,9 @@ impl Report {
             );
         }
         out.push_str(
-            "\n\nThe pairs asked about again, by yes at first / again with the sides swapped / in \
-             the second wording. The second wording decides nothing.\n\n| Arm | Opus | Sonnet | \
-             Pairs |\n|---|---|---|---|",
+            "\n\nThe pairs asked about again, by yes at first / with the sides swapped / in the \
+             same order / in the second wording. Only the swapped sides are a gate.\n\n| Arm | \
+             Opus | Sonnet | Pairs |\n|---|---|---|---|",
         );
         let mut by_arm: BTreeMap<Arm, Vec<&Repeat>> = BTreeMap::new();
         for repeat in &self.repeats {
@@ -753,9 +801,11 @@ impl Report {
             || "none: made-up data".to_owned(),
             |seed| {
                 format!(
-                    "commit `{}`, pushed {}; drand quicknet round {}, value `{}`, signature checked",
+                    "commit `{}`, pushed {}, one of {} registering commits pushed to the branch \
+                     by the freeze; drand quicknet round {}, value `{}`, signature checked",
                     seed.registered.commit,
                     seed.registered.pushed,
+                    seed.registered.commits,
                     seed.beacon.round,
                     seed.beacon.randomness
                 )
@@ -763,8 +813,7 @@ impl Report {
         );
         format!(
             "* Seed: {seed}\n* Rules `{}`\n* Code `{}`\n* Snapshot `{}`\n* Pairs seen before, \
-             salted digest: `{}`\n* Models: `{}`, each pair once in a context of \
-             its own; provider Anthropic; temperature not settable; program version {}\n* Flags: \
+             salted digest: `{}`\n* Models: `{}`, each request in a context of its own; provider Anthropic; temperature not settable; program version {}\n* Flags: \
              `{}`",
             freeze.rules,
             freeze.code,
@@ -860,7 +909,7 @@ mod tests {
         let mut readings = Readings::new();
         for of in &key {
             for model in Model::ALL {
-                for pass in [Pass::Full, Pass::Titles, Pass::Again, Pass::Reworded] {
+                for pass in [Pass::Full, Pass::Titles].into_iter().chain(Pass::REPEATS) {
                     let reading = if yes(of, pass) {
                         Reading::Yes
                     } else {
@@ -1091,6 +1140,87 @@ mod tests {
             .iter()
             .any(|m| m.label == Some(Label::ClearsTheMinimum)));
         assert!(!unmarked.markdown().contains("**may only repeat"));
+    }
+
+    /// Say `reading` to the first `n` random pairs that are no known links.
+    fn accept(made: &mut Made, models: &[Model], n: usize) {
+        let only =
+            |key: &&Key| key.arms.contains(&Arm::Random) && !key.arms.contains(&Arm::KnownTrue);
+        let pairs: Vec<usize> = made.key.iter().filter(only).map(|k| k.number).collect();
+        assert!(pairs.len() >= n);
+        for &pair in &pairs[..n] {
+            for &model in models {
+                for pass in [Pass::Full].into_iter().chain(Pass::REPEATS) {
+                    made.readings.insert((model, pass, pair), Reading::Yes);
+                }
+            }
+        }
+    }
+
+    fn only_known() -> Made {
+        let mut rng = Seeds::rehearsal().generator("screen/test/joint");
+        made(&mut rng, |key, _| {
+            key.arms.contains(&Arm::KnownTrue) && !key.arms.contains(&Arm::Random)
+        })
+    }
+
+    /// What one model alone lets through counts for nothing, so it fails no gate.
+    #[test]
+    fn random_pairs_fail_the_gate_only_if_both_models_accept_them() {
+        let one = |n| {
+            let mut made = only_known();
+            for key in made.key.iter().filter(|k| k.arms.contains(&Arm::KnownTrue)) {
+                // So that the difference of each model holds whatever is shared.
+                if !key.arms.contains(&Arm::Random) {
+                    assert!(made.readings[&(Model::Opus, Pass::Full, key.number)].is_yes());
+                }
+            }
+            accept(&mut made, &[Model::Sonnet], n);
+            made.report()
+        };
+        let both = |n| {
+            let mut made = only_known();
+            accept(&mut made, &Model::ALL, n);
+            made.report()
+        };
+        let [lenient, at, over] = [one(4), both(3), both(4)];
+        assert!(!lenient.problems().contains(&Problem::RandomAccepted));
+        assert!(lenient.joint.random.abs() < 1e-9 && lenient.gates[1].random > MOST_RANDOM);
+        assert!(at.joint.passed, "exactly at the limit");
+        assert!(over.problems().contains(&Problem::RandomAccepted));
+        assert!(over.methods.iter().all(|m| m.label.is_none()));
+        assert!(over.markdown().contains("at most 0.25. Passed: no."));
+    }
+
+    #[test]
+    fn only_the_swapped_order_is_a_gate() {
+        for (pass, gate) in [
+            (Pass::Again, true),
+            (Pass::SameOrder, false),
+            (Pass::Reworded, false),
+        ] {
+            let mut made = only_known();
+            let repeated = made.key.iter().filter(|k| k.repeated).map(|k| k.number);
+            for pair in repeated {
+                let first = made.readings[&(Model::Opus, Pass::Full, pair)];
+                let other = if first.is_yes() {
+                    Reading::No
+                } else {
+                    Reading::Yes
+                };
+                made.readings.insert((Model::Opus, pass, pair), other);
+            }
+            let report = made.report();
+            let failed = report.problems().contains(&Problem::NotTheSame);
+            assert_eq!(failed, gate, "{pass:?}");
+            let same = [report.gates[0].same, report.gates[0].same_order];
+            let wanted = match pass {
+                Pass::Again => [0.0, 1.0],
+                Pass::SameOrder => [1.0, 0.0],
+                _ => [1.0, 1.0],
+            };
+            assert_eq!(same, wanted, "{pass:?}: both are reported");
+        }
     }
 
     #[test]

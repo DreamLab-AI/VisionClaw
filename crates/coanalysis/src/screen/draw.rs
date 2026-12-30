@@ -137,7 +137,7 @@ pub struct Filled {
     pub last: usize,
     /// Pairs excluded by `PROTOCOL.md` 4.3.
     pub excluded: usize,
-    /// Pairs that the recovery test scored or tried, or that somebody was shown before.
+    /// Pairs that the recovery test scored or tried.
     pub seen: usize,
     /// Pairs of a page that has [`Sizes::cap`] pairs in this arm.
     pub capped: usize,
@@ -178,7 +178,7 @@ pub struct Plan<'a> {
     pub master: u64,
     /// The seeds of the recovery test.
     pub recovery: Seeds,
-    /// Page ids of pairs that a person or model was shown before.
+    /// Page ids of the pairs that the recovery test scored or tried.
     pub seen: &'a [[String; 2]],
     /// The sizes.
     pub sizes: Sizes,

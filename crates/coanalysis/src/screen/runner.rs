@@ -611,6 +611,7 @@ struct Unheard {
 }
 
 struct State {
+    /// None once the run has stopped: what gets no answer after that stays open.
     unheard: Vec<Unheard>,
     waiting: VecDeque<(Model, String)>,
     ran: Ran,
@@ -688,18 +689,20 @@ pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> 
         }
     });
     let mut state = state.into_inner().expect("no panic");
-    if state.in_a_row >= MOST_FAILURES {
-        // Nothing worked any more. No answer was seen, so these calls stay open.
-        for Unheard { mut line, .. } in std::mem::take(&mut state.unheard) {
-            line.answer = None;
-            append(&log_file(folder), &line)?;
-        }
-    }
     state.settle(folder)?;
     state.error.map_or(Ok(state.ran), Err)
 }
 
 impl State {
+    /// Nothing worked any more, and no answer was seen: these calls stay open.
+    fn leave_open(&mut self, folder: &Path) -> Result<(), Error> {
+        for Unheard { mut line, .. } in std::mem::take(&mut self.unheard) {
+            line.answer = None;
+            append(&log_file(folder), &line)?;
+        }
+        Ok(())
+    }
+
     /// The calls without an answer are failed for good: others were answered since, or
     /// the run ended for another reason.
     fn settle(&mut self, folder: &Path) -> Result<(), Error> {
@@ -780,6 +783,9 @@ fn one_call(
                 answer: answer.clone(),
             });
             state.in_a_row += 1;
+            if state.ran.stopped.is_some() {
+                return state.leave_open(folder);
+            }
         } else {
             append(&log_file(folder), &line)?;
             if let Some(answer) = &answer {
@@ -801,10 +807,15 @@ fn one_call(
             }
         }
         if let (Err(trouble), false) = (heard, again) {
-            let stops = matches!(trouble, Trouble::Limit | Trouble::Breach(_));
-            if stops || state.in_a_row >= MOST_FAILURES {
-                state.ran.stopped.get_or_insert(trouble.text());
+            if matches!(trouble, Trouble::Limit | Trouble::Breach(_)) {
+                // What had used up its tries before this has failed.
+                state.settle(folder)?;
+            } else if state.in_a_row >= MOST_FAILURES {
+                state.leave_open(folder)?;
+            } else {
+                return Ok(());
             }
+            state.ran.stopped.get_or_insert(trouble.text());
             return Ok(());
         }
         drop(state);
