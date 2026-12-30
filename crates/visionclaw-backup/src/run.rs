@@ -7,7 +7,7 @@ use crate::{checkpoint, oxigraph_dump, sqlite_snapshot};
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -107,6 +107,18 @@ pub struct BackupOutcome {
     pub manifest: Manifest,
     /// Older runs removed by retention.
     pub pruned: Vec<PathBuf>,
+    /// Folders that retention neither counted nor removed, oldest first. Each may
+    /// still be a good backup: see [`SkippedRun::reason`].
+    pub skipped: Vec<SkippedRun>,
+}
+
+/// A run that retention passed over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedRun {
+    /// The dated folder.
+    pub run_dir: PathBuf,
+    /// Why it was passed over.
+    pub reason: String,
 }
 
 fn sha256_file(path: &Path) -> Result<(u64, String)> {
@@ -236,20 +248,22 @@ pub fn backup_at(
     };
     fs::rename(&partial, &run_dir).with_context(|| format!("publishing {}", run_dir.display()))?;
     sync_dir(&dest_root)?;
-    let pruned = if request.allow_empty {
-        Vec::new()
+    let keep = if request.allow_empty {
+        usize::MAX // removes nothing
     } else {
-        prune(&dest_root, &run_dir, request.keep).with_context(|| {
-            format!(
-                "the new backup is complete, in {}, but removing old runs failed",
-                run_dir.display()
-            )
-        })?
+        request.keep
     };
+    let (pruned, skipped) = prune(&dest_root, &run_dir, keep).with_context(|| {
+        format!(
+            "the new backup is complete, in {}, but removing old runs failed",
+            run_dir.display()
+        )
+    })?;
     Ok(BackupOutcome {
         run_dir,
         manifest,
         pruned,
+        skipped,
     })
 }
 
@@ -326,7 +340,7 @@ fn write_run(
                 for part in ["", "-journal", "-wal", "-shm"] {
                     let part = partial.join(format!("{name}{part}"));
                     match fs::remove_file(&part) {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        Err(e) if e.kind() != ErrorKind::NotFound => {
                             failures.push(format!("{}: {e}", part.display()));
                         }
                         _ => {}
@@ -477,49 +491,72 @@ fn read_manifest(run: &Path) -> Result<Manifest> {
     Ok(manifest)
 }
 
-/// Whether every file that `manifest` lists is in `run`, with the size it gives.
-/// Where it gives none, the file only has to be there. No digest is computed:
-/// that is for [`verify`].
-fn has_its_files(run: &Path, manifest: &Manifest) -> bool {
-    manifest.artefacts.iter().all(|artefact| {
-        fs::metadata(run.join(&artefact.name)).is_ok_and(|file| {
-            file.is_file() && artefact.bytes.is_none_or(|bytes| bytes == file.len())
-        })
-    })
+/// Fails unless every file that `manifest` lists is in `run`, with the size it
+/// gives. Where it gives none, the file only has to be there. No digest is
+/// computed: that is for [`verify`].
+fn check_files(run: &Path, manifest: &Manifest) -> Result<()> {
+    for artefact in &manifest.artefacts {
+        let name = &artefact.name;
+        match fs::metadata(artefact_path(run, artefact)?) {
+            Ok(file) if !file.is_file() => bail!("{name:?} is not a file"),
+            Ok(file) if artefact.bytes.is_some_and(|bytes| bytes != file.len()) => {
+                bail!("{name:?} is not of the size in the manifest")
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == ErrorKind::NotFound => bail!("{name:?} is missing"),
+            Err(err) => bail!("{name:?} cannot be read: {err}"),
+        }
+    }
+    Ok(())
 }
 
-/// Removes the runs older than the newest `keep` that hold statements. A run
-/// without statements does not count towards `keep`, so it cannot push out one
-/// that has them. A run whose manifest cannot be read, or does not tell, does not
-/// count either and is never removed. The same holds for a run dated later than
-/// `made`, the one just published: after a clock that was wrong, such runs would
-/// push out the new one and the good ones before it. It also holds for a run with
-/// a file that is missing or not of its recorded size.
-fn prune(root: &Path, made: &Path, keep: usize) -> Result<Vec<PathBuf>> {
+/// The number of statements in `run`, or why it does not count as a run to keep.
+/// `made` is the run just published.
+fn countable(run: &Path, made: &Path) -> Result<u64> {
+    if run > made {
+        bail!("dated later than the new run (another backup at the same time, or a wrong clock)");
+    }
+    if matches!(run.join(MANIFEST_FILE).try_exists(), Ok(false)) {
+        bail!("no {MANIFEST_FILE}");
+    }
+    let manifest = read_manifest(run).context("manifest unreadable")?;
+    check_files(run, &manifest)?;
+    manifest
+        .statements()
+        .ok_or_else(|| anyhow!("its manifest lists no Oxigraph dump"))
+}
+
+/// Removes the runs older than the newest `keep` that hold statements, and
+/// returns them with those it passed over, each oldest first. A run without
+/// statements does not count towards `keep`, so it cannot push out one that has
+/// them. A run that is not whole, or whose manifest cannot be read or does not
+/// tell, does not count either and is never removed, but passed over. The same
+/// holds for a run dated later than `made`, the one just published: after a clock
+/// that was wrong, such runs would push out the new one and the good ones before
+/// it. A `.partial` folder, which another process may be writing, is not looked at.
+fn prune(root: &Path, made: &Path, keep: usize) -> Result<(Vec<PathBuf>, Vec<SkippedRun>)> {
     let mut with_statements = 0;
     let mut doomed = Vec::new();
-    for run in list_runs(root)?.into_iter().rev() {
-        if run.as_path() > made {
-            continue;
-        }
-        let Some(statements) = read_manifest(&run)
-            .ok()
-            .filter(|manifest| has_its_files(&run, manifest))
-            .and_then(|manifest| manifest.statements())
-        else {
-            continue;
-        };
-        if with_statements >= keep {
-            doomed.push(run);
-        } else if statements > 0 {
-            with_statements += 1;
+    let mut skipped = Vec::new();
+    for run in stamped_dirs(root)?.into_iter().rev() {
+        match countable(&run, made) {
+            Ok(_) if with_statements >= keep => doomed.push(run),
+            Ok(0) => {}
+            Ok(_) => with_statements += 1,
+            // Another process may have removed it since the folder was listed.
+            Err(_) if matches!(run.try_exists(), Ok(false)) => {}
+            Err(reason) => skipped.push(SkippedRun {
+                run_dir: run,
+                reason: format!("{reason:#}"),
+            }),
         }
     }
     doomed.reverse();
+    skipped.reverse();
     for run in &doomed {
         fs::remove_dir_all(run).with_context(|| format!("pruning {}", run.display()))?;
     }
-    Ok(doomed)
+    Ok((doomed, skipped))
 }
 
 /// The newest complete run under `root`.

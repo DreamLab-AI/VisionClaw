@@ -67,8 +67,16 @@ A SQLite database that is there and is not copied is named in the output and in 
 An optional store that failed does not fail the command: it still exits 0, so read the output.
 The newest `VISIONCLAW_BACKUP_KEEP` runs that hold statements are kept (default 14). An empty run does not count, so it
 cannot push out a good one; it goes when it is older than all that are kept. A run whose manifest cannot be read does not
-count either, and is never removed: look at it, and delete it by hand. The same holds for a run dated later than the new one, as a wrong
-clock leaves behind, and for a run with a file that is missing or not of the size in its manifest.
+count either, and is never removed. The same holds for a run dated later than the new one, and for a run with a
+file that is missing or not of the size in its manifest. `backup` names each such folder in a `WARNING` line with the reason
+(the first ten, then how many more) and still exits 0. Look at each before you delete anything: a run dated later can be a
+good one, made by another backup at the same time, and a folder without `manifest.json` can be a run of
+`scripts/backup-sqlite.sh`. Delete by hand only what you know to be of no use.
+
+**Never give this tool and `scripts/backup-sqlite.sh` the same destination.** At the end of a run that script keeps the newest
+`KEEP` folders (default 14) whose names begin with `20` and deletes the others, whatever they hold: runs of this tool too, and
+with them the only copies of Oxigraph. This tool does not delete the script's runs. A folder for each is enough, also below
+one parent, such as `/srv/backups/stores` and `/srv/backups/sqlite`.
 
 ## Settings
 
