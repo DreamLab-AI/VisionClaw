@@ -163,4 +163,8 @@ licences. The program rebuilds them from Debian's archive.
   bootstrap already allows for it).
 
 ## 9. Deviations
-None yet. Each entry gives date, commit, what changed, why, and whether any score had been seen.
+**D1, 30 December 2026, before any score.** Section 4 (3) said that texts go in batches of 32 and are cut by the service at 8,192 tokens. On synthetic texts such batches filled the memory of
+the shared graphics card and stopped the model for its other users. Now one request runs at a time; it holds at most 32 texts, and the number of texts times the square of the longest in characters
+is at most 6,000². Texts are cut after 6,000 characters: 92 of 34,169 pages are longer unedited. This concerns EM only; TS still reads the whole text.
+
+Each entry gives date, commit, what changed, why, and whether any score had been seen.

@@ -19,10 +19,37 @@ pub const MODEL: &str = "bge-m3";
 pub const REVISION: &str = "73a15ad29ab604f3bdc31601849a9defe86d563f";
 /// See [`MODEL`].
 pub const DIMENSIONS: usize = 1_024;
-/// Texts in one request.
+/// Most texts in one request.
 const BATCH: usize = 32;
-/// Requests at a time: others use the service too.
-const AT_ONCE: usize = 4;
+/// Characters of a text that are read (deviation D1).
+pub const LONGEST: usize = 6_000;
+
+/// The part of a text that the model gets.
+fn cut(text: &str) -> &str {
+    text.char_indices()
+        .nth(LONGEST)
+        .map_or(text, |(at, _)| &text[..at])
+}
+
+/// Split texts, shortest first, into requests. The memory of one grows with the
+/// number of its texts and the square of the longest: none needs more than one text of
+/// [`LONGEST`] characters, since the service is shared and ends the model when the
+/// graphics card is full.
+fn requests<'a>(texts: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut all: Vec<Vec<&str>> = Vec::new();
+    for &text in texts {
+        let long = text.chars().count();
+        match all.last_mut() {
+            Some(last)
+                if last.len() < BATCH && (last.len() + 1) * long * long <= LONGEST * LONGEST =>
+            {
+                last.push(text);
+            }
+            _ => all.push(vec![text]),
+        }
+    }
+    all
+}
 
 /// What turns texts into vectors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +77,6 @@ fn call(url: &str, body: Option<&str>) -> Result<serde_json::Value, Failed> {
     let failed = |e: String| Failed(e);
     let mut curl = Command::new("curl");
     curl.args(["-sS", "--fail", "--noproxy", "*", "--max-time", "300"]);
-    curl.args(["--retry", "3", "--retry-delay", "2"]);
     if body.is_some() {
         curl.args([
             "-H",
@@ -103,7 +129,7 @@ impl Model {
         }
     }
 
-    fn embed(&self, texts: &[&String]) -> Result<Vec<Vec<f32>>, Failed> {
+    fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, Failed> {
         let Self::Service(address) = self else {
             return Ok(texts.iter().map(|text| stand_in(text)).collect());
         };
@@ -161,22 +187,22 @@ impl Vectors {
     /// [`Failed`] if the model gives no whole answer.
     pub fn new(model: &Model, texts: BTreeSet<String>) -> Result<Self, Failed> {
         let texts: Vec<String> = texts.into_iter().filter(|t| !t.trim().is_empty()).collect();
-        // Texts of like length together, so that little of a batch is padding.
+        // Texts of like length together, so that little of a request is padding.
         let mut order: Vec<&String> = texts.iter().collect();
-        order.sort_by_key(|t| (t.len(), *t));
-        let batches: Vec<&[&String]> = order.chunks(BATCH).collect();
-        let threads = match model {
-            Model::Service(_) => AT_ONCE,
-            Model::StandIn => rayon::current_num_threads(),
-        };
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build();
-        let pool = pool.map_err(|e| Failed(e.to_string()))?;
-        let found: Vec<Vec<Vec<f32>>> = pool.install(|| {
-            batches
+        order.sort_by_key(|t| (cut(t).chars().count(), *t));
+        let short: Vec<&str> = order.iter().map(|t| cut(t)).collect();
+        let requests = requests(&short);
+        let found = match model {
+            // One at a time: others use the service too.
+            Model::Service(_) => requests
+                .iter()
+                .map(|r| model.embed(r))
+                .collect::<Result<Vec<_>, _>>(),
+            Model::StandIn => requests
                 .par_iter()
-                .map(|b| model.embed(b))
-                .collect::<Result<_, _>>()
-        })?;
+                .map(|r| model.embed(r))
+                .collect::<Result<Vec<_>, _>>(),
+        }?;
         let unit = |v: Vec<f32>| -> Vec<f64> {
             let v: Vec<f64> = v.into_iter().map(f64::from).collect();
             let length = v.iter().map(|x| x * x).sum::<f64>().sqrt();
@@ -233,6 +259,21 @@ impl Vectors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_request_is_too_large_and_no_text_is_lost() {
+        let long = "x".repeat(9_000);
+        let texts: Vec<String> = (1..200).map(|n| "é".repeat(n * 40)).collect();
+        let mut texts: Vec<&str> = texts.iter().map(|t| cut(t)).collect();
+        texts.push(cut(&long));
+        let made = requests(&texts);
+        for request in &made {
+            let longest = request.iter().map(|t| t.chars().count()).max().unwrap();
+            assert!(request.len() <= BATCH);
+            assert!(request.len() * longest * longest <= LONGEST * LONGEST);
+        }
+        assert_eq!(made.concat(), texts);
+    }
 
     #[test]
     fn cosines_by_text() {
