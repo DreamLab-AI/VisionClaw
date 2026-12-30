@@ -170,3 +170,21 @@ func test_stream_live_fires_once_on_the_first_applied_position_frame() -> void:
 	assert_signal_emit_count(client, "stream_live", 1)
 	client.ingest(_v3([{"id": 1, "pos": Vector3(1, 0, 0)}]))
 	assert_signal_emit_count(client, "stream_live", 1, "once per connection")
+
+
+func test_hide_filtered_removes_nodes_and_incident_edges_before_budgeting() -> void:
+	var client := _client()
+	_seed(client)
+	var mask := 1 << 3
+	client.set_local_quality_filter(true, 0.4)
+	assert_eq(client.node_ids_for_mask(mask).size(), 3)
+	client.set_hide_filtered(true)
+	assert_eq(client.node_ids_for_mask(mask).size(), 2)
+	assert_eq(client.edges_for_mask(mask, 1), PackedInt32Array([1, 3]))
+	assert_eq(client.edge_count_for_mask(mask), 2, "original total for the HUD")
+	client.set_local_quality_filter(true, 0.85)
+	assert_eq(client.node_ids_for_mask(mask).size(), 1)
+	assert_eq(client.edges_for_mask(mask, 1).size(), 0)
+	client.set_hide_filtered(false)
+	assert_eq(client.node_ids_for_mask(mask).size(), 3)
+	assert_eq(client.edges_for_mask(mask, 2).size(), 4)

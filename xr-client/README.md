@@ -326,11 +326,17 @@ Node colour and the edge `scaled_local` basis are computed Rust-side. **Result:*
 13,164 nodes / 145,692 edges at **90 fps** (was ~11 fps in GDScript; GDScript held
 90 fps only to ~3k).
 
-**Budgets are topology-derived.** Node/edge draw budgets come from the received
-topology (bounded by a safety ceiling), not the old hardcoded 640/3000 gates
-(`graph_scene.gd::_recompute_instance_budgets`). Initial-load quality is the
-`initialNodeLimit` settings dial (`PUT /api/settings/physics`; default 3000, ceiling
-100 000), and the WS receive cap is 256 MiB so a full graph loads intact.
+**Drawing fewer or more edges.** In Show → Labels & size → Edge budget,
+choose 5 000, 10 000, 20 000 (default), 40 000, 80 000 or All per box.
+Godot saves desktop and HMD choices separately. The strongest eligible edges
+come first. Larger choices may reduce frame rate. The HUD counts omitted edges
+against the whole box, including edges with a hidden endpoint.
+
+**Drawing fewer nodes.** Under Show → Colours, enable Quality filter and
+Hide filtered nodes. Raise Minimum quality from 0.40 to exclude more scored
+pages. Pages without scores pass the score check. The Godot preset also
+filters linked pages. Turn off Hide filtered nodes to restore context in grey.
+The node count covers visible boxes. These controls leave the stored graph intact.
 
 **Layout is full-3D by default.** `axisCompressionZ` removed; dual-disc flatten is
 opt-in (`enableDualDiscLayout` default OFF). The sanitiser hard-rejects out-of-bounds

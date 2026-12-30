@@ -76,8 +76,7 @@ var counts: Dictionary = {}
 ## Edges with both ends in this volume's class mask, before any limit (read with
 ## the pair list). `edge_total - drawn_edges()` is what the HUD reports as dropped.
 var edge_total: int = 0
-## Share of the edges to ask for (Show › Labels & size, Edge budget): 1 = all, up to the ceiling.
-var edge_share: float = 1.0
+var edge_budget: int = OverviewLod.EDGE_DEFAULT
 
 ## role → MultiMeshInstance3D whose mesh and material this source copies
 ## (GraphScene's own NodesMulti, EdgesMulti, … at wiring time).
@@ -176,7 +175,7 @@ func content_pairs() -> PackedInt32Array:
 		# Unknown total (-1): ask for the ceiling and count what came back.
 		var total: int = int(conn.edge_count_for_mask(mask)) if conn.has_method("edge_count_for_mask") else -1
 		var fresh: PackedInt32Array = conn.edges_for_mask(mask,
-			OverviewLod.edge_draw_limit(total, edge_share) if total >= 0 else OverviewLod.EDGE_DRAW_CEILING)
+			OverviewLod.edge_draw_limit(total if total >= 0 else 0x7fffffff, edge_budget))
 		edge_total = total if total >= 0 else fresh.size() / 2
 		if fresh != _pairs:
 			_pairs = fresh
@@ -229,12 +228,16 @@ func _share_sort_box(wpg: float) -> void:
 		(instances[role] as MultiMeshInstance3D).custom_aabb = sort_box
 
 
+func drawn_nodes() -> int:
+	return int(counts.get("nodes", 0)) + int(counts.get("impostors", 0)) + int(counts.get("faded", 0))
+
+
 ## Edges this volume drew in the last pack (near cylinders + far ribbons).
 func drawn_edges() -> int:
 	return int(counts.get("edges", 0)) + int(counts.get("ribbons", 0))
 
 
-## Edges this volume has but did not draw: the triangle-budget ceiling, or an end
+## Edges this volume has but did not draw: the selected budget, or an end
 ## that is not drawn (folded away). Never clipped silently (ADR-2179 P4).
 func dropped_edges() -> int:
 	return OverviewLod.dropped(edge_total, drawn_edges())

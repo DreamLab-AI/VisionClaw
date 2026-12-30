@@ -125,7 +125,7 @@ else
     mkdir -p "$copy/tests/report"
 
     printf '\n-- godot: import (%s)\n' "$have"
-    timeout 900 "$godot" --headless --path "$copy" --import > "$work/import.log" 2>&1
+    timeout 900 "$godot" --headless --xr-mode off --path "$copy" --import > "$work/import.log" 2>&1
     import_rc=$?
 
     # 5. Parse check: every .gd file, after the import has built the class cache.
@@ -133,7 +133,7 @@ else
     : > "$work/parse.log"
     while IFS= read -r f; do
       rel="${f#"$copy"/}"
-      out="$("$godot" --headless --path "$copy" --check-only -s "res://$rel" 2>&1)"
+      out="$("$godot" --headless --xr-mode off --path "$copy" --check-only -s "res://$rel" 2>&1)"
       if [ $? -ne 0 ] || grep -qE 'Parse Error|Compile Error|SCRIPT ERROR' <<<"$out"; then
         parse_fail=$((parse_fail + 1))
         printf '%s\n%s\n' "== $rel" "$out" >> "$work/parse.log"

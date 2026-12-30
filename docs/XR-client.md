@@ -1073,12 +1073,15 @@ new MultiMesh was added and the draw-call count is unchanged.
   It is the centre-of-view value, so on an asymmetric eye frustum it is approximate
   (unverified on a headset). The near
   cylinders keep their world width.
-- **No silent edge cap (D2, P4).** Each volume asks for its own edge count
-  (`edge_count_for_mask`, `rust/src/binary_protocol.rs:2547`), bounded by
-  `OverviewLod.EDGE_DRAW_CEILING` = 20 000 (`scripts/overview_lod.gd:38`). The
-  ceiling is the PRD-008 triangle budget, not a buffer size: ribbons are 2
-  triangles each, and `lod::scene_triangle_estimate` pins the scene at ≤ 97k with
-  this many. The drawn MultiMesh buffers are sized from what was packed each frame.
+- **Edge opacity (ADR-2172 D8).** Solid and dashed links fade together over
+  30 seconds, then return to full strength over the next 30. Their tint stays
+  steady. Under Settings → Comfort, Reduced motion holds the opacity steady.
+- **Edge budget (ADR-2284).** In Show → Labels & size, choose the maximum
+  per volume or All. Godot saves separate desktop and headset choices.
+  The 20 000 default fits the PRD-008 baseline. Higher values can lower frame
+  rate. Each ribbon adds two triangles. Buffers follow the actual draw list.
+  Show → Colours has Quality filter, Minimum quality and Hide filtered nodes.
+  Hiding drops filtered endpoints before ranking and keeps the original total.
   `ConnectionVolumeSource.dropped_edges` (`scripts/connection_volume_source.gd:224`)
   counts both causes, the ceiling and edges whose end is not drawn.
   `GraphScene._update_edge_readout` (`scripts/graph_scene.gd:1918`) shows
@@ -1184,13 +1187,8 @@ new MultiMesh was added and the draw-call count is unchanged.
     (`LabelBudget.SPHERE_FADE_M`, the old proximity reach) switch their node to the
     30 % see-through pass, so a sphere at arm's length does not hide the titles behind
     it. The ranked hubs further out stay opaque.
-- **Caps audit (P4).** Two caps are now sized from the data or visible: the edge
-  draw ceiling (with the readout), and the label pool (with its budget explained
-  above). The others are unchanged:
-  - `NODE_SAFETY_CEILING` and `EDGE_SAFETY_CEILING` = 20 000
-    (`scripts/graph_scene.gd:51-52`) now only bound the legacy `_rerank_edges`
-    list behind the Controls status text and `Edges ±`. That path warns only to the
-    log (`graph_scene.gd:4698`) and no longer feeds a draw.
+- **Caps audit (P4).** The node readout sums the rendered instances in
+  visible volumes. It includes near, far and fading nodes and excludes halos.
   - The near tiers (`NEAR_CAP` 80, `NEAR_EDGE_CAP` 96) are LOD: every node and edge
     is still drawn.
   - The memory cloud's 8 000 sprites and 32 hulls are already reported ("Memory:
@@ -1518,6 +1516,9 @@ The operator accepted these on 2026-10-30 for implementation. Nothing below exis
   | Show › Boxes **Enter** / **Leave** (ADR-2166) | focused box | **Enter**: that box becomes a room centred on the user, of the size set in Show › In view (60 × 30 × 60 m by default, ADR-2271), and the other boxes become portals on a ring outside it (swap if already inside another); **Leave** restores the ring exactly. Refused (nothing changes) when the native arm is active or the box is closed, hidden or offline | `graph_scene.gd:1695` `enter_volume_space`, `space_portals.gd:301` `enter` |
 
 - **Node grab in any VisionClaw volume, with both hands (ADR-2172; headless GUT only, no headset run).**
+  - **Pull a node closer.** Hold the trigger on a Knowledge or Ontology node. On the same wand, touch the lower half of the Vive pad or pull the stick back. Push forward to send it away. Lift your thumb or centre the stick to stop. Releasing the trigger returns the node to simulation. This is a normal shared drag.
+  - **Orange text in the ontology trial.** Selecting a node shows one short phrase from another field below it, followed by the source page. It stays still while you read. With no confident match the line stays empty. The white name and HUD selection remain available.
+  - **Local trial setup.** Run `python3 xr-client/tools/ontology_phrases.py chooser.json chosen.tsv > phrases.json` with the single-node trial's public-page chooser output. Set `XR_ONTOLOGY_PHRASES` to the absolute path on the headset host before launch. Refresh the snapshot when the public corpus changes. Keep it outside the repository. Unset the variable to disable the trial.
   - **Same nodes.** Knowledge and ontology are two filtered views of one `visionclaw` connection and one render store: a node has one wire id, sits in exactly one volume (class mask `0b0001` or `0b0010`), and is simulated once by the server. A drag therefore maps to the server exactly as before: `nodeDragStart/Update/End` for that id, on the volume's own connection. The server's drag handler takes only the id and a position, with no volume or class parameter.
   - **Per hand.** Each hand holds at most one node (`_grab_id`, `_grab_vol`, `_grab_dist`, `_grab_target`, index 0 left and 1 right); releasing one leaves the other held. One node cannot be held by both hands. The Rust `hunt_grabs` pins every held node to its hand each frame (optimistic echo); the single-node `hunt` is a wrapper over it.
   - **Which volume.** A trigger press that claimed a node or frame grabs in that volume only; an unclaimed press may catch one in any draggable volume of the ring (or only the entered volume inside a room), by the same rule the press was picked with. Either way the catch happens on the press's first frame or not at all. Candidates come from each volume's own pack slot, mapped through its drawn Content transform (`SpatialVolume.world_from_content`); the hand-to-server conversion inverts the same transform, so a grab works in the ring box and in a room whose content is scaled to room size.

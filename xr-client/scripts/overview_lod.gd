@@ -30,12 +30,10 @@ const FADE_MIN: float = 0.25
 ## edge base alpha 0.35 that is about the 0.1 ADR-2183 D3 starts from).
 const GREY_ALPHA: float = 0.3
 
-## Most edges one volume draws: the PRD-008 triangle budget, not a buffer size.
-## Ribbons are 2 triangles, so 20 000 ribbons are 40 000 of the 100 000; Rust
-## `lod::scene_triangle_estimate` pins the whole scene (13 164 nodes, both near
-## tiers full, 32 hulls) at ≤ 97 k with this many. Beyond it the heaviest edges are
-## drawn and the HUD says how many were not (ADR-2179 P4: no silent cap).
-const EDGE_DRAW_CEILING: int = 20000
+## Per-volume choices. Zero means all eligible edges. The default fits PRD-008.
+const EDGE_DEFAULT := 20000
+const EDGE_ALL := 0
+const EDGE_BUDGETS: Array[int] = [5000, 10000, EDGE_DEFAULT, 40000, 80000, EDGE_ALL]
 
 const TIER_GEM := 0
 const TIER_OVERVIEW := 1
@@ -100,13 +98,14 @@ static func node_tier(distance_m: float, rank_by_distance: int,
 	return TIER_OVERVIEW
 
 
-## Edges a volume asks for: sized from the data (its own edge count), bounded by
-## the triangle-budget ceiling. The MultiMesh instance buffers are sized each frame
-## from what was packed, so there is no fixed buffer capacity to clip against.
-## `share` (0..1, Show › Labels & size, Edge budget) asks for that fraction of them, heaviest first.
-static func edge_draw_limit(total: int, share: float = 1.0) -> int:
-	var want: int = ceili(float(maxi(total, 0)) * clampf(share, 0.0, 1.0))
-	return mini(want, EDGE_DRAW_CEILING)
+static func edge_draw_limit(total: int, budget: int = EDGE_DEFAULT) -> int:
+	if budget == EDGE_ALL:
+		return maxi(total, 0)
+	return clampi(total, 0, budget)
+
+
+static func edge_budget_text(budget: int) -> String:
+	return "All" if budget == EDGE_ALL else _thousands(budget)
 
 
 ## Edges not drawn out of `total`, whatever the cause (the ceiling, or an end not drawn).

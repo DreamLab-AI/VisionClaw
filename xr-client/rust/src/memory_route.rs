@@ -120,7 +120,7 @@ pub fn walk_glow_ratio() -> f32 {
 /// ([`RouteFrameState::walk`]). `memory_route.gdshader` mirrors this.
 pub fn walk_envelope(u: f32, head_u: f32, walk: f32) -> f32 {
     let behind = head_u - u;
-    if walk <= 0.0 || behind < 0.0 || behind >= WALK_WINDOW {
+    if walk <= 0.0 || !(0.0..WALK_WINDOW).contains(&behind) {
         return 0.0;
     }
     let f = 1.0 - behind / WALK_WINDOW;

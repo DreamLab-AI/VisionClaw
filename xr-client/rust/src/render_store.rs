@@ -2632,7 +2632,7 @@ impl RenderStore {
     /// Recompute FILTERED_OUT for every node from the received filter (ADR-2188 D4).
     /// The type filter is scoping and removes instead (ADR-2189 §5). Event-driven:
     /// runs only when an input changed.
-    fn refresh_filter(&mut self) {
+    pub(crate) fn refresh_filter(&mut self) {
         if !self.filter_dirty {
             return;
         }

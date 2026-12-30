@@ -3,14 +3,10 @@
 // the same relation grammar, pulse and palette. Moved verbatim from
 // edge_flow.gdshader (2026-10-07); materials set these uniforms by name.
 uniform vec3 flow_color : source_color = vec3(1.0, 0.80, 0.36);
-// Slow breathe: all the links swell and fade gently together, with nothing travelling.
-// breathe_depth is the fraction removed at the trough, 0 for a steady link, as under reduced
-// motion; breathe_period is seconds per full cycle. 36 s divides Godot's 3600 s TIME rollover
-// exactly (100 cycles), so there is no jump once an hour. Alpha and brightness are both
-// scaled, so under blend_mix a link keeps (1 - 0.25)^2 = 56 % of its peak at the trough. The
-// first depth of 0.8 left 4 %: links that are there must not look as if they were not.
-uniform float breathe_period = 36.0;
-uniform float breathe_depth = 0.25;
+// One minute per cycle divides the 3600 s TIME rollover exactly.
+// Modulate opacity only. Changing the tint too would dim the link twice.
+uniform float breathe_period = 60.0;
+uniform float breathe_depth = 0.8;
 // Baseline alpha so the whole edge network is faintly visible.
 uniform float base_alpha = 0.35;
 // Pulse travel speed (cycles per second along the edge).
@@ -92,10 +88,8 @@ void edge_flow_shade(vec2 uv, float time, float style, float phase, out vec3 alb
 	} else if (is_untyped) {
 		alpha *= untyped_dim;
 	}
-	if (!is_inferred && !is_subclass) {
-		float swell = 0.5 - 0.5 * cos(6.28318531 * time / max(breathe_period, 0.001));
-		albedo *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;
-		alpha *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;
-	}
+	// Apply the same envelope to every style after the dash mask.
+	float swell = 0.5 - 0.5 * cos(6.28318531 * time / max(breathe_period, 0.001));
+	alpha *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;
 	alpha_out = clamp(alpha * (1.0 + beat_edge_gain * clamp(beat_pulse, 0.0, 1.0)), 0.0, 1.0);
 }

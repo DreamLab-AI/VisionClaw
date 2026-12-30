@@ -63,17 +63,6 @@ const PRESENCE_ROOM_FULL: int = 4409
 const PRESENCE_REPLACED: int = 4410
 const PRESENCE_NOTICE_SEC: float = 12.0
 
-# Render budgets, sized for the lowest-spec headset we intend to support
-# (Quest 3 standalone, a planned target) and therefore comfortably safe on the
-# currently deployed Vive/SteamVR desktop rig.
-# The node budget is RUNTIME-DERIVED from the received topology (the backend
-# serves a settings-driven initial load that can exceed any fixed constant):
-# topology node count, bounded by an absolute safety ceiling so a runaway payload
-# can't blow the MultiMesh instance buffers. See _recompute_instance_budgets.
-# Edge selection and packing live in the Rust render store (heaviest first, capped
-# per volume; overview_lod.gd EDGE_DRAW_CEILING).
-const NODE_SAFETY_CEILING: int = 20000
-
 # XR fit-to-view: the server streams graph coordinates spanning hundreds of
 # metres centred nowhere near the user. A flat client frames its camera to the
 # graph AABB; XR cannot move the user's physical floor, so instead we scale and
@@ -272,6 +261,8 @@ const HIGHLIGHT_MAX: int = 16
 const HIGHLIGHT_RADIUS_M: float = 0.022
 const HIGHLIGHT_COLOUR := Color(1.0, 0.85, 0.35)
 const SELECTION_LABEL_LIFT_M: float = 0.06
+# Optional local snapshot of the single-node trial, keyed by public ontology page.
+var _phrase_by_page: Dictionary = {}
 
 ## One squeeze of a trigger or grip, with hysteresis. `edge` is true only on the frame
 ## it begins. A squeeze held through a tracking dropout ends, and does not begin again
@@ -677,7 +668,7 @@ func select_volume_node(vid: StringName, conn_id: StringName, node_id: int, extr
 		label = "#%d" % node_id
 	var vname: String = str(VOLUME_BINDINGS.get(vid, {}).get("name", String(vid)))
 	if _selection_label != null:
-		_selection_label.text = "%s · %s" % [vname, label]
+		_selection_label.text = _trial_phrase(vid, label)
 	if hud != null and hud.has_method("set_selection_info"):
 		hud.set_selection_info(vname, label)
 	_write_selection_highlight()
@@ -751,6 +742,7 @@ func _ensure_highlight_nodes() -> void:
 	_selection_label.outline_size = 8
 	_selection_label.modulate = HIGHLIGHT_COLOUR
 	_selection_label.no_depth_test = true
+	_selection_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_selection_label.visible = false
 	_selection_label.add_to_group(TextBatch.GROUP)
 	add_child(_selection_label)
@@ -778,8 +770,8 @@ func _update_highlight_marks() -> void:
 		var p: Vector3 = v.world_from_content(conn.node_position(_hl_node[i]))
 		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _mark_scale(_hl_vol[i])), p))
 		if i == 0:
-			_selection_label.position = p + Vector3.UP * (_node_radius(_hl_vol[i]) + SELECTION_LABEL_LIFT_M * 0.5)
-			_selection_label.visible = true
+			_selection_label.position = p + Vector3.DOWN * (_node_radius(_hl_vol[i]) + SELECTION_LABEL_LIFT_M)
+			_selection_label.visible = not _selection_label.text.is_empty()
 
 
 # A connection's wire ids are only valid within one generation: a new topology
@@ -1053,6 +1045,9 @@ var _selection_dirty: bool = true
 # frame so it tracks the wand. Written by _begin_grab / _drive_grab / _end_grab.
 var _grab_id: Array[int] = [-1, -1]
 var _grab_vol: Array[StringName] = [&"", &""]
+const GRAB_MIN_M := 0.2
+# A push that outlasts a grab must not turn into flight on trigger release.
+var _depth_input: Array[bool] = [false, false]
 var _grab_dist: Array[float] = [1.0, 1.0]
 # The node's offset from the hand's aim axis, in the hand's own frame (x, y; z is the
 # depth, kept in _grab_dist). The Rust tube catches a node up to 5 cm off the axis;
@@ -1261,14 +1256,7 @@ var _cycles_count: int = 0
 # to _fold_level only on a 2xx, mirroring the physics one-in-flight discipline.
 var _fold_pending: bool = false
 var _fold_staged_level: int = 0
-# Runtime node budget derived from the received topology (see
-# _recompute_instance_budgets). Seeded to the safety ceiling so that before any
-# topology arrives the client draws everything the position stream gives it (up to
-# the ceiling) rather than an arbitrary constant.
-var _node_budget: int = NODE_SAFETY_CEILING
-# Set of node ids that appear as an edge endpoint (built from the topology's edge
-# list on arrival). Read only to size _node_budget for the HUD readout.
-var _topo_ids: Dictionary = {}
+var _nodes_drawn := 0
 # Last build stamp line shown (see _show_build_stamp).
 var _build_stamp_line: String = ""
 
@@ -1386,10 +1374,11 @@ var _dwell_ms: int = 600
 var _haptics_on: bool = true
 # The arrangement's transform before any two-hand turn or scale (Fit restores it).
 var _arrangement_home: Transform3D = Transform3D.IDENTITY
-# Show › Labels & size, Edge budget: the share of each volume's edges to draw (Edges ±), applied to the
-# volumes' data-sized edge limit (ADR-2188 D2), so the readout counts what it hides.
-var _edge_share: float = 1.0
-const EDGE_SHARE_MIN: float = 0.05
+var _edge_budget: int = OverviewLod.EDGE_DEFAULT
+var _quality_enabled := false
+var _quality_threshold: float = BackendConnection.DEFAULT_QUALITY
+const QUALITY_STEP := 0.05
+var _hide_filtered := false
 var _impostors: MultiMeshInstance3D = null
 var _ribbons: MultiMeshInstance3D = null       # far-tier edge ribbons (edge LOD)
 # One FrameBudget pass (xr-cloud's frame_budget.rs) shared by the graph's near
@@ -1470,7 +1459,31 @@ func _stay_near_the_cache() -> void:
 	print("GraphScene: main thread %s" % (("kept on CPUs %s" % str(_own_cpus)) if not _own_cpus.is_empty() else "may run on any CPU"))
 
 
+func _load_trial_phrases() -> void:
+	var path := OS.get_environment("XR_ONTOLOGY_PHRASES")
+	if path.is_empty():
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("Ontology phrase snapshot unavailable")
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if parsed is not Dictionary:
+		push_warning("Invalid ontology phrase snapshot")
+		return
+	_phrase_by_page = parsed
+	print("GraphScene: %d ontology phrase suggestions" % _phrase_by_page.size())
+
+
+func _trial_phrase(vid: StringName, label: String) -> String:
+	if vid != &"ontology" or _phrase_by_page.is_empty():
+		return ""
+	var phrase: Variant = _phrase_by_page.get(_slugify(label), "")
+	return phrase if phrase is String else ""
+
+
 func _ready() -> void:
+	_load_trial_phrases()
 	# The flat fallback camera is only for non-XR (desktop diagnostic / no-HMD
 	# fallback). In an XR session the XRCamera3D must drive both eyes, so release
 	# the flat camera's `current` flag to avoid it stealing the viewport.
@@ -1735,6 +1748,7 @@ func _build_volumes() -> void:
 		_arrangement.add_volume(v, float(b["yaw"]))
 		var conn: Node = _conns.get(b["conn"], null)
 		var src = ConnectionVolumeSource.new(conn, int(b["mask"]))
+		src.edge_budget = _edge_budget
 		src.set_templates(templates)
 		v.attach(src)
 		_volumes[vid] = v
@@ -2262,6 +2276,7 @@ func _pack_volumes() -> void:
 ## have and show "Edges N of M drawn" in the HUD header whenever any were dropped.
 ## Integer compares per frame; the HUD is touched only when a count changes.
 func _update_edge_readout() -> void:
+	var nodes := 0
 	var drawn: int = 0
 	var total: int = 0
 	for vid: StringName in _sources:
@@ -2271,8 +2286,13 @@ func _update_edge_readout() -> void:
 		var v: Node3D = _volumes.get(vid, null)
 		if v == null or not v.visible_state:
 			continue
+		if src.has_method("drawn_nodes"):
+			nodes += int(src.drawn_nodes())
 		drawn += int(src.drawn_edges())
 		total += int(src.edge_total)
+	if _nodes_drawn != nodes:
+		_nodes_drawn = nodes
+		_refresh_controls_status()
 	if drawn == _edge_readout_drawn and total == _edge_readout_total:
 		return
 	_edge_readout_drawn = drawn
@@ -2586,16 +2606,26 @@ func _stored_label_budget() -> int:
 	return clampi(int(XrPrefs.get_number(XrPrefs.KEY_LABEL_BUDGET, LabelBudget.DEFAULT_BUDGET)), 0, LabelBudget.DEFAULT_BUDGET)
 
 
-## Show › Labels & size, Edge budget: the share of each volume's edges asked for. Each source
-## re-reads its pair list at once; the "Edges N of M drawn" readout includes what
-## the share leaves out.
-func _set_edge_share(share: float) -> void:
-	_edge_share = clampf(share, EDGE_SHARE_MIN, 1.0)
-	for vid: StringName in _sources:
-		var src = _sources[vid]
-		if src != null and "edge_share" in src:
-			src.edge_share = _edge_share
-			src.invalidate()
+func _edge_pref_key() -> String:
+	return "edge_budget_hmd" if get_viewport().use_xr else "edge_budget_desktop"
+
+
+func _step_edge_budget(direction: int) -> void:
+	var choices := OverviewLod.EDGE_BUDGETS
+	_edge_budget = choices[clampi(choices.find(_edge_budget) + direction, 0, choices.size() - 1)]
+	XrPrefs.set_number(_edge_pref_key(), _edge_budget)
+	for src in _sources.values():
+		src.edge_budget = _edge_budget
+		src.invalidate()
+	_refresh_controls_status()
+
+
+func _update_filter_view() -> void:
+	for conn in _conns.values():
+		if conn.client != null and conn.client.has_method("set_hide_filtered"):
+			conn.client.set_hide_filtered(_hide_filtered)
+	for src in _sources.values():
+		src.invalidate()
 	_refresh_controls_status()
 
 
@@ -2664,6 +2694,8 @@ func _set_dwell(ms: int) -> void:
 
 ## Read the stored ADR-2189 view preferences and apply them (boot).
 func _apply_view_prefs() -> void:
+	var saved := int(XrPrefs.get_number(_edge_pref_key(), OverviewLod.EDGE_DEFAULT))
+	_edge_budget = saved if saved in OverviewLod.EDGE_BUDGETS else OverviewLod.EDGE_DEFAULT
 	_label_budget = _stored_label_budget()
 	_label_text_scale = LabelBudget.snap_text_scale(XrPrefs.get_number(XrPrefs.KEY_LABEL_TEXT_SCALE, 1.0))
 	_set_dwell(int(XrPrefs.get_number(XrPrefs.KEY_DWELL_MS, 600)))
@@ -3013,7 +3045,7 @@ func _on_volume_action(action: String) -> void:
 func send_quality_filter(enabled: bool) -> int:
 	var sent := 0
 	for conn in _conns.values():
-		if conn != null and conn.has_method("set_quality_filter") and conn.set_quality_filter(enabled):
+		if conn != null and conn.has_method("set_quality_filter") and conn.set_quality_filter(enabled, _quality_threshold):
 			sent += 1
 	return sent
 
@@ -3028,7 +3060,20 @@ func _on_hud_control(action: String) -> void:
 	# filter_update_success + a filtered initialGraphLoad, both handled in
 	# graph_parity.gd.
 	if action.begins_with("quality_filter:"):
-		send_quality_filter(action.ends_with(":1"))
+		_quality_enabled = action.ends_with(":1")
+		send_quality_filter(_quality_enabled)
+		_update_filter_view()
+		return
+	if action == "hide_filtered":
+		_hide_filtered = not _hide_filtered
+		_update_filter_view()
+		return
+	if action in ["threshold_plus", "threshold_minus"]:
+		var delta := QUALITY_STEP if action == "threshold_plus" else -QUALITY_STEP
+		_quality_threshold = clampf(snappedf(_quality_threshold + delta, QUALITY_STEP), 0.0, 1.0)
+		if _quality_enabled:
+			send_quality_filter(true)
+		_update_filter_view()
 		return
 	if action.begins_with("volume_"):
 		_on_volume_action(action)
@@ -3118,7 +3163,7 @@ func _on_hud_control(action: String) -> void:
 		"motion_minus":
 			_request_motion(-1)
 		"edges_plus", "edges_minus":
-			_set_edge_share(_edge_share * (1.4 if action == "edges_plus" else 0.7))
+			_step_edge_budget(1 if action == "edges_plus" else -1)
 		"node_size_plus":
 			_node_size_factor = clampf(_node_size_factor * 1.25, NODE_SIZE_FACTOR_MIN, NODE_SIZE_FACTOR_MAX)
 		"node_size_minus":
@@ -3223,14 +3268,13 @@ func _refresh_controls_status() -> void:
 	if hud.has_method("set_control_values"):
 		var doing: String = _physics_state_text if not _physics_state_text.is_empty() else "not known"
 		var err: String = "" if _last_write_error.is_empty() else "\nLast change refused: " + _last_write_error
-		# Drawn against every node the server sent, so that a graph shown in part is never
-		# mistaken for the whole.
 		hud.set_control_values({
 			"spread": _scaling_ratio if _lin_log else _repel_k, "motion": _motion_at(), "shells": _spheres_apart(), "gap": _plane_spacing, "shells_act": _spheres_act(),
 			"physics": doing + (", a change is on its way" if _physics_pending or _fold_pending else ""),
-			"node_size": _node_size_factor, "edge_share": _edge_share,
-			"details": "Nodes: %d known, at most %d drawn\nPhysics: %s, %s, depth %.2f%s" % [
-				_known_nodes(), _node_budget, doing,
+			"node_size": _node_size_factor, "edge_budget": _edge_budget,
+			"threshold": _quality_threshold, "hide_filtered": _hide_filtered, "drawn": _nodes_drawn,
+			"details": "Nodes: %d drawn across visible boxes\nPhysics: %s, %s, depth %.2f%s" % [
+				_nodes_drawn, doing,
 				"repulsion %.2f" % _scaling_ratio if _lin_log else "repulsion %.0f, rest length %.0f" % [_repel_k, _rest_length],
 				_z_compression, err]})
 	# Press-only, no per-frame cost.
@@ -3802,12 +3846,8 @@ func _clear_graph_mirror() -> void:
 	# Rust store is cleared inside connect_to_url (below); clear the GDScript
 	# mirror + selection here.
 	_selection_dirty = true
-	_topo_ids = {}
 	_node_menu.reset()
 	_forget_node_names()
-	# Back to "draw everything up to the ceiling" until the next topology sets the
-	# real budget.
-	_node_budget = NODE_SAFETY_CEILING
 	# Graph-state clear: drop any two-hand manual latch so the fresh snapshot is
 	# re-fitted from scratch rather than inheriting a stale manual transform.
 	_manual_transform = false
@@ -4249,6 +4289,8 @@ func _fly(delta: float) -> float:
 		if not _hand_tracked(controller) or (stick and controller == right_controller):
 			continue
 		var v: Vector2 = controller.get_vector2("primary").limit_length(1.0)  # a corner is no faster
+		if _axis_for_grab(_hand_of(controller), v):
+			continue
 		if v.length() > move.length():
 			move = v
 	if move.length() < LOCOMOTION_DEADZONE:
@@ -4968,6 +5010,7 @@ func _update_interaction(delta: float = 0.0) -> void:
 			_end_grab(hand)
 		else:
 			_grab_lost[hand] = 0.0
+			_adjust_grab_depth(hand, held_ctrl.get_vector2("primary"), delta)
 			_drive_grab(hand, held_ctrl.global_position, -held_ctrl.global_transform.basis.z,
 					held_ctrl.global_transform.basis, delta)
 
@@ -5211,13 +5254,13 @@ func _begin_grab(hand: int, vid: StringName, node_id: int, hand_pos: Vector3, ha
 	# Remember how far along the ray the node was so the drag preserves depth.
 	var node_world: Vector3 = _content_xf(vid) * pos
 	var furthest: float = RoomSize.hold_reach(_room_corner())
-	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), 0.2, furthest)
+	_grab_dist[hand] = clampf(hand_pos.distance_to(node_world), GRAB_MIN_M, furthest)
 	_grab_lateral[hand] = Vector3.ZERO
 	if hand_basis is Basis:
 		# The catch offset in the hand's own frame: depth along -Z, lateral in x / y.
 		var local: Vector3 = (hand_basis as Basis).orthonormalized().inverse() * (node_world - hand_pos)
 		_grab_lateral[hand] = Vector3(local.x, local.y, 0.0)
-		_grab_dist[hand] = clampf(-local.z, 0.2, furthest)
+		_grab_dist[hand] = clampf(-local.z, GRAB_MIN_M, furthest)
 	_grab_from[hand] = node_world
 	if hand_basis is Basis:  # where the hand has it now, which a clamped depth moves
 		_grab_from[hand] = hand_pos + (hand_basis as Basis).orthonormalized() \
@@ -5243,6 +5286,24 @@ func _refuse_held_by_another(hand: int, vid: StringName, node_id: int) -> bool:
 			_pulse(_ctrl_at(hand), 0.2, 0.15)
 			return true
 	return false
+
+
+# The primary axis is a pad on Vive and a stick on Touch. Keep the other wand free.
+func _axis_for_grab(hand: int, axis: Vector2) -> bool:
+	var held: bool = _grab_id[hand] != -1
+	if held or axis.length() < LOCOMOTION_DEADZONE:
+		_depth_input[hand] = held and axis.length() >= LOCOMOTION_DEADZONE
+	return held or _depth_input[hand]
+
+
+func _adjust_grab_depth(hand: int, axis: Vector2, delta: float) -> void:
+	if not _axis_for_grab(hand, axis) or _grab_id[hand] == -1 or not _xr_focused or _app_paused:
+		return
+	if absf(axis.y) < LOCOMOTION_DEADZONE or absf(axis.y) < absf(axis.x):
+		return
+	var push := clampf(axis.y, -1.0, 1.0)
+	var speed := RoomSize.flight(_room_width_now(), absf(push))
+	_grab_dist[hand] = clampf(_grab_dist[hand] + push * speed * delta, GRAB_MIN_M, RoomSize.hold_reach(_room_corner()))
 
 
 ## One frame of `hand`'s held node: keeps it at the depth it was grabbed at (rides
@@ -6230,26 +6291,13 @@ func _on_topology_updated(_edge_count: int) -> void:
 	_two_hand_active = false
 	_manip_session_base_scale = -1.0
 	_keep_known_nodes()
-	# Endpoint-id set (built once here, not per frame); it only sizes _node_budget
-	# for the HUD readout. Node and edge selection are the Rust store's.
-	var pairs: PackedInt32Array = _binary_client.get_edges()
-	_topo_ids = {}
-	for i: int in range(pairs.size()):
-		_topo_ids[pairs[i]] = true
-	_recompute_instance_budgets()
-	var known: int = _binary_client.node_count() if _binary_client != null else 0
-	print("GraphScene DEBUG: topology arrived edges=%d nodes=%d positions_known=%d node_budget=%d" % [
-		pairs.size() / 2, _topo_ids.size(), known, _node_budget])
+	_refresh_topology_additive()
 
 
-# Derive the runtime node budget from the received topology, bounded by its
-# absolute safety ceiling so a runaway settings-driven load can't overrun the
-# MultiMesh instance buffers. It follows the count of topology (edge-endpoint)
-# nodes; when topology carries no edges it stays at the ceiling so the position
-# stream still draws.
-func _recompute_instance_budgets() -> void:
-	var topo_nodes: int = _topo_ids.size()
-	_node_budget = NODE_SAFETY_CEILING if topo_nodes <= 0 else mini(NODE_SAFETY_CEILING, topo_nodes)
+# The render store owns the draw lists. Refresh them without changing the view.
+func _refresh_topology_additive() -> void:
+	for src in _sources.values():
+		src.invalidate()
 	_selection_dirty = true
 	if hud != null:
 		_refresh_controls_status()
@@ -6936,18 +6984,6 @@ func _on_expand_completed(result: int, code: int, _headers: PackedStringArray, b
 	var added: int = _binary_client.merge_expansion(pairs, types)
 	if added > 0:
 		_refresh_topology_additive()
-
-
-# Additively fold newly merged edges into the draw domain: re-pull the edge list,
-# extend the endpoint-id set and recompute the budget — WITHOUT re-fitting the view
-# (GraphDBViewerWeb additive-merge principle: no rebuild, no re-fit).
-func _refresh_topology_additive() -> void:
-	if _binary_client == null:
-		return
-	var pairs: PackedInt32Array = _binary_client.get_edges()
-	for i: int in range(pairs.size()):
-		_topo_ids[pairs[i]] = true
-	_recompute_instance_budgets()
 
 
 # --- Feature 2: teleport to a node ------------------------------------------
