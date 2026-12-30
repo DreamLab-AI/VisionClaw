@@ -20,8 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The server's log shows the scheme, host and port of `FORUM_RELAY_URL` and `FORUM_API_URL` and no more**, also where a library's
   error repeats the address. The canary tap logs `CANARY_TAP_RELAY_URL` in the same way. An address that cannot be read is not
   shown. Logs already written are not changed.
-- **Not covered: the reasons of cases.** The server still keeps the full forum address in the reason of a case that the forum could
-  not confirm, in its database and in the answer of `GET /api/broker/cases/lifecycle`.
+- **Not covered: the reasons of cases and the state of the forum check.** When the forum could not confirm a case, the full forum
+  address can stand in the reason, which the server and `vault apply` keep in their databases, and so in backups of them. Power
+  users can read it in `GET /api/broker/cases/lifecycle`, also under `forum_confirmation`, and in
+  `GET /api/broker/cases/{id}/history`.
 - **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
   repository reads it. A script of yours that does must take the relay from the setting it gave.
 
