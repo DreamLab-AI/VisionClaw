@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: f2848e4644ef2eaf4b22bb2fe77ca55129fc53c3
+verified_commit: 639111ce828d5f906df45d977212ef0562616576
 verified_paths: [client/src/features/graph/footing]
 relates: [ADR-2116, ADR-2189, ADR-2204, ADR-2275, ADR-2279]
 owner: jjohare
@@ -57,16 +57,17 @@ and no person has judged the suggestions.
 ## Consequences
 - It works on whatever graph is loaded, and knows less when a filter leaves pages out of the download.
 - **A graph sent over the socket has no property addresses** (a filter reply with "Also remove on server", or a first
-  load when the normal one failed). Nothing then says which links are needs, so the panel says that it cannot tell. If
-  only some links of the page lack the address, as after "Expand relations", it says the answer may be incomplete. The
-  socket also drops where a link came from, so there a link of the reasoner can count as an author's in the vote.
-  Sending both fields is a change of the wire format and is left for a record of its own.
+  load when the normal one failed). Nothing then says which links are needs, so the panel says that it cannot tell.
+- **Links added by "Expand relations" have neither the address nor where they came from.** The panel says the answer may
+  be incomplete if such a link starts at the page. The links of a page the expansion itself added are not all held, and
+  the panel cannot know that: it says what is in the graph held, not what is recorded. In the vote such a link counts as
+  an author's. Sending these fields on both routes is left for a record of its own.
 - The first question after a load reads all links (about 0.2 s for 180,000); later ones take a few milliseconds.
 - Pages that need what everyone needs can crowd out rarer needs; the vote is damped for that, not cured of it.
 - The headset's settings list gains the entry as one of this browser's; it does nothing there.
 
 ## Verification
-Tests in `client/src/features/graph/footing/__tests__/footing.test.tsx` and the end-of-session test. Nineteen faults
+Tests in `client/src/features/graph/footing/__tests__/footing.test.tsx` and the end-of-session test. Twenty-two faults
 were planted one at a time and all are noticed, two of them only after tests were added. An independent review found the
 false "Nothing is recorded" on a graph from the socket; a test now sends one through the real handler. On the graph of the
 development trial (9,909 pages, 179,996 links, by the normal load) a second implementation in Python found the hidden need in the same
