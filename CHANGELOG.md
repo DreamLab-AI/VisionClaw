@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: the launcher finds the Stratum extensions where you keep them
+
+- **`STRATUM_EXTENSIONS_DIR` names the checkout of the Stratum extensions** for `scripts/launch.sh`: local decisions and speech, the
+  sidecars Blender, QGIS and ComfyUI, and `workspace-stage` and `workspace-build`. Without it the launcher uses `stratum/` in this
+  repository, as before. See [the launcher reference](docs/reference/cli.md).
+
 ### 2026-12-30: the backup tool no longer waits for a pipe
 
 - **`visionclaw-backup` could hang for ever on a named pipe in the place of one of its files.** With a pipe as `manifest.json` in an
