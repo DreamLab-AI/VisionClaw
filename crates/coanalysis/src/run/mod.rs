@@ -579,7 +579,7 @@ fn staged<R: Remote>(
     let mut report = Public::new(ledger.freeze(), subject, &drawn);
     let failed = |ledger: &mut Ledger<R>, report: &Public, leaks: Option<&Leaks>, ending| {
         let files = private::Files::new(subject, &drawn, leaks, None);
-        write_output(&private.partial(), &files?, report)?;
+        write_output(&private.partial(), &files?, report, subject.is_registered())?;
         let short = &ledger.freeze().digest()[..12];
         let name = format!("{QUESTION}.checks-failed-{short}");
         let to = private.folder.join(name);
@@ -668,7 +668,7 @@ fn staged<R: Remote>(
         Some(&leaks),
         Some((&scores, &traces[..], &ranked[..])),
     )?;
-    write_output(&private.partial(), &files, &report)?;
+    write_output(&private.partial(), &files, &report, subject.is_registered())?;
     private.rename_partial(&private.finished())?;
 
     eprintln!("coanalysis: publish");
@@ -724,8 +724,14 @@ fn round_figures(value: &mut serde_json::Value) {
     }
 }
 
-/// Write the private files, then the public report with their digests.
-fn write_output(partial: &Path, files: &private::Files, report: &Public) -> Result<(), Error> {
+/// Write the private files, then the public report with their digests, and with
+/// `by_name` the scores by package name.
+fn write_output(
+    partial: &Path,
+    files: &private::Files,
+    report: &Public,
+    by_name: bool,
+) -> Result<(), Error> {
     let write = |path: PathBuf, text: &str| {
         std::fs::write(&path, text).map_err(|e| Error::Io(path.clone(), e))
     };
@@ -737,6 +743,9 @@ fn write_output(partial: &Path, files: &private::Files, report: &Public) -> Resu
     let mut report = report.clone();
     for (name, text) in files.iter() {
         write(private.join(name), text)?;
+        if by_name && private::BY_NAME.contains(&name) {
+            write(public.join(name), text)?;
+        }
         report.add_private_file(name, text);
     }
     let mut json = serde_json::to_value(&report).expect("a report is plain data");
