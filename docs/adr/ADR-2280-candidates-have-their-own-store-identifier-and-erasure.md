@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
+verified_commit: c55b2a868f66ec310fa4d4e2aeb90fadf461ffa9
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -171,3 +171,7 @@ Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: `ca
 listed, in the same words whoever asked. A room then has none made for 30 s; a request tries anew each time, as before. What the source
 logs about a file it fetches for a question is silenced as the listing is. The store, the identifier and the erasure did not change. The unit
 tests of this file and `tests/candidate_routes.rs` were run.
+
+Read again at `c55b2a868` on 30 December 2026: `candidate_passages.rs` gained a comment only, on a trap where its logging is off: a line of `tracing::` that is used for the
+first time there can stay silent for good, which a small program showed; one of `log::` does not. This code and the corpus sources use only `log::`. Nothing
+that this record decides changed. The unit tests of this file and `tests/candidate_routes.rs` were run.
