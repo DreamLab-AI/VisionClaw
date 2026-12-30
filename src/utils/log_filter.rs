@@ -11,6 +11,7 @@ use tracing::level_filters::LevelFilter;
 use tracing::{Level, Metadata};
 use tracing_subscriber::filter::{filter_fn, FilterFn};
 use tracing_subscriber::fmt::MakeWriter;
+use url::Url;
 
 /// Crates that log every message they pass on in full, from debug down: the words of a task
 /// for an agent, decisions and what the relay sends.
@@ -66,7 +67,101 @@ pub(crate) fn unnamed(line: &str) -> Cow<'_, str> {
     })
 }
 
-/// Where the log goes, with the names taken out of the case ids. A class can have the name of a
+/// What the log says for an address that is none.
+const UNREADABLE: &str = "(an address that cannot be read)";
+
+/// `address` as the log may show it: the scheme, the host and the port. The rest can hold a
+/// password or a key.
+pub(crate) fn origin(address: &str) -> String {
+    let url = Url::parse(address.trim()).ok();
+    let shown = url.as_ref().and_then(|url| {
+        let host = url.host_str().filter(|host| !host.is_empty())?;
+        let port = url.port().map(|port| format!(":{port}"));
+        Some(format!(
+            "{}://{host}{}",
+            url.scheme(),
+            port.unwrap_or_default()
+        ))
+    });
+    shown.unwrap_or_else(|| UNREADABLE.to_owned())
+}
+
+/// The addresses of the forum's relay and its API, as this server was given them.
+static FORUM: LazyLock<Vec<String>> = LazyLock::new(|| {
+    ["FORUM_RELAY_URL", "FORUM_API_URL"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|address| address.trim().to_owned())
+        .filter(|address| !address.is_empty())
+        .collect()
+});
+
+/// An address in a line, up to a space or a quote. A password may hold a `'`.
+/// It may follow a letter: the code of a colour ends in one.
+static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:wss?|https?)://(?:[^\s\x00-\x1f"<>`/?#]*@)?[^\s\x00-\x1f"'<>`]+"#)
+        .expect("a fixed expression")
+});
+
+/// `line` with [`origin`] in place of each address, if it has one of `forum` in it: libraries
+/// repeat the whole address in their errors, and the forum can answer with a redirect that
+/// repeats it too. In any line, an address with an `@` is cut so: it stands after a user name or
+/// a password, and one in a path or a query cuts the address as well.
+fn without_addresses<'a>(line: Cow<'a, str>, forum: &[String]) -> Cow<'a, str> {
+    let place = |url: &Url| Some((url.host_str()?.to_owned(), url.port_or_known_default()));
+    let mut line = line;
+    // One that is an address up to its end is found below, whatever follows it in the line.
+    let whole = |address: &str| {
+        origin(address) != UNREADABLE
+            && ADDRESS
+                .find(address)
+                .is_some_and(|found| found.as_str() == address)
+    };
+    for address in forum.iter().filter(|address| !whole(address)) {
+        // One that is no address is in quotes where its refusal repeats it, and can be a word.
+        // After one with a space in it a path can follow, so the host needs its end.
+        let (given, shown) = match origin(address) {
+            shown if shown == UNREADABLE => (format!("'{address}'"), shown),
+            shown => (
+                address.trim_end_matches('/').to_owned(),
+                format!("{shown}/"),
+            ),
+        };
+        if line.contains(&given) {
+            line = Cow::Owned(line.replace(&given, &shown));
+        }
+    }
+    if !line.contains("://") {
+        return line;
+    }
+    let forum: Vec<_> = forum
+        .iter()
+        .filter_map(|address| place(&Url::parse(address).ok()?))
+        .collect();
+    // What ends a sentence is not the address's.
+    let address = |found: &str| {
+        found
+            .trim_end_matches(['.', ',', ';', ':', '!', '?', ')'])
+            .len()
+    };
+    let of_forum = ADDRESS.find_iter(&line).any(|found| {
+        let url = Url::parse(&found.as_str()[..address(found.as_str())]).ok();
+        url.and_then(|url| place(&url))
+            .is_some_and(|at| forum.contains(&at))
+    });
+    let cut = ADDRESS.replace_all(&line, |found: &Captures<'_>| {
+        let (address, rest) = found[0].split_at(address(&found[0]));
+        if of_forum || address.contains('@') {
+            format!("{}{rest}", origin(address))
+        } else {
+            found[0].to_owned()
+        }
+    });
+    Cow::Owned(cut.into_owned())
+}
+
+/// Where the log goes, without the addresses of the forum ([`origin`] stands for them) and
+/// with the names taken out of the case ids. A class can have the name of a
 /// page that not everybody may see, and most lines are written before anybody can judge that.
 pub fn without_case_names<M>(to: M) -> Unnamed<M> {
     Unnamed(to)
@@ -89,8 +184,9 @@ impl<'a, M: MakeWriter<'a>> MakeWriter<'a> for Unnamed<M> {
 
 impl<W: Write> Write for Unnamed<W> {
     fn write(&mut self, line: &[u8]) -> io::Result<usize> {
-        self.0
-            .write_all(unnamed(&String::from_utf8_lossy(line)).as_bytes())?;
+        self.0.write_all(
+            without_addresses(unnamed(&String::from_utf8_lossy(line)), &FORUM).as_bytes(),
+        )?;
         Ok(line.len())
     }
 
@@ -174,6 +270,108 @@ pub(crate) mod tests {
         for line in ["cases of vc-elev- unreadable", "vc-elevation", "tide"] {
             assert_eq!(unnamed(line), line);
         }
+    }
+
+    #[test]
+    fn an_address_is_shown_as_scheme_host_and_port() {
+        for (address, shown) in [
+            (
+                "wss://user:pass@relay.example:4443/path?key=k#f",
+                "wss://relay.example:4443",
+            ),
+            (" https://user@api.example/ ", "https://api.example"),
+            ("http://u:p@127.1:8787/?key=k", "http://127.0.0.1:8787"),
+            ("ws://[::1]:7000/x", "ws://[::1]:7000"),
+            ("user:pass@relay.example/path", UNREADABLE),
+            ("relay.example:4443/key", UNREADABLE),
+            ("https://user:pass@", UNREADABLE),
+            ("", UNREADABLE),
+        ] {
+            assert_eq!(origin(address), shown);
+        }
+    }
+
+    #[test]
+    fn a_line_shows_no_more_of_the_forum_than_its_origin() {
+        let forum = [
+            "wss://user:pass@relay.example/secret?key=k".to_owned(),
+            "http://127.1:8787/secret path".to_owned(),
+            "made-up secret".to_owned(),
+        ];
+        let told = |line: &str| without_addresses(Cow::Borrowed(line), &forum).into_owned();
+        for (line, shown) in [
+            ("relay wss://user:pass@relay.example/secret?key=k: refused", "relay wss://relay.example: refused"),
+            ("Connected to 'WSS://relay.example:443/secret'", "Connected to 'wss://relay.example'"),
+            (
+                "GET http://127.0.0.1:8787/secret%20path/api?x=1: error for url (http://127.0.0.1:8787/secret%20path/api?x=1): refused",
+                "GET http://127.0.0.1:8787: error for url (http://127.0.0.1:8787): refused",
+            ),
+            ("at http://127.1:8787/secret path/api now", "at http://127.0.0.1:8787 now"),
+            (
+                "GET http://127.0.0.1:8787/a answered 302, a redirect to https://else.example/?key=k; not followed",
+                "GET http://127.0.0.1:8787 answered 302, a redirect to https://else.example; not followed",
+            ),
+            ("FORUM_API_URL 'made-up secret' is refused", "FORUM_API_URL (an address that cannot be read) is refused"),
+            ("\u{1b}[2mhttps://user:pa'ss@other.example/x\u{1b}[0m", "\u{1b}[2mhttps://other.example\u{1b}[0m"),
+        ] {
+            assert_eq!(told(line), shown);
+            assert_eq!(told(shown), shown);
+        }
+        for line in [
+            "see https://docs.example/page?x=1, or http://127.0.0.1:4000/api",
+            "the relay is ready",
+        ] {
+            assert_eq!(told(line), line);
+        }
+    }
+
+    #[test]
+    fn what_follows_the_forums_address_does_not_hide_its_host() {
+        for (scheme, rest) in [
+            ("https", "api/x"),
+            ("wss", "api/x"),
+            ("https", "/api/x"),
+            ("wss", ""),
+        ] {
+            for given in [
+                "forum.example",
+                "forum.example/",
+                "user:pass@forum.example/",
+                "forum.example/a",
+                "forum.example/a/",
+                "forum.example/a b",
+                "user:pass@forum.example:4443/a b/",
+            ] {
+                let forum = [format!("{scheme}://{given}")];
+                // As the server joins them: without the last `/` of the address.
+                let base = forum[0].trim_end_matches('/');
+                let base = if rest.starts_with("api") {
+                    format!("{base}/")
+                } else {
+                    base.to_owned()
+                };
+                let line = format!(
+                    "GET {base}{rest} answered 302, a redirect to https://else.example/?key=k; not followed"
+                );
+                let host = given.rsplit('@').next().unwrap().split('/').next().unwrap();
+                assert_eq!(
+                    without_addresses(Cow::Borrowed(&line), &forum),
+                    format!(
+                        "GET {scheme}://{host} answered 302, a redirect to https://else.example; not followed"
+                    )
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_writer_of_the_log_cuts_addresses() {
+        let log = Lines::default();
+        let guard = lines(&log, true);
+        tracing::info!("GET https://user:pass@api.example/x?key=k: refused");
+        drop(guard);
+        let text = log.text();
+        assert!(text.contains("GET https://api.example: refused"), "{text}");
     }
 
     #[test]

@@ -27,6 +27,8 @@ use nostr_sdk::prelude::*;
 use serde_json::{json, Value};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
+use crate::utils::log_filter::origin;
+
 pub struct NostrBridge {
     keys: Keys,
     source_relay_url: String,
@@ -54,13 +56,15 @@ impl NostrBridge {
         // Validate relay URL schemes to prevent SSRF via env var injection.
         if !source_relay_url.starts_with("ws://") && !source_relay_url.starts_with("wss://") {
             error!(
-                "[NostrBridge] NOSTR_RELAY_URL must start with ws:// or wss://: {source_relay_url}"
+                "[NostrBridge] NOSTR_RELAY_URL must start with ws:// or wss://: {}",
+                origin(&source_relay_url)
             );
             return None;
         }
         if !forum_relay_url.starts_with("ws://") && !forum_relay_url.starts_with("wss://") {
             error!(
-                "[NostrBridge] FORUM_RELAY_URL must start with ws:// or wss://: {forum_relay_url}"
+                "[NostrBridge] FORUM_RELAY_URL must start with ws:// or wss://: {}",
+                origin(&forum_relay_url)
             );
             return None;
         }
@@ -81,7 +85,8 @@ impl NostrBridge {
     pub async fn run(self) {
         info!(
             "[NostrBridge] Starting {} → {}",
-            self.source_relay_url, self.forum_relay_url
+            origin(&self.source_relay_url),
+            origin(&self.forum_relay_url)
         );
         loop {
             match self.run_once().await {

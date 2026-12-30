@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 70cf0ba0abf46cfd9ced866a3980637f7f272b8f
+verified_commit: 296e0db94b756893fd812addcd0dc1e79383a13a
 verified_paths: [Cargo.toml, src/app_state.rs]
 owner: jjohare
 review_trigger: a scale requirement that exceeds a single-node embedded store, or any proposal to reintroduce a networked graph database
@@ -113,6 +113,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff 5db8ccf30..b188b0397 -
 - **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds one workspace member, `crates/visionclaw-candidate`, and no dependency of the root package. The Oxigraph version and patch, the SQLite crates and `src/app_state.rs` are unchanged. The clauses hold.
 - **`9bb6e66ef`, the candidate store (read on 2026-12-29).** `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. `src/app_state.rs` opens one more SQLite file with a writer of its own, `data/candidates.sqlite3`: made only while `CO_ANALYSIS_EXPERIMENT` is on, and opened if it is there otherwise, so that it goes on being erased from (ADR-2280, proposed). Unlike the others it may fail to open without stopping the server. Oxigraph is still opened once and shared, and no version moved. The clauses hold.
 - **`70cf0ba0a`, one exclude less (read on 2026-12-30).** `Cargo.toml` no longer excludes `agentbox/crates/headroom-napi`, a path that left the tree with the agentbox submodule. Members, dependencies, features and profiles are the same, and so are the resolved packages. The clauses hold.
+- **`296e0db94`, a log line without the full address (read on 2026-12-30).** In `src/app_state.rs` the line that names the forum's relay shows its scheme, host and port only. The stores, their writers and how they are opened are unchanged, and so is `Cargo.toml`. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
