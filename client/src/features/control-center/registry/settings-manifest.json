@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "generatedFrom": "settingsRegistry.ts",
-  "count": 244,
+  "count": 245,
   "groups": [
     {
       "id": "layers",
@@ -43,7 +43,7 @@
       "label": "Agents & Governance",
       "testid": "group-agents",
       "hotkey": "6",
-      "fieldCount": 24
+      "fieldCount": 25
     },
     {
       "id": "system",
@@ -3302,6 +3302,19 @@
       "subgroup": "Governance",
       "scope": "browser",
       "label": "Show Node Attribution",
+      "clientOnly": true,
+      "server": null
+    },
+    {
+      "key": "showFooting",
+      "path": "provenance.showFooting",
+      "testid": "setting-provenance.showFooting",
+      "control": "toggle",
+      "group": "agents",
+      "sourceGroup": "provenance",
+      "subgroup": "Governance",
+      "scope": "browser",
+      "label": "Offer \"What Does This Rest On?\"",
       "clientOnly": true,
       "server": null
     },

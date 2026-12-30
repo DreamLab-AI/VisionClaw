@@ -651,6 +651,8 @@ export interface ProvenanceSettings {
   enableTimeline: boolean;
   /** Start the timeline scrubber in two-instant diff mode (added/retracted subjects). */
   diffMode: boolean;
+  /** Offer "What does this rest on?" on the node panel (ADR-2283). */
+  showFooting: boolean;
 }
 
 // Main settings interface - Single source of truth matching server AppFullSettings
