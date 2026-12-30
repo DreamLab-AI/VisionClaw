@@ -92,7 +92,7 @@ impl Beacon {
         }
     }
 
-    /// Fetch a round from [`AGREEING`] relays, each of them checked.
+    /// Fetch a round from two relays that agree, each of them checked.
     ///
     /// # Errors
     /// [`Error::Beacon`] if the round is not out yet, too few relays answer, or two
