@@ -17,7 +17,7 @@ const PAGE := "questions"
 ## Where the wearer is put if the page goes while they are on it.
 const ELSEWHERE := "find"
 ## Between the rows: with less than the usual 12 px the page fits its 532.
-const ROW_GAP: int = 4
+const ROW_GAP: int = 3
 ## The page beside the rail: 1280 px without the panel's margins, the rail and a gap. A wrapped text
 ## has to know its width before it is first laid out, or it counts a line for each letter.
 const PAGE_W: int = 976
