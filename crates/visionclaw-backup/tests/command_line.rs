@@ -527,7 +527,7 @@ fn runs_that_are_passed_over_are_named_with_the_reason() {
     fs::write(nas.join("20200103T000000Z/manifest.json"), "{").expect("tear");
     fs::remove_file(nas.join("20200104T000000Z/kpi.sqlite3")).expect("lose");
     fs::write(nas.join("20200105T000000Z/oxigraph.nq"), "cut off").expect("cut off");
-    // No manifest, a later date, and what another process is writing just now.
+    // No manifest, a later date, and what another process may be writing just now.
     for name in [
         "20200106T000000Z",
         "20990101T000000Z",
@@ -540,12 +540,13 @@ fn runs_that_are_passed_over_are_named_with_the_reason() {
         "20200104T000000Z was not counted and not removed: \"kpi.sqlite3\" is missing",
         "20200105T000000Z was not counted and not removed: \"oxigraph.nq\" is not of the size",
         "20200106T000000Z was not counted and not removed: no manifest.json",
+        ".20200107T000000Z.partial was not counted and not removed: unfinished: left by a run that was stopped, or still being written",
         "20990101T000000Z was not counted and not removed: dated later than the new run (another backup at the same time, or a wrong clock)",
     ];
     let before = site.runs().len();
     let said = site.run(&[], &TYPED).passed(&reasons);
-    // Not the good run, the empty one, the new one or the partial folder.
-    assert_eq!(said.text.matches("WARNING").count(), 5, "{}", said.text);
+    // Not the good run, the empty one or the new one.
+    assert_eq!(said.text.matches("WARNING").count(), 6, "{}", said.text);
     assert_eq!(site.runs().len(), before + 1);
 
     // With `--allow-empty` nothing is removed, and the same folders are named.
@@ -556,7 +557,7 @@ fn runs_that_are_passed_over_are_named_with_the_reason() {
             &[&TYPED[..], &["--allow-empty", "--keep", "1"]].concat(),
         )
         .passed(&reasons);
-    assert_eq!(said.text.matches("WARNING").count(), 5, "{}", said.text);
+    assert_eq!(said.text.matches("WARNING").count(), 6, "{}", said.text);
     assert_eq!(site.runs().len(), before + 2);
 }
 
@@ -572,6 +573,112 @@ fn of_many_runs_passed_over_ten_are_named_and_the_rest_counted() {
     assert_eq!(
         said.text.matches("no manifest").count(),
         10,
+        "{}",
+        said.text
+    );
+}
+
+/// The lines that name an unfinished folder.
+fn unfinished(said: &Said) -> Vec<&str> {
+    let lines = said.text.lines();
+    lines.filter(|line| line.contains("unfinished")).collect()
+}
+
+#[test]
+fn a_leftover_folder_is_named_and_stays_and_the_present_run_is_not_named() {
+    let site = Site::new(5, 5);
+    let left = site.path("nas/.20200101T000000Z.partial");
+    fs::create_dir_all(&left).expect("mkdir");
+    fs::write(left.join("oxigraph.nq"), "cut off").expect("write");
+    let said = site
+        .run(&[], &[&TYPED[..], &["--keep", "1"]].concat())
+        .passed(&[]);
+    assert_eq!(said.code, Some(0));
+    let left_real = left.canonicalize().expect("path");
+    assert_eq!(
+        unfinished(&said),
+        [format!(
+            "WARNING: {} was not counted and not removed: unfinished: left by a run that was \
+             stopped, or still being written",
+            left_real.display()
+        )]
+    );
+    assert_eq!(
+        fs::read(left.join("oxigraph.nq")).expect("still there"),
+        b"cut off"
+    );
+
+    // Without it, a run has nothing to say.
+    fs::remove_dir_all(&left).expect("remove");
+    std::thread::sleep(Duration::from_millis(1100));
+    let said = site.run(&[], &TYPED).passed(&[]);
+    assert!(!said.text.contains("WARNING"), "{}", said.text);
+}
+
+#[test]
+fn unfinished_folders_share_the_list_and_its_limit_oldest_first() {
+    let site = Site::new(5, 5);
+    for day in 10..22 {
+        let name = match day % 2 {
+            0 => format!("nas/.202001{day}T000000Z.partial"),
+            _ => format!("nas/202001{day}T000000Z"),
+        };
+        fs::create_dir_all(site.path(&name)).expect("mkdir");
+    }
+    let said = site.run(&[], &TYPED).passed(&["WARNING: 2 more runs"]);
+    assert_eq!(unfinished(&said).len(), 5, "{}", said.text);
+    let named: Vec<_> = said
+        .text
+        .lines()
+        .filter_map(|line| line.split_once("/nas/")?.1.split_once(" was not counted"))
+        .map(|(name, _)| name.trim_start_matches('.')[..8].to_owned())
+        .collect();
+    let days: Vec<_> = (10..20).map(|day| format!("202001{day}")).collect();
+    assert_eq!(named, days, "{}", said.text);
+    assert_eq!(site.runs().len(), 13);
+}
+
+#[test]
+fn only_folders_with_the_name_of_an_unfinished_run_are_named_as_one() {
+    let site = Site::new(5, 5);
+    let nas = site.path("nas");
+    let elsewhere = site.path("elsewhere");
+    for dir in [
+        &nas.join(".20200101T000000Z.partial"),
+        &nas.join(".20200199T000000Z.partial"),
+        &nas.join("20200103T000000Z.partial"),
+        &nas.join(".20200104T000000Z.partial.old"),
+        &nas.join(".checkpoint-20200105T000000000Z.partial"),
+        &nas.join(".partial"),
+        &elsewhere,
+    ] {
+        fs::create_dir_all(dir).expect("mkdir");
+    }
+    fs::write(nas.join(".20200106T000000Z.partial"), "a file").expect("write");
+    symlink(&elsewhere, nas.join(".20200107T000000Z.partial")).expect("link");
+    symlink("nowhere", nas.join(".20200108T000000Z.partial")).expect("link");
+    make_pipe(&nas.join(".20200109T000000Z.partial"));
+    let said = site.run(&[], &TYPED).passed(&[]);
+    let named = unfinished(&said);
+    assert_eq!(named.len(), 1, "{}", said.text);
+    assert!(
+        named[0].contains("/.20200101T000000Z.partial "),
+        "{named:?}"
+    );
+    assert_eq!(said.text.matches("WARNING").count(), 1, "{}", said.text);
+}
+
+#[test]
+fn the_name_of_an_unfinished_folder_cannot_add_a_line_to_the_output() {
+    let site = Site::new(5, 5);
+    // The date parser takes white space before a number.
+    fs::create_dir_all(site.path("nas/.2020\n101T000000Z.partial")).expect("mkdir");
+    let said = site
+        .run(&[], &TYPED)
+        .passed(&[".2020\\n101T000000Z.partial was not counted"]);
+    assert_eq!(unfinished(&said).len(), 1, "{}", said.text);
+    assert!(
+        !said.text.lines().any(|line| line.starts_with("101T")),
         "{}",
         said.text
     );

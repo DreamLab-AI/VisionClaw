@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: the backup tool names unfinished folders
+
+- **`visionclaw-backup backup` names each `.<stamp>.partial` folder in the destination** in a `WARNING` line, in the same list as the
+  runs it passes over: "unfinished: left by a run that was stopped, or still being written". It neither removes nor counts them, and
+  the exit status stays the same. Look at such a folder first, and delete it only when no backup is running: it can hold a copy
+  of every store.
+
 ### 2026-12-30: the launcher finds the Stratum extensions where you keep them
 
 - **`STRATUM_EXTENSIONS_DIR` names the checkout of the Stratum extensions** for `scripts/launch.sh`: local decisions and speech, the

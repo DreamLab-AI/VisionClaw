@@ -57,7 +57,9 @@ one snapshot per SQLite database (SQLite online backup API, integrity-checked,
 single file) and `manifest.json` (per artefact: size but for `candidates.sqlite3`, SHA-256, quad count or
 per-table row counts and a content digest). The run is built as
 `.<stamp>.partial` and renamed only when complete; a failed run is deleted. A run that was killed leaves its
-`.<stamp>.partial` folder, which nothing removes or names: when no backup is running, delete it by hand.
+`.<stamp>.partial` folder. Nothing removes it. Each later `backup` that publishes a run names it as unfinished, and it names
+the folder of a backup that is still being written in the same words, since it cannot tell them apart. Look at the folder first,
+and delete it by hand only when no backup is running.
 Required members are Oxigraph and `settings`, `enrichment`, `kpi`, `shares`; a
 missing one fails the whole run (same contract as `scripts/backup-sqlite.sh`,
 ADR-2069). `liveness` and `candidates` are optional: a missing one is recorded in the manifest
@@ -70,7 +72,7 @@ With an optional store that is damaged the run is published and old runs are rem
 The newest `VISIONCLAW_BACKUP_KEEP` runs that hold statements are kept (default 14). An empty run does not count, so it
 cannot push out a good one; it goes when it is older than all that are kept. A run whose manifest cannot be read does not
 count either, and is never removed. The same holds for a run dated later than the new one, and for a run with a
-file that is missing or not of the size in its manifest. `backup` names each such folder in a `WARNING` line with the reason
+file that is missing or not of the size in its manifest. `backup` names each such folder, and each unfinished one, in a `WARNING` line with the reason
 (the first ten, then how many more) and still exits 0. Look at each before you delete anything: a run dated later can be a
 good one, made by another backup at the same time, and a folder without `manifest.json` can be a run of
 `scripts/backup-sqlite.sh`. Delete by hand only what you know to be of no use.
