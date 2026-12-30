@@ -1073,6 +1073,9 @@ new MultiMesh was added and the draw-call count is unchanged.
   It is the centre-of-view value, so on an asymmetric eye frustum it is approximate
   (unverified on a headset). The near
   cylinders keep their world width.
+- **Edge opacity (ADR-2172 D8).** Solid and dashed links fade together over
+  30 seconds, then return to full strength over the next 30. Their tint stays
+  steady. Under Settings → Comfort, Reduced motion holds the opacity steady.
 - **Edge budget (ADR-2284).** In Show → Labels & size, choose the maximum
   per volume or All. Godot saves separate desktop and headset choices.
   The 20 000 default fits the PRD-008 baseline. Higher values can lower frame

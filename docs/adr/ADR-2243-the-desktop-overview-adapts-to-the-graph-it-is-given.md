@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 3cf4f3c1479e4631cad6fa036bf6d04593b52727
+verified_commit: f3e9547b71c4db232620aab61488961b007fe5d9
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -24,7 +24,7 @@ acceptance_boundary: "Vitest unit tests and software-rendered captures of the li
 On the live corpus the fixed overview alpha covered about nine pixels in ten and hid node colour. Every node was in the ontology body, so ADR-2180's knowledge-body fit framed an empty vertex.
 
 ## Decision
-1. **Edge alpha follows density.** The overview alpha is scaled so the lit edges cover at most about a third of the area they lie in, body by body, with a floor. It strengthens with zoom. Links greyed by a filter, a selection or the relation legend are not counted with the lit ones; their own opacity is scaled by the density of the whole set. Only the links of the selected or hovered node come to full strength, as lines and as tubes, and the selected node's tubes are never fainter than 0.6. Edge Opacity keeps its meaning: at or below the default it scales this; raised to the top of the slider it draws as before. The breathe takes no line below alpha 0.05. No new setting.
+1. **Edge alpha follows density.** The overview alpha is scaled so the lit edges cover at most about a third of the area they lie in, body by body, with a floor. It strengthens with zoom. Links greyed by a filter, a selection or the relation legend are not counted with the lit ones; their own opacity is scaled by the density of the whole set. Only the links of the selected or hovered node come to full strength, as lines and as tubes, and the selected node's tubes are never fainter than 0.6. Edge Opacity keeps its meaning: at or below the default it scales this; raised to the top of the slider it draws as before. The one-minute cycle interpolates to a minimum alpha of 0.05 before density scaling. Lines already below that floor keep their opacity. Applying density last preserves the cycle in crowded views. No new setting.
 2. **A selection makes the rest recede.** While a node is selected, every node that is not selected, a neighbour, hovered or a search hit is drawn at the grey-out level, without a label (amends ADR-2183 D3). It is not a filter: counts and "hide filtered" do not change. The selected node has a ring in front of everything. Past forty emphasised nodes only the selected one glows.
 3. **A selection is framed with its neighbourhood.** The camera shows the node and its neighbours (the nearest nine tenths of a hub's) in the part of the canvas no panel covers, along the current view direction, and again if the panels change within four seconds.
 4. **The focus body is the one that holds the graph.** The knowledge body keeps the frame while it holds at least a tenth of the rows; otherwise the ontology body does (amends ADR-2180 D1).
@@ -56,7 +56,7 @@ Point 6 also covers the Agents and shared-room panels: they are marked as coveri
 - 1: greyed links are not counted with the lit ones; their opacity is scaled by the density of the whole set (`OverviewLayer.tsx:44-51`, `OverviewEdgeLines.tsx:182`)
 - 1: only links of the selected or hovered node reach full strength, as lines and tubes; selected tubes never fainter than 0.6 (`client/src/rendering/materials/OverviewEdgeMaterial.ts:200`, `overview/nodePositionTexture.ts:104`)
 - 1: Edge Opacity scales this at or below the default and draws as before at the top of the slider (`overview/edgeDensity.ts`, `client/src/api/settings/defaults.ts:164`)
-- 1: the breathe takes no line below alpha 0.05 (`overview/edgeStyle.ts:93-103`, `OverviewEdgeMaterial.ts:210`)
+- 1: the opacity floor applies before density scaling (`overview/edgeStyle.ts:93-103`, `OverviewEdgeMaterial.ts:210`)
 - 2: with a selection, every node that is not selected, a neighbour, hovered or a search hit is drawn greyed, unlabelled; not a filter (`state/highlightMask.ts:40`, `overview/highlightVisual.ts`)
 - 2 as amended 2026-12-24: selected and hovered nodes have a ring in front of everything, in every population and under every bloomScope (`overview/haloPlan.ts`, `client/src/rendering/materials/OverviewNodeMaterial.ts:135-139`)
 - 2: past forty emphasised nodes only the selected one glows (`overview/highlightVisual.ts:29`, `haloPlan.ts:44`)
