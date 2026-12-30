@@ -139,4 +139,5 @@ three times too wide in variance. **This record is not amended here.** PROTOCOL.
 
 Read again at `a3291d675` on 30 December 2026: the rules of the screen by language models gained the digest of the pairs seen before, as
 their last commit, and were pushed once; six hours later the screen was frozen (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-freeze.json`).
-No list existed when the rules were pushed. Nothing of this counts toward points 3, 5 or 8, and no person has judged anything.
+No list of this screen had been made when the rules were pushed. The screen then ran once and is complete. Both models passed the gates; SN, KW and
+TS have the label "clears the minimum gain (models only)", without the mark. This orders what may be worth a review by people and nothing else. Nothing of this counts toward points 3, 5 or 8, and no person has judged anything.

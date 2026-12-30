@@ -368,8 +368,11 @@ fn every_embedded_file_of_the_repository_is_inventoried() {
             let path = entry.expect("folder entry").path();
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if path.is_dir() {
-                // Tests are not in the server; `vendor` trees are not edited here.
-                if !["tests", "target", "vendor", "benches", "examples"].contains(&name) {
+                // Tests are not in the server; `vendor` trees are not edited here. The offline
+                // study kit `crates/coanalysis` is a workspace of its own that the server never
+                // links, so what it embeds (its frozen prompts) is no build input of the server.
+                let apart = path == root.join("crates/coanalysis");
+                if !apart && !["tests", "target", "vendor", "benches", "examples"].contains(&name) {
                     folders.push(path);
                 }
             } else if name.ends_with(".rs") {

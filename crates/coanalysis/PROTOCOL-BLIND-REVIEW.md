@@ -376,7 +376,8 @@ into the public log, and refuses a real vault in a rehearsal.
 - The report of the recovery test was known when this was written: SN, KW and TS recover. The arms follow from it.
 - **No list for this review exists**, and nobody has reviewed anything. If the screen by models has run when this is
   registered, its report is known then, and this section must say what it showed. The numbers of section 5 were chosen by
-  simulation only. The size of lists and overlaps on the real corpus was not looked at.
+  simulation only. The size of lists and overlaps on the real corpus was not looked at. (Added on 30 December 2026: the report of the
+  screen by language models has since published such figures for lists of 100.)
 - These rules and the kit were written by a language model that had read the public report and no private output.
 
 ## 14. What this cannot show
