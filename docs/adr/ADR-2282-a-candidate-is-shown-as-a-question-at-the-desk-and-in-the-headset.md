@@ -91,11 +91,12 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      again only when 30 s are over (`LISTING_FAILED_KEPT`, `src/services/candidate_passages.rs`), or goes by the listing that a request got meanwhile. With the server's own rule over 24,000 made-up
      pages, the longest piece of work of the room's thread in the usual second was 0.3 ms without a question, 0.3 to 0.5 ms with one, and
      0.3 ms with a Viewer's identifier of nothing, and the usual second's longest wait for a pose at a Viewer's socket was the same to 0.3 ms.
-     In some runs the thread was at work for 5 to 15 ms once: 7 of 24 when this was built, and 4 of 26 in an independent review, there always
+     In some runs the thread was at work for 5 to 16 ms once: 7 of 24 when this was built, and 4 of 26 in an independent review, there always
      while a question was shown. **The question is not the cause.** The kernel is: with `kernel.numa_balancing` on, on a machine with more than
      one memory node, it goes through a process's memory now and then, on whichever thread has used enough processor time. The room's thread
      reaches that after about half a second of its own work, some 15 s after it began, which is where the test shows a question. With one it came in 4 of
-     32 runs, and with none shown at all in 5 of 32, mostly at the same amount of work. Any process there has this pause, a server too, at moments that go by how
+     32 runs, and with none shown at all in 5 of 32, mostly at the same amount of work. In 32 runs of the test
+     as it is now it came 5 times with a question, twice with a Viewer's identifier of nothing, and 9 times after both were taken back. Any process there has this pause, a server too, at moments that go by how
      much the thread has worked. A question adds little to that work: no more than 4% in the medians measured.
      `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work in the usual second, 30 ms once, and 6 ms more
      wait, so work of 4 to 30 ms in fewer than half of the seconds would pass. It judges waits only if the machine was quiet before and after.
