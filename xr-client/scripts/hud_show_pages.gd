@@ -3,6 +3,7 @@ extends RefCounted
 ## Show: what is in view, the boxes, what colours mean, labels and sizes, and the legend.
 ## GraphScene owns every value; the setters here only write it down.
 
+const OverviewLod := preload("res://scripts/overview_lod.gd")
 const XRTheme := preload("res://scripts/xr_theme.gd")
 const Widgets := preload("res://scripts/hud_widgets.gd")
 const StateButton := preload("res://scripts/hud_state_button.gd")
@@ -27,6 +28,9 @@ var scale_down: Button = null
 var scale_up: Button = null
 var colour: StateButton = null
 var hulls: StateButton = null
+var threshold_value: Label
+var hide_filtered: StateButton
+var nodes_line: Label
 var quality: StateButton = null
 var cycles: StateButton = null
 var labels_value: Label = null
@@ -130,9 +134,14 @@ func _colours() -> Control:
 	colour = _w.state("Colour nodes by", "color_mode_toggle", "By subject area, by community, or with Codescape's own colours. Press for the next")
 	hulls = _w.state("Cluster hulls", "hulls_cycle", "Clear shells round the server's clusters or communities. Press for the next")
 	memory_colour = _w.state("Colour memory by", "memory_cloud_colour", "By namespace, source or age. Press for the next")
-	quality = _w.state("Quality filter", func() -> void: _flip_quality(), "Turns pages scored below 0.4 grey, on this headset only")
+	quality = _w.state("Quality filter", func() -> void: _flip_quality(), "Grey pages below the minimum quality score. Unscored pages pass the score check")
 	quality.name = "QualityFilterToggle"
 	quality.show_on(false)
+	var threshold := _w.stepper("ThresholdRow", "threshold", "Minimum quality", "Raise to filter more scored pages when Quality filter is on")
+	threshold_value = threshold.get_node("Value")
+	hide_filtered = _w.state("Hide filtered nodes", "hide_filtered", "Remove greyed nodes and their edges from this view")
+	hide_filtered.show_on(false)
+	nodes_line = _w.line("Nodes drawn: 0", "Across visible boxes", Widgets.SMALL)
 	var r := _w.row("CyclesRow")
 	cycles = _w.state("Highlight cycles", "cycles_toggle", "Lights nodes that lead back to themselves, such as a loop of subclasses, and dims the rest")
 	cycles.show_on(false)
@@ -141,7 +150,10 @@ func _colours() -> Control:
 	again.size_flags_horizontal = Control.SIZE_FILL
 	again.custom_minimum_size.x = 190
 	r.add_child(again)
-	for c: Control in [colour, hulls, memory_colour, quality, r]:
+	var switches := _w.grid(2)
+	switches.add_child(quality)
+	switches.add_child(hide_filtered)
+	for c: Control in [colour, hulls, memory_colour, switches, threshold, nodes_line, r]:
 		p.add_child(c)
 	set_visual_modes(0, 0)
 	set_memory(false, "", "Namespace")
@@ -159,7 +171,7 @@ func _sizes() -> Control:
 			["LabelBudgetRow", "label_budget", "Overview labels", "How many names are shown; those you select come on top"],
 			["TextSizeRow", "label_text", "Label size", "The size of the names in the scene"],
 			["NodeSizeRow", "node_size", "Node size", "The size of the nodes"],
-			["EdgesRow", "edges", "Edge budget", "How many of each box's edges are drawn, the strongest first"]]:
+			["EdgesRow", "edges", "Edge budget", "Per box, strongest first. Above %s may lower frame rate" % OverviewLod.edge_budget_text(OverviewLod.EDGE_DEFAULT)]]:
 		p.add_child(_w.stepper(spec[0], spec[1], spec[2], spec[3]))
 	labels_value = p.get_node("LabelBudgetRow/Value")
 	text_value = p.get_node("TextSizeRow/Value")
@@ -254,9 +266,15 @@ func set_room_size(words: String) -> void:
 	room_value.text = words
 
 
-func set_sizes(node_factor: float, edge_share: float) -> void:
+func set_filter_values(threshold: float, hide: bool, drawn: int) -> void:
+	threshold_value.text = "%.2f" % threshold
+	hide_filtered.show_on(hide)
+	nodes_line.text = "Nodes drawn: %d" % drawn
+
+
+func set_sizes(node_factor: float, edge_budget: int) -> void:
 	node_value.text = "%d %%" % roundi(node_factor * 100.0)
-	edge_value.text = "%d %%" % roundi(edge_share * 100.0)
+	edge_value.text = OverviewLod.edge_budget_text(edge_budget)
 
 
 func set_edge_line(text: String) -> void:

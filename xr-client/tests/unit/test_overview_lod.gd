@@ -107,11 +107,11 @@ func test_no_shader_or_scene_turns_glow_on() -> void:
 func test_edge_limit_is_sized_from_the_data_up_to_the_budget_ceiling() -> void:
 	assert_eq(OverviewLod.edge_draw_limit(0), 0)
 	assert_eq(OverviewLod.edge_draw_limit(1500), 1500, "a small graph asks for exactly its edges")
-	assert_eq(OverviewLod.edge_draw_limit(OverviewLod.EDGE_DRAW_CEILING), OverviewLod.EDGE_DRAW_CEILING)
-	assert_eq(OverviewLod.edge_draw_limit(145692), OverviewLod.EDGE_DRAW_CEILING, "the ADR-2188 graph hits the triangle ceiling")
+	assert_eq(OverviewLod.edge_draw_limit(OverviewLod.EDGE_DEFAULT), OverviewLod.EDGE_DEFAULT)
+	assert_eq(OverviewLod.edge_draw_limit(145692), OverviewLod.EDGE_DEFAULT, "the ADR-2188 graph hits the triangle ceiling")
 	assert_eq(OverviewLod.edge_draw_limit(-3), 0)
-	assert_eq(OverviewLod.edge_draw_limit(1500, 0.5), 750, "Look › Edges share")
-	assert_eq(OverviewLod.edge_draw_limit(145692, 0.5), OverviewLod.EDGE_DRAW_CEILING, "still bounded")
+	assert_eq(OverviewLod.edge_draw_limit(1500, 5000), 1500)
+	assert_eq(OverviewLod.edge_draw_limit(170000, OverviewLod.EDGE_ALL), 170000)
 
 
 func test_dropped_counter_and_readout() -> void:
@@ -150,8 +150,12 @@ func test_a_volume_asks_for_its_own_edge_count_and_reports_what_it_did_not_draw(
 	c.total = 145692
 	var src := ConnectionVolumeSource.new(_conn_with(c), 0b0001)
 	src.content_pairs()
-	assert_eq(c.asked, OverviewLod.EDGE_DRAW_CEILING, "limit sized from the data, bounded by the ceiling")
+	assert_eq(c.asked, OverviewLod.EDGE_DEFAULT, "limit sized from the data, bounded by the ceiling")
 	assert_eq(src.edge_total, 145692)
+	src.edge_budget = OverviewLod.EDGE_ALL
+	src.invalidate()
+	src.content_pairs()
+	assert_eq(c.asked, 145692)
 	src.counts = {"edges": 96, "ribbons": 19800}
 	assert_eq(src.drawn_edges(), 19896)
 	assert_eq(src.dropped_edges(), 145692 - 19896, "the ceiling AND the endpoint drops are both counted")

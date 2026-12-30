@@ -296,7 +296,9 @@ func node_position(id: int) -> Vector3:
 ## connection's render store at once (BinaryProtocolClient.set_local_quality_filter,
 ## the same predicate as the frame below), then tell the server. Off restores the
 ## filter received from the server, or none. True when the frame was handed over.
-func set_quality_filter(enabled: bool, quality_threshold: float = 0.4) -> bool:
+const DEFAULT_QUALITY := 0.4
+
+func set_quality_filter(enabled: bool, quality_threshold: float = DEFAULT_QUALITY) -> bool:
 	if client != null and client.has_method("set_local_quality_filter"):
 		client.set_local_quality_filter(enabled, quality_threshold)
 	return send_filter_update(enabled, quality_threshold)
@@ -307,10 +309,10 @@ func set_quality_filter(enabled: bool, quality_threshold: float = 0.4) -> bool:
 ## (client/src/store/websocket/index.ts) and the fallbacks in
 ## src/handlers/socket_flow_handler/filter_auth.rs. The server answers with a
 ## filtered initialGraphLoad and `filter_update_success`, which graph_parity.gd
-## already handles. `server_remove` stays false: the headset only ever greys.
+## already handles. `server_remove` stays false: hiding is local.
 ## `include_linked_pages` is left out: the server then keeps to the stored setting,
 ## which the headset does not know. Sending false froze linked pages in place.
-func send_filter_update(enabled: bool, quality_threshold: float = 0.4) -> bool:
+func send_filter_update(enabled: bool, quality_threshold: float = DEFAULT_QUALITY) -> bool:
 	if client == null or not client.has_method("send_text"):
 		return false
 	var payload := {
