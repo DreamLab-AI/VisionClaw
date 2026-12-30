@@ -1852,13 +1852,22 @@ const POSES_A_SECOND: u64 = 90;
 /// each. The walk through the graph alone was 12 ms and more there.
 const MORE_WORK: std::time::Duration = std::time::Duration::from_millis(4);
 /// The same for the longest piece of all, for what is done once and not at every look: the listing
-/// took 127 ms and more on that thread. It is wider, because in some runs the thread is at work for 5
-/// to 14 ms once, after the first look. Where that was looked into it was the system's own time, in
-/// the part without a look; its cause is not known. It is less than the 33 ms between two rounds.
+/// took 127 ms and more on that thread. It is wider, because in some runs the kernel uses the thread
+/// for 5 to 15 ms once. On a machine with more than one memory node it goes through the memory of a
+/// process now and then (`kernel.numa_balancing`), on whichever thread has used enough processor time.
+/// The room's thread has when it has worked for half a second, some 15 s after it began; it does as often in
+/// runs where no question is ever shown (ADR-2282, point 7). It is less than the 33 ms between two rounds.
+///
+/// The gap that this leaves: work of 4 to 30 ms in fewer than half of the seconds would pass.
 const MORE_WORK_ONCE: std::time::Duration = std::time::Duration::from_millis(30);
-/// How much longer the usual second's longest pause may be, on the thread and at a socket. It is
-/// more than [`MORE_WORK`], because the machine that tests run on has other work too.
+/// How much longer than without a question the usual second's longest pause may be, on the thread and
+/// at a socket. It is more than [`MORE_WORK`], because the machine that tests run on has other work too.
 const MORE_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
+/// The usual second's longest pause of the room's thread, and wait at a socket, above which a part
+/// without a question tells that the machine is too busy to measure pauses. On a quiet one they are 3 and
+/// 35 ms: the thread's timer has steps of a millisecond, and a round comes every 33 ms.
+const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(3 + 6);
+const BUSY_AT_SOCKET: std::time::Duration = std::time::Duration::from_millis(35 + 6);
 
 /// One turn of a thread's loop: when it ended, how long it took, and how much of that the thread
 /// was at work, which other programs on the machine do not change much.
@@ -1903,7 +1912,7 @@ async fn watch_this_thread(turns: web::Data<Turns>) -> &'static str {
 }
 
 /// What was measured in one part of the test, in milliseconds.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Pauses {
     /// The longest piece of work of the room's thread.
     most_work: f64,
@@ -1917,6 +1926,81 @@ struct Pauses {
     usual: f64,
     /// The median of every second's longest wait for a pose, at the socket of a Viewer.
     usual_at_socket: f64,
+}
+
+/// What the parts of a run say together.
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    NotHeldUp,
+    HeldUp(String),
+    /// Pauses were as long without a question, so they tell nothing of one.
+    TooBusy,
+}
+
+impl Pauses {
+    fn is_busy(&self) -> bool {
+        let ms = |bound: std::time::Duration| bound.as_secs_f64() * 1e3;
+        self.usual > ms(BUSY_PAUSE) || self.usual_at_socket > ms(BUSY_AT_SOCKET)
+    }
+}
+
+/// Judge `parts` by the parts without a question `before` and `after` them.
+///
+/// Work is processor time of the thread, which other programs hardly change, so it counts on a busy
+/// machine too. Pauses count only if the machine was quiet before and after.
+fn judge(before: &Pauses, parts: &[(&str, Pauses)], after: &Pauses) -> Verdict {
+    let over = |now: f64, without: f64, bound: std::time::Duration| {
+        now - without >= bound.as_secs_f64() * 1e3
+    };
+    for (what, part) in parts {
+        if over(part.usual_work, before.usual_work, MORE_WORK) {
+            return Verdict::HeldUp(format!("{what}: works too long every second"));
+        }
+        if over(part.most_work, before.most_work, MORE_WORK_ONCE) {
+            return Verdict::HeldUp(format!("{what}: works too long once"));
+        }
+    }
+    if before.is_busy() || after.is_busy() {
+        return Verdict::TooBusy;
+    }
+    for (what, part) in parts {
+        if over(part.usual, after.usual, MORE_WAIT) {
+            return Verdict::HeldUp(format!("{what}: pauses too long"));
+        }
+        if over(part.usual_at_socket, after.usual_at_socket, MORE_WAIT) {
+            return Verdict::HeldUp(format!("{what}: poses come too late at a socket"));
+        }
+    }
+    Verdict::NotHeldUp
+}
+
+/// The timing test once failed on a machine under heavy load, where the pauses were as long with a
+/// Viewer's nothing as with a question.
+#[actix_web::test]
+async fn a_busy_machine_is_told_from_a_room_that_is_held_up() {
+    let part = |usual_work, most_work, usual, usual_at_socket| Pauses {
+        most_work,
+        usual_work,
+        longest: usual,
+        usual,
+        usual_at_socket,
+    };
+    let quiet = part(0.3, 0.5, 2.9, 34.7);
+    // Of the run that failed.
+    let slow = part(0.6, 9.7, 14.0, 35.1);
+    let busy = part(0.3, 0.5, 17.1, 35.1);
+    let is = |part, after| judge(&quiet, &[("a part", part)], after);
+    assert_eq!(is(quiet, &quiet), Verdict::NotHeldUp);
+    assert_eq!(is(slow, &busy), Verdict::TooBusy);
+    assert_eq!(judge(&busy, &[("a part", slow)], &quiet), Verdict::TooBusy);
+    let held_up = |part, after| matches!(is(part, after), Verdict::HeldUp(_));
+    assert!(held_up(slow, &quiet));
+    assert!(held_up(part(0.3, 0.5, 2.9, 48.0), &quiet));
+    // Its own work is no excuse of the machine.
+    for after in [&quiet, &busy] {
+        assert!(held_up(part(13.3, 14.0, 14.0, 35.0), after));
+        assert!(held_up(part(0.3, 87.0, 2.9, 34.7), after));
+    }
 }
 
 /// The median of the longest of every second since `start`.
@@ -2093,40 +2177,48 @@ async fn a_question_does_not_hold_up_the_room() {
             usual_at_socket: usual(start, &waits),
         }
     };
-    actix_web::rt::time::sleep(ROUND).await;
-    let without = measure().await;
     let told_of_it = |heard: &Heard| heard.lock().unwrap().1.iter().any(|t| t.contains(&id));
-    let outsiders_texts = outsider.lock().unwrap().1.clone();
-    // The first look also lists the corpus.
-    shower.send(says(Some(&id))).await.unwrap();
-    let with = measure().await;
-    assert!(told_of_it(&told_heard), "an Editor is told of it");
-    shower.send(says(None)).await.unwrap();
-    actix_web::rt::time::sleep(ROUND).await;
     let nothing = id_of(&link("Page 3", "Page 4"));
-    viewer.send(says(Some(&nothing))).await.unwrap();
-    let of_nothing = measure().await;
-    println!("no question:         {without:?}");
-    println!("a question:          {with:?}");
-    println!("a Viewer's nothing:  {of_nothing:?}");
+    actix_web::rt::time::sleep(ROUND).await;
+    let outsiders_texts = outsider.lock().unwrap().1.clone();
+    let mut verdict = Verdict::TooBusy;
+    // Once more if the machine was too busy, and not if the room was held up.
+    for _ in 0..2 {
+        let before = measure().await;
+        // The very first look also lists the corpus.
+        shower.send(says(Some(&id))).await.unwrap();
+        let with = measure().await;
+        assert!(told_of_it(&told_heard), "an Editor is told of it");
+        shower.send(says(None)).await.unwrap();
+        actix_web::rt::time::sleep(ROUND).await;
+        viewer.send(says(Some(&nothing))).await.unwrap();
+        let of_nothing = measure().await;
+        viewer.send(says(None)).await.unwrap();
+        actix_web::rt::time::sleep(ROUND).await;
+        let after = measure().await;
+        println!("no question, before: {before:?}");
+        println!("a question:          {with:?}");
+        println!("a Viewer's nothing:  {of_nothing:?}");
+        println!("no question, after:  {after:?}");
+        let parts = [("a question", with), ("a Viewer's nothing", of_nothing)];
+        verdict = judge(&before, &parts, &after);
+        if verdict != Verdict::TooBusy {
+            break;
+        }
+    }
 
     assert_eq!(
         outsider.lock().unwrap().1,
         outsiders_texts,
         "the same bytes"
     );
-    for (what, pauses) in [("a question", &with), ("of nothing", &of_nothing)] {
-        let more = |now: f64, before: f64| now - before;
-        let work = more(pauses.usual_work, without.usual_work);
-        assert!(work < MORE_WORK.as_secs_f64() * 1e3, "{what}: {work} ms");
-        let once = more(pauses.most_work, without.most_work);
-        let bound = MORE_WORK_ONCE.as_secs_f64() * 1e3;
-        assert!(once < bound, "{what}: {once} ms once");
-        let wait = MORE_WAIT.as_secs_f64() * 1e3;
-        let pause = more(pauses.usual, without.usual);
-        assert!(pause < wait, "{what}: {pause} ms");
-        let at_socket = more(pauses.usual_at_socket, without.usual_at_socket);
-        assert!(at_socket < wait, "{what}: {at_socket} ms at a socket");
+    match verdict {
+        Verdict::NotHeldUp => {}
+        Verdict::HeldUp(how) => panic!("{how}; the numbers are above"),
+        Verdict::TooBusy => panic!(
+            "this machine was too busy to measure pauses, twice: they were long without a question \
+             too. This does not say that the code is slow; run it again on a quieter machine"
+        ),
     }
 }
 
