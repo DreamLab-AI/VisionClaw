@@ -917,6 +917,8 @@ mod tests {
         };
         assert!(is_as_frozen(&long, &request, &context).is_err());
         // Every setting is frozen, the limits among them.
+        let limits = [context.timeout_seconds, u64::from(context.tries)];
+        assert_eq!(limits, [TIMEOUT.as_secs(), u64::from(TRIES)]);
         for change in [
             (|c: &mut Context| drop(c.flags.pop())) as fn(&mut Context),
             |c| c.timeout_seconds = 5,

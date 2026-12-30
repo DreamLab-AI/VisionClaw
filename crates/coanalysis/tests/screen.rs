@@ -320,15 +320,13 @@ fn no_result_without_a_public_trace() {
     let bench = Bench::new();
     bench.ask();
     let (screen, calls, log) = (&bench.screen, bench.calls(), &mut bench.log());
-    // The log cannot be written: nothing is worked out.
+    // The log can be read and not written: nothing is worked out.
     let path = bench.dir.path().join("public").join(LOG);
-    let aside = bench.dir.path().join("log");
-    std::fs::rename(&path, &aside).unwrap();
-    std::fs::create_dir(&path).unwrap();
+    let may_write = std::fs::metadata(&path).unwrap().permissions();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
     assert!(screen.score(&calls, log).is_err());
     assert!(!screen.folder().join("result").exists());
-    std::fs::remove_dir(&path).unwrap();
-    std::fs::rename(&aside, &path).unwrap();
+    std::fs::set_permissions(&path, may_write).unwrap();
 
     screen.score(&calls, log).unwrap();
     let lines = bench.lines();

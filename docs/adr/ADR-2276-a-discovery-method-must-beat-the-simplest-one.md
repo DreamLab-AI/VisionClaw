@@ -122,7 +122,8 @@ less held back. The report, its labels and this record's reading of them are unc
 automatic review runs first, small and directional. It is **registered separately**, as `coanalysis-model-screen-1`
 (`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`): two models of one maker judge the first pairs of SN, KW, TS and NL, matched random
 pairs and recorded links. **It is not the review of point 3**, and it counts for neither point 5 nor point 8. No method,
-candidate or interface is promoted by it, whatever it shows. NM is not judged, a departure from point 2. Its kit was
+candidate or interface is promoted by it, whatever it shows. No method is free of the models' liking for similar texts, so SN,
+KW and TS all carry a mark in place of a label unless they also gain by titles alone. NM is not judged, a departure from point 2. Its kit was
 tried on made-up data only; no list of the corpus exists, and no model was asked about it.
 
 The rules for a review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a **draft and not registered**: nothing may
