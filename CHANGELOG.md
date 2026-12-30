@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: `scripts/backup-sqlite.sh` removes only its own runs
+
+- **The rotation counts and removes only folders with the script's own `MANIFEST.txt`.** Before, it removed the oldest folders whose
+  names begin with `20`, whatever they held. The others are named in the log and stay, among them unfinished folders of earlier
+  failed runs. Look at each, and delete only what you know to be of no use: it can be a run of `visionclaw-backup`.
+- **`KEEP` must be a whole number from 1 to 999999999, without a leading zero;** anything else ends the run before it writes.
+  `KEEP=0` removed every run, also the one just made.
+- A run dated later than the new one, after a wrong clock, does not count and is not removed. Before, such runs pushed out the new
+  one.
+- A run that fails removes the folder it made. A second run in the same second stops, and no longer writes into the first one's
+  folder. The rotation now also works where `BACKUP_ROOT` is a link. The script needs bash 4.4 or later.
+
 ### 2026-12-30: the backup tool tells of a damaged optional database and of a sharp drop
 
 - **`visionclaw-backup backup` exits with 10 if an optional database (`liveness`, `candidates`) is there and cannot be copied.** It

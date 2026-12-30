@@ -20,7 +20,9 @@
 #             sqlite3 .backup directly. Used on machines where the DBs sit on a
 #             host path rather than inside a container.
 #
-# Rotation: timestamped dir per run; keep the newest KEEP (default 14).
+# Rotation: timestamped dir per run; keep the newest KEEP (default 14). Only
+# folders with this script's own MANIFEST.txt count and are removed. Others are
+# named in the log and stay.
 #
 # ADR-2017 membership contract:
 #   Databases are declared in two classes, and the class decides what a missing
@@ -104,6 +106,10 @@ ALLOW_BACKUP_INSIDE_DATA="${ALLOW_BACKUP_INSIDE_DATA:-0}"
 log() { printf '%s [backup-sqlite] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
+# 0 would remove the run just made, and a number too large for the shell can wrap to 0.
+[[ "$KEEP" =~ ^[1-9][0-9]{0,8}$ ]] \
+  || die "KEEP must be a whole number from 1 to 999999999, not $(printf '%q' "$KEEP")"
+
 # ADR-2280: what may be told of the copy of $1. Two logs side by side must not
 # tell that a candidate was erased, and a check of the file can quote numbers.
 is_uncounted() { [[ "$1" == candidates.sqlite3 ]]; }
@@ -180,7 +186,22 @@ log "mode=$MODE keep=$KEEP dbs=[$DBS]"
 # ----- destination ----------------------------------------------------------
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 DEST="${BACKUP_ROOT%/}/${STAMP}"
-mkdir -p "$DEST"
+readonly STAMP DEST
+mkdir -p -- "$BACKUP_ROOT"
+# Without -p: a folder that is there already belongs to another run or tool.
+mkdir -- "$DEST" || die "cannot make $DEST; if it is there, another run began in the same second: try again"
+
+# A run that fails leaves no folder: rotation counts only those with a
+# MANIFEST.txt. Only the folder made above is removed, known by its device and
+# inode, and not one that has taken its place.
+DEST_ID="$(stat -c %d:%i -- "$DEST")"
+readonly DEST_ID
+remove_unfinished() {
+  [[ ! -f "$DEST/MANIFEST.txt" ]] || return 0
+  [[ "$(stat -c %d:%i -- "$DEST" 2>/dev/null)" == "$DEST_ID" ]] || return 0
+  rm -rf -- "$DEST"
+}
+trap remove_unfinished EXIT
 
 # ADR-2017 failure-domain separation: refuse a destination that resolves inside
 # the host source directory. In docker mode the databases live in the container
@@ -289,7 +310,6 @@ for db in $DBS; do
 done
 
 if [[ -n "$missing_required" ]]; then
-  rm -rf "$DEST"
   die "required database(s) missing from the source: $missing_required \
 (declared REQUIRED_DBS=[$REQUIRED_DBS]) — refusing to publish an incomplete backup set"
 fi
@@ -326,17 +346,36 @@ done < <(sort <<<"$present")
   for db in $DBS; do
     [[ -f "$DEST/$db" ]] && echo "sha256=$(sha256sum "$DEST/$db" | cut -d' ' -f1)  $db"
   done
-} > "$DEST/MANIFEST.txt"
+} > "$DEST/MANIFEST.txt.partial"
+mv -- "$DEST/MANIFEST.txt.partial" "$DEST/MANIFEST.txt" # whole or not there
 log "wrote $DEST/MANIFEST.txt ($count databases)"
 
 # ----- rotation: keep newest KEEP timestamped dirs --------------------------
-mapfile -t all < <(find "${BACKUP_ROOT%/}" -mindepth 1 -maxdepth 1 -type d -name '20*' | sort)
+# The slash after BACKUP_ROOT follows a link; names can hold any character but NUL.
+# One fixed order for sort and for the comparison with the stamp.
+export LC_ALL=C
+own=(-exec test -f '{}/MANIFEST.txt' \; -exec grep -qs '^backup_utc=' '{}/MANIFEST.txt' \;)
+dated=(find "${BACKUP_ROOT%/}/" -mindepth 1 -maxdepth 1 -type d -name '20*')
+mapfile -d '' -t found < <("${dated[@]}" "${own[@]}" -print0 | sort -z)
+mapfile -d '' -t others < <("${dated[@]}" ! \( "${own[@]}" \) -print0 | sort -z)
+for dir in "${others[@]}"; do
+  log "rotation: not counted, no MANIFEST.txt of this script: $(printf '%q' "$dir")"
+done
+# A run dated later than this one, after a clock that was wrong, would push this one out.
+all=()
+for dir in "${found[@]}"; do
+  if [[ "${dir##*/}" > "$STAMP" ]]; then
+    log "rotation: not counted and not removed, dated later than this run: $(printf '%q' "$dir")"
+  else
+    all+=("$dir")
+  fi
+done
 if (( ${#all[@]} > KEEP )); then
   prune=$(( ${#all[@]} - KEEP ))
   log "rotation: ${#all[@]} backups present, pruning oldest $prune (keep=$KEEP)"
   for ((i = 0; i < prune; i++)); do
-    log "  removing ${all[$i]}"
-    rm -rf "${all[$i]}"
+    log "  removing $(printf '%q' "${all[$i]}")"
+    rm -rf -- "${all[$i]}"
   done
 else
   log "rotation: ${#all[@]} backups present, under keep=$KEEP, nothing to prune"

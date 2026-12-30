@@ -56,7 +56,8 @@ November deployment keeps a separate one-off Solid migration archive, which is n
 one snapshot per SQLite database (SQLite online backup API, integrity-checked,
 single file) and `manifest.json` (per artefact: size but for `candidates.sqlite3`, SHA-256, quad count or
 per-table row counts and a content digest). The run is built as
-`.<stamp>.partial` and renamed only when complete; a failed run is deleted.
+`.<stamp>.partial` and renamed only when complete; a failed run is deleted. A run that was killed leaves its
+`.<stamp>.partial` folder, which nothing removes or names: when no backup is running, delete it by hand.
 Required members are Oxigraph and `settings`, `enrichment`, `kpi`, `shares`; a
 missing one fails the whole run (same contract as `scripts/backup-sqlite.sh`,
 ADR-2069). `liveness` and `candidates` are optional: a missing one is recorded in the manifest
@@ -78,9 +79,10 @@ Put a damaged optional database right soon. Its runs count towards `VISIONCLAW_B
 good copy of that database is removed. Copy the last run that holds it to another folder first. Delete that copy when it is
 no longer needed: no rotation removes it.
 
-**Never give this tool and `scripts/backup-sqlite.sh` the same destination.** At the end of a run that script keeps the newest
-`KEEP` folders (default 14) whose names begin with `20` and deletes the others, whatever they hold: runs of this tool too, and
-with them the only copies of Oxigraph. This tool does not delete the script's runs. A folder for each is enough, also below
+**Never give this tool and `scripts/backup-sqlite.sh` the same destination.** Versions of that script up to 2026-12-30
+that lack `remove_unfinished` keep the newest `KEEP` folders (default 14) whose names begin with `20` and delete the others,
+whatever they hold: runs of this tool too, and with them the only copies of Oxigraph. Later versions remove only their own, but one old checkout is enough, and each tool
+names the runs of the other in its log. This tool does not delete the script's runs. A folder for each is enough, also below
 one parent, such as `/srv/backups/stores` and `/srv/backups/sqlite`.
 
 ## Settings
@@ -116,8 +118,9 @@ Before you trust a run:
   `--allow-empty` takes it; the manifest then says `"allow_empty": true`, and that command removes no old runs.
 - **Act on `fewer than half` the first time.** `backup` warns, and still exits 0, if a run holds fewer than half of the
   statements of the run before it, and names both numbers and that run. The next run is compared with the small one and says
-  nothing. Copy the larger run to another folder before it is removed, and find out what the store lost. Stores of fewer than
-  1,000 statements are not compared: a new or trial store changes that much by itself.
+  nothing. Copy the larger run to another folder before it is removed, and find out what the store lost. Delete that copy too
+  when it is no longer needed. Stores of fewer than 1,000 statements are not compared: a new or trial store changes that much by
+  itself.
 - **Runs from before 2026-12-29 can be empty.** Older versions took an empty store without a word. `verify` and `restore`
   still accept such a run, with the warning `holds NO statements`.
 - **Look at which run was read.** Given the folder of all runs, `verify` and `restore` take the newest one that
