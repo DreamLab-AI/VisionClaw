@@ -24,6 +24,11 @@ export function personColour(did: string): string {
   return PERSON_COLOURS[sha256(pubkeyOf(did))[0] % PERSON_COLOURS.length];
 }
 
+/** Same second digest byte as PersonLook.of_key. Bit 2 adds a crown. */
+export function personMark(did: string): number {
+  return sha256(pubkeyOf(did))[1] % 8;
+}
+
 /** The end of the key, which nobody can choose for themselves as they can a name. */
 export const shortKey = (did: string): string => pubkeyOf(did).slice(-4);
 

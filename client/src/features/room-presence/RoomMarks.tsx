@@ -15,7 +15,7 @@ import { useReducedMotion } from '../visualisation/memoryCloud/useReducedMotion'
 import { graphDataManager } from '../graph/managers/graphDataManager';
 import { nodeEncoding } from '../graph/state/nodeEncoding';
 import { nostrAuth } from '../../services/nostrAuthService';
-import { inkOn, PALE } from './personLook';
+import { DARK, inkOn, PALE, personMark } from './personLook';
 import { headMarks, nodeMarks, offViewNodes, ringSize } from './roomMarkLayout';
 import { ROOM_FOCUS_EVENT, type RoomFocus } from './roomFocus';
 import { useRoomStore } from './roomStore';
@@ -73,19 +73,24 @@ function ringTexture(colour: string, held: boolean, fine: boolean): THREE.Canvas
   });
 }
 
-function visorTexture(colour: string): THREE.CanvasTexture {
+/** A compact helmet and collar at the graph's existing marker size. */
+function visorTexture(colour: string, mark: number): THREE.CanvasTexture {
   return texture(64, 64, (c) => {
-    c.beginPath();
-    c.roundRect(5, 17, 54, 30, 13);
-    c.fillStyle = colour;
-    c.fill();
-    c.lineWidth = 3;
-    c.strokeStyle = PALE;
-    c.stroke();
-    c.beginPath();
-    c.roundRect(13, 24, 38, 15, 7);
-    c.fillStyle = PALE;
-    c.fill();
+    const plate = (x: number, y: number, w: number, h: number, radius: number, fill: string) => {
+      c.beginPath();
+      c.roundRect(x, y, w, h, radius);
+      c.fillStyle = fill;
+      c.fill();
+    };
+    plate(11, 3, 42, 47, 17, mark >= 4 ? PALE : colour);
+    plate(11, 10, 42, 40, 12, colour);
+    plate(5, 15, 54, 26, 10, PALE);
+    plate(9, 19, 46, 18, 7, DARK);
+    plate(15, 21, 34, 4, 2, '#5088ae');
+    plate(14, 45, 36, 17, 7, DARK);
+    for (let i = 0; i < mark % 4; i++) {
+      plate(21, 47 + i * 5, 22, 3, 1, PALE);
+    }
   });
 }
 
@@ -190,7 +195,7 @@ export const RoomMarks: React.FC<Props> = ({ nodeIdToIndexMap, nodePositionsRef,
   const markLook = (m: (typeof marks)[number]) => `${m.key}|${m.held}|${m.name}`;
   const visorLook = (v: (typeof visors)[number]) => `${v.key}|${v.name}`;
   const rings = useDrawn(marks, markLook, (m) => drawn(ringTexture(m.colour, m.held, false), m.name, m.colour, ringTexture(m.colour, m.held, true)));
-  const visorsDrawn = useDrawn(visors, visorLook, (v) => drawn(visorTexture(v.colour), v.name, v.colour));
+  const visorsDrawn = useDrawn(visors, visorLook, (v) => drawn(visorTexture(v.colour, personMark(v.key)), v.name, v.colour));
 
   const keyOf = (node: number): string => graphDataManager.reverseNodeIds.get(node) ?? String(node);
   const indexOf = (node: number): number | undefined => nodeIdToIndexMap.get(keyOf(node));
