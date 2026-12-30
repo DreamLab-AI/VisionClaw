@@ -76,8 +76,9 @@ one answer sheet is the smaller and cleaner test.
    snapshot**.
 6. The pair was shown to a person, or was among the proposals judged on 19 November 2026 (`PROTOCOL.md`, Deviation D3). Pairs
    of the screen by models stay in, unless a person has looked at them: leaving them out would take the top off every
-   list, and models that saw a pair unblind no person. The excluded pairs stand in a private file. Its digest and the number of its pairs are part of the freeze. If a list of that check
-   no longer exists, a dated entry in section 16 says so before the freeze.
+   list, and models that saw a pair unblind no person. The excluded pairs stand in a private file. Its digest and the
+   number of its pairs are part of the freeze. If a list of that check no longer exists, a dated entry in section 16 says so
+   before the freeze.
 
 Exclusions 3 and 4 cost KW most: it ranks first the pairs in which one page holds the other's title words. The counts by
 arm and the rank of the last pair show how far down its order the list reaches.
