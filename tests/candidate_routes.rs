@@ -1853,7 +1853,7 @@ const POSES_A_SECOND: u64 = 90;
 const MORE_WORK: std::time::Duration = std::time::Duration::from_millis(4);
 /// The same for the longest piece of all, for what is done once and not at every look: the listing
 /// took 127 ms and more on that thread. It is wider, because in some runs the kernel uses the thread
-/// for 5 to 15 ms once. On a machine with more than one memory node it goes through the memory of a
+/// for 5 to 16 ms once. On a machine with more than one memory node it goes through the memory of a
 /// process now and then (`kernel.numa_balancing`), on whichever thread has used enough processor time.
 /// The room's thread has when it has worked for half a second, some 15 s after it began; it does as often in
 /// runs where no question is ever shown (ADR-2282, point 7). It is less than the 33 ms between two rounds.
