@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c55b2a868f66ec310fa4d4e2aeb90fadf461ffa9
+verified_commit: e2275216ea190565a95bcc8abdcbca49b8b51a8d
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare

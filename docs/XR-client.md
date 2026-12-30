@@ -1073,12 +1073,12 @@ new MultiMesh was added and the draw-call count is unchanged.
   It is the centre-of-view value, so on an asymmetric eye frustum it is approximate
   (unverified on a headset). The near
   cylinders keep their world width.
-- **No silent edge cap (D2, P4).** Each volume asks for its own edge count
-  (`edge_count_for_mask`, `rust/src/binary_protocol.rs:2547`), bounded by
-  `OverviewLod.EDGE_DRAW_CEILING` = 20 000 (`scripts/overview_lod.gd:38`). The
-  ceiling is the PRD-008 triangle budget, not a buffer size: ribbons are 2
-  triangles each, and `lod::scene_triangle_estimate` pins the scene at ≤ 97k with
-  this many. The drawn MultiMesh buffers are sized from what was packed each frame.
+- **Edge budget (ADR-2284).** In Show → Labels & size, choose the maximum
+  per volume or All. Godot saves separate desktop and headset choices.
+  The 20 000 default fits the PRD-008 baseline. Higher values can lower frame
+  rate. Each ribbon adds two triangles. Buffers follow the actual draw list.
+  Show → Colours has Quality filter, Minimum quality and Hide filtered nodes.
+  Hiding drops filtered endpoints before ranking and keeps the original total.
   `ConnectionVolumeSource.dropped_edges` (`scripts/connection_volume_source.gd:224`)
   counts both causes, the ceiling and edges whose end is not drawn.
   `GraphScene._update_edge_readout` (`scripts/graph_scene.gd:1918`) shows
@@ -1184,13 +1184,8 @@ new MultiMesh was added and the draw-call count is unchanged.
     (`LabelBudget.SPHERE_FADE_M`, the old proximity reach) switch their node to the
     30 % see-through pass, so a sphere at arm's length does not hide the titles behind
     it. The ranked hubs further out stay opaque.
-- **Caps audit (P4).** Two caps are now sized from the data or visible: the edge
-  draw ceiling (with the readout), and the label pool (with its budget explained
-  above). The others are unchanged:
-  - `NODE_SAFETY_CEILING` and `EDGE_SAFETY_CEILING` = 20 000
-    (`scripts/graph_scene.gd:51-52`) now only bound the legacy `_rerank_edges`
-    list behind the Controls status text and `Edges ±`. That path warns only to the
-    log (`graph_scene.gd:4698`) and no longer feeds a draw.
+- **Caps audit (P4).** The node readout sums the rendered instances in
+  visible volumes. It includes near, far and fading nodes and excludes halos.
   - The near tiers (`NEAR_CAP` 80, `NEAR_EDGE_CAP` 96) are LOD: every node and edge
     is still drawn.
   - The memory cloud's 8 000 sprites and 32 hulls are already reported ("Memory:
