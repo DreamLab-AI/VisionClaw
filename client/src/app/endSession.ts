@@ -31,6 +31,7 @@ import { exploreStore } from '../features/graph/explore/exploreStore';
 import { useNodeFilterCountStore } from '../features/graph/explore/nodeFilterCountStore';
 import { graphDataManager } from '../features/graph/managers/graphDataManager';
 import { groupNames } from '../features/graph/overview/groupNames';
+import { forgetFooting } from '../features/graph/footing/footingStore';
 import { usePathStore } from '../features/graph/paths/pathStore';
 import { forgetPins } from '../features/graph/pins/pinStore';
 import { highlightMask } from '../features/graph/state/highlightMask';
@@ -65,6 +66,7 @@ function forgetAll(): void {
   highlightMask.clearAll();
   exploreStore.reset();
   usePathStore.setState({ distanceFrom: null, pathFrom: null, distances: null, path: null });
+  forgetFooting();
   useNodeFilterCountStore.getState().reset();
   useTimelineStore.getState().reset();
   trackSelection(null);

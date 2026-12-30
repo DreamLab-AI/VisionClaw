@@ -38,6 +38,7 @@ import { useControlCenterUI } from '../../features/control-center/state/useContr
 import { exploreStore } from '../../features/graph/explore/exploreStore';
 import { SOURCE, writeEmphasis } from '../../features/graph/explore/filterRegistry';
 import { graphDataManager } from '../../features/graph/managers/graphDataManager';
+import { answerFooting, askFooting, useFootingStore } from '../../features/graph/footing/footingStore';
 import { usePathStore } from '../../features/graph/paths/pathStore';
 import { pinNode, usePinStore } from '../../features/graph/pins/pinStore';
 import { setSharedNodeIdToIndexMap, setSharedNodePositions } from '../../features/graph/contexts/NodePositionContext';
@@ -90,6 +91,8 @@ function useEverything(): void {
   act(() => {
     usePinStore.setState({ pinned: new Set(['anne-1']), unconfirmed: new Set(['anne-1']), pending: new Map([['anne-2', 'nodePin']]), problems: new Map([['anne-1', 'refused']]) });
     usePathStore.setState({ pathFrom: '1', distanceFrom: '1' });
+    askFooting('1');
+    answerFooting({ page: 'anne-1', label: 'anne-1' }, { page: 'anne-2', label: 'anne-2' }, 'matters');
     exploreStore.setClause('search', { kind: 'search', query: 'anne' } as never);
     writeEmphasis(SOURCE.SEARCH, HIGHLIGHT_SEARCH_HIT, ['1']);
     useAgentActivityStore.getState().push([action]);
@@ -109,7 +112,7 @@ function traces(): Record<string, unknown> {
   return {
     nodes: graphDataManager.getLastGraphData()?.nodes.length, ids: graphDataManager.nodeIdMap.size,
     pins: pins.pinned.size + pins.unconfirmed.size + pins.pending.size + pins.problems.size,
-    path: path.pathFrom ?? path.distanceFrom, explore: exploreStore.activeCount(), table: exploreStore.table,
+    path: path.pathFrom ?? path.distanceFrom, footing: [useFootingStore.getState().askedFor, Object.keys(useFootingStore.getState().asked).length], explore: exploreStore.activeCount(), table: exploreStore.table,
     marks: highlightMask.activeSources(), said: useAgentActivityStore.getState().entries.length,
     agents: useAgentTargetStore.getState().seenAt.size, agent: useSelectedAgent.getState().wireId,
     population: usePopulationStore.getState().population, filter: graphDataManager.getGraphTypeFilter(),
@@ -118,7 +121,7 @@ function traces(): Record<string, unknown> {
   };
 }
 const NOTHING = {
-  nodes: 0, ids: 0, pins: 0, path: null, explore: 0, table: null, marks: [], said: 0, agents: 0, agent: undefined,
+  nodes: 0, ids: 0, pins: 0, path: null, footing: [null, 0], explore: 0, table: null, marks: [], said: 0, agents: 0, agent: undefined,
   population: 'all', filter: null, inferred: 0, cloud: null,
   ontologyRead: null, ontologyError: null, ontologyLoading: false, corners: { left: null, right: null },
 };

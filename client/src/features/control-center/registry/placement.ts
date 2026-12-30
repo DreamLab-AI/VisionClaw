@@ -164,6 +164,7 @@ export const SUBGROUP_PLACEMENT: Record<string, Placement> = {
   'agents|Health': ['agents', 'Agent colours'],
 
   'provenance|Attribution': ['agents', 'Governance'],
+  'provenance|Footing': ['agents', 'Governance'],
   'provenance|Timeline': ['agents', 'Governance › Timeline'],
 
   'graphView|Camera': ['explore', 'Camera'],

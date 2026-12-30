@@ -1820,6 +1820,13 @@
               "path": "provenance.showAttribution",
               "control": "toggle",
               "scope": "browser"
+            },
+            {
+              "key": "showFooting",
+              "label": "Offer \"What Does This Rest On?\"",
+              "path": "provenance.showFooting",
+              "control": "toggle",
+              "scope": "browser"
             }
           ],
           "panels": []
