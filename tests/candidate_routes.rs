@@ -2074,7 +2074,8 @@ async fn a_question_does_not_hold_up_the_room() {
         node_sight: Arc::new(NoSight),
         question_sight: Some(w.state.clone().into_inner()),
     });
-    let turns = web::Data::new(Turns::default());
+    // With room for all turns of two runs: to grow it would be work of the room's thread.
+    let turns = web::Data::new(Turns::new(Vec::with_capacity(100_000).into()));
     let seen_by_thread = turns.clone();
     let server = actix_web::HttpServer::new(move || {
         App::new()
