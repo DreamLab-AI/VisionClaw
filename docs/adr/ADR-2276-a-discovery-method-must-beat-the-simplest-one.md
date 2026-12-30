@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: fce3eccc77aafad388ffccb8a6bb74e7f124c28b
+verified_commit: a3291d6750918f1d3bec737119b485e3c6b3673b
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -136,3 +136,7 @@ The rules for a review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) 
 be prepared under them. A review of their first text found faults that are now mended in the text; the kit for them must be built anew. They need the
 owner's decisions, and an amendment of point 3, which names a page bootstrap: on lists of 150 pairs that interval is about
 three times too wide in variance. **This record is not amended here.** PROTOCOL.md and the report of `coanalysis-1` are unchanged.
+
+Read again at `a3291d675` on 30 December 2026: the rules of the screen by language models gained the digest of the pairs seen before, as
+their last commit, and were pushed once; six hours later the screen was frozen (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-freeze.json`).
+No list existed when the rules were pushed. Nothing of this counts toward points 3, 5 or 8, and no person has judged anything.
