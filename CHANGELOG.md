@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out, and only to Editors who may see it; everybody else gets the same messages as if none were open, and a question does not hold up
   anybody's poses. A person can begin to show one every two seconds, and a room can make a client fetch at most 20 a minute, so
   nobody can use up the requests of others. Verdicts never go to the room.
+  Who is told is decided at the end of a look, so nobody is told of a question that was replaced meanwhile. The log does not tell that
+  a question is shown, also with a corpus on GitHub. If the corpus cannot be listed, the server logs a warning, and a room tries again
+  after 30 seconds and not every second.
   A verdict from either client says that it was given in a room, and the server checks that its author is there.
 - **The mark can be found in a dense graph:** larger rings with a dark rim, a "?" on a dark disc, all drawn over the labels, and at the desk
   everything else is darkened while your question is open, unless you switch off "Dim the rest of the graph". At the desk the mark costs

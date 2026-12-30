@@ -673,6 +673,38 @@ describe('in a shared room', () => {
       expect(ofRoom()).toHaveLength(3);
     });
 
+    it('does not keep for ever an answer that came after the question was taken back', async () => {
+      await listed(3);
+      const { fetch } = server;
+      const slow: typeof fetch = async (...call) => {
+        await new Promise((r) => setTimeout(r, 500));
+        return fetch(...call);
+      };
+      vi.stubGlobal('fetch', vi.fn(slow));
+      benShows(idOf(1));
+      await pass(420);
+      benShows();
+      await pass(1_000);
+      expect(ofRoom()).toHaveLength(1);
+      // Kept for a while, as any other.
+      benShows(idOf(1));
+      expect(shownHere()).toContain(askOf(1));
+      benShows();
+      await pass(500);
+      benShows(idOf(2));
+      await pass(420);
+      benShows();
+      await pass(1_000);
+      expect(ofRoom()).toHaveLength(2);
+      // Nothing was shown since, so nothing but its own time tells how old this answer is.
+      await pass(60_000);
+      benShows(idOf(2));
+      expect(shownHere()).not.toContain(askOf(2));
+      await pass(1_000);
+      expect(shownHere()).toContain(askOf(2));
+      expect(ofRoom()).toHaveLength(3);
+    });
+
     it('asks for so many a minute and no more, says so of the next, and never stands in the way of its reader', async () => {
       server.questions = Array.from({ length: ROOM_FETCHES + 5 }, (_, n) => blind(n + 1));
       await listed(2);

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ccbe56b3d7a75a3ccd98651ee4e6aec4afd1283e
+verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -83,12 +83,17 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
    - **What it costs the room.** Who may be told is looked up about once a second, only while something is shown, and off the
      thread that sends everybody's poses; there is at most one look at a time in a room, and its answer goes out with a later
      ordinary round. What somebody without the role shows, or an identifier that is no question here, is refused after a
-     lookup by key. No line of the log appears only while a question is shown: the listing of the corpus that this and
-     the candidate routes make is not logged at all; that of the sync is, as before. With the server's own rule over 6,000 made-up pages,
-     the longest piece of work of the room's thread was 0.4 ms without a question, with one, and with a Viewer's identifier of
-     nothing (45 and 65 ms before this was changed), and the usual second's longest wait for a pose at a Viewer's socket was
-     the same to 0.2 ms. `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work and 6 ms
-     more wait. It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
+     lookup by key. Who has the role, what the graph has as public and whether the question is still there are asked at the end of a
+     look, after all that may take long. No line of the log tells that a question is shown: neither the listing of the corpus that this
+     and the candidate routes make is logged, nor the fetching of its files, which a corpus on GitHub names; those of the sync are, as before.
+     The one exception is a warning that the corpus could not be listed. It has the same words after a request to the routes as after a look,
+     so it tells that somebody reads a question or shows one, and neither which nor who. After such a failure a room has the corpus listed
+     again only when 30 s are over (`LISTING_FAILED_KEPT`, `src/services/candidate_passages.rs`), or goes by the listing that a request got meanwhile. With the server's own rule over 24,000 made-up
+     pages, the longest piece of work of the room's thread in the usual second was 0.3 ms without a question, 0.3 to 0.5 ms with one, and
+     0.3 ms with a Viewer's identifier of nothing, and the usual second's longest wait for a pose at a Viewer's socket was the same to 0.3 ms.
+     In 7 of 24 runs the thread was at work for 5 to 14 ms once, at some time after the first look and not before it. The one that was
+     looked into was the system's time and fell where nobody looked; the cause is not known. `tests/candidate_routes.rs`
+     (`a_question_does_not_hold_up_the_room`) allows 4 ms more work in the usual second, 30 ms once, and 6 ms more wait. It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
      Answers of the candidate routes to the people who are told are work on the same threads, as every request is.
    - **How often.** A seat can begin to show a question once in 2 s (`SHOWN_SPACING`, `src/actors/room_roster.rs`); one shown sooner
      waits, only the newest counts, and nobody is told. Taking back is never held up.
@@ -158,3 +163,12 @@ a minute. The statement that everybody else hears "at the same times" was not tr
 `an_answer_that_takes_long_counts_when_it_comes` in `tests/desk_presence.rs`, that of `src/actors/room_roster.rs`, and those of the
 fetches in `CandidatePanel.test.tsx` and `candidates/tests.rs`. Point 5 has the switch for the dark layer, and no longer says for both
 clients what holds at the desk only. The tests of the server, both clients and the headset crate were run, not a headset.
+
+Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms, which found five small faults. A room was told of a question that a newer run had
+replaced during a slow look. The desktop kept for ever an answer that came after the question was taken back; the headset did not, and has
+the same test now. With a corpus on GitHub, each look logged the names of the question's pages at debug level. A listing that failed was made
+again every second, and nothing said so. The timing test did not notice the walk through the graph alone on the room's thread: with 24,000
+pages it does (13 ms in every second; the listing 127 to 142 ms once). It judges the usual second and the longest piece of all apart now. Point 7 was changed with the code. The tests are `a_look_that_takes_long_goes_by_what_is_so_at_its_end` and
+`the_log_does_not_tell_that_a_question_is_shown` in `tests/candidate_routes.rs`, `a_listing_that_failed_is_not_made_again_at_every_look` in
+`candidate_passages.rs`, and those of late answers in `CandidatePanel.test.tsx` and `candidates/tests.rs`. The log was tried with this server's
+own client for GitHub and a stand-in that refuses every connection: an answer of GitHub, its listing, and what the HTTP library logs itself were not tried.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
 verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
@@ -136,3 +136,6 @@ The rules were tried on made-up vaults only. Nothing is known of how useful thei
 Read again at `6990f052c` on 29 December 2026, after the review of rooms: in `candidate_handler.rs` who may be told of a question is
 looked up beside the room, by the same rule as before, and no longer on the thread that sends poses. Nothing about what a candidate
 is, who may judge it or what follows from it changed.
+
+Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: in `candidate_handler.rs` who may be told of a question goes by what is so at
+the end of the look, by the same rule as before. Nothing about what a candidate is, who may judge it or what follows from it changed.

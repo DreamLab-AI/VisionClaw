@@ -5,7 +5,7 @@
 //! one for the process, so every test makes new keys.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use actix::{Actor, ActorContext};
@@ -36,7 +36,11 @@ use visionclaw_server::handlers::presence_handler::{new_room_registry, PresenceR
 use visionclaw_server::middleware::SignedBody;
 use visionclaw_server::models::rbac::UserRole;
 use visionclaw_server::ports::knowledge_graph_repository::KnowledgeGraphRepository;
-use visionclaw_server::services::corpus_source::{CorpusSource, LocalDirectorySource};
+use visionclaw_server::services::corpus_source::{
+    CorpusPage, CorpusSource, GitHubSource, LocalDirectorySource, SourceDescriptor,
+};
+use visionclaw_server::services::github::content_enhanced::EnhancedContentAPI;
+use visionclaw_server::services::github::{GitHubClient, GitHubConfig};
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::question_sight::{QuestionLook, QuestionSight};
@@ -298,8 +302,87 @@ async fn read_reply<B: MessageBody>(reply: Result<ServiceResponse<B>, actix_web:
     }
 }
 
+/// Something that a test can hold up, and wait for somebody to come to.
+#[derive(Default)]
+struct Gate {
+    shut: tokio::sync::Mutex<()>,
+    came: AtomicUsize,
+}
+
+impl Gate {
+    async fn pass(&self) {
+        self.came.fetch_add(1, Ordering::SeqCst);
+        drop(self.shut.lock().await);
+    }
+
+    async fn somebody_comes(&self) {
+        while self.came.load(Ordering::SeqCst) == 0 {
+            actix_web::rt::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+}
+
+/// The corpus of a [`World`]: files, which a test can hold up or put out of reach.
+struct Vault {
+    files: LocalDirectorySource,
+    listing: Gate,
+    fetching: Gate,
+    /// The corpus cannot be listed.
+    away: AtomicBool,
+    /// With it every file is asked of GitHub too, before it is read here.
+    github: std::sync::OnceLock<GitHubSource>,
+}
+
+impl Vault {
+    fn new(dir: &std::path::Path) -> Arc<Self> {
+        let bases = vec!["knowledge".into(), "working".into()];
+        Arc::new(Self {
+            files: LocalDirectorySource::new(dir, bases),
+            listing: Gate::default(),
+            fetching: Gate::default(),
+            away: AtomicBool::new(false),
+            github: Default::default(),
+        })
+    }
+}
+
+#[async_trait::async_trait]
+impl CorpusSource for Vault {
+    fn describe(&self) -> SourceDescriptor {
+        self.files.describe()
+    }
+    fn base_paths(&self) -> &[String] {
+        self.files.base_paths()
+    }
+    async fn list_pages(&self) -> Result<Vec<CorpusPage>, String> {
+        self.listing.pass().await;
+        if self.away.load(Ordering::SeqCst) {
+            return Err("out of reach".into());
+        }
+        self.files.list_pages().await
+    }
+    async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
+        self.files.list_pages_under(prefix).await
+    }
+    async fn fetch_page(&self, page: &CorpusPage) -> Result<String, String> {
+        self.fetching.pass().await;
+        if let Some(github) = self.github.get() {
+            let there = github.page_at(&page.path).unwrap();
+            assert!(github.fetch_page(&there).await.is_err(), "a stand-in");
+        }
+        self.files.fetch_page(page).await
+    }
+    async fn vocabulary(&self) -> Result<Option<vault_core::vocabulary::Vocabulary>, String> {
+        self.files.vocabulary().await
+    }
+    async fn roster(&self) -> Result<Option<vault_core::roster::Roster>, String> {
+        self.files.roster().await
+    }
+}
+
 struct World {
     dir: tempfile::TempDir,
+    vault: Arc<Vault>,
     graph: actix::Addr<GraphServiceSupervisor>,
     pages: Arc<OxigraphGraphRepository>,
     export: web::Data<GraphExportHandler>,
@@ -328,8 +411,8 @@ impl World {
         let export = GraphExportHandler::new(dir.path().into(), Arc::new(shares.unwrap()));
         let server = someone(UserRole::Editor).await;
         let present = new_room_registry();
-        let (state, store, record) =
-            state(dir.path(), graph.clone(), &server, present.clone()).await;
+        let vault = Vault::new(dir.path());
+        let (state, store, record) = state(&vault, &dir, &graph, &server, &present).await;
         // As after the first sync.
         store.mark_checked();
         let world = Self {
@@ -345,6 +428,7 @@ impl World {
             editor: someone(UserRole::Editor).await,
             admin: someone(UserRole::Admin).await,
             dir,
+            vault,
         };
         let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
         world.show_in_graph(&names).await;
@@ -600,31 +684,32 @@ impl Seat {
 
 /// The state of the routes over the files in `dir`.
 async fn state(
-    dir: &std::path::Path,
-    graph: actix::Addr<GraphServiceSupervisor>,
+    vault: &Arc<Vault>,
+    dir: &tempfile::TempDir,
+    graph: &actix::Addr<GraphServiceSupervisor>,
     server: &Keys,
-    present: PresenceRoomRegistry,
+    present: &PresenceRoomRegistry,
 ) -> (
     CoAnalysis,
     Arc<SqliteCandidateRepository>,
     Arc<SqliteSettingsRepository>,
 ) {
+    let dir = dir.path();
     let record = SqliteSettingsRepository::open(&dir.join("settings.sqlite3")).await;
     let store = SqliteCandidateRepository::open(&dir.join(CANDIDATES_DB)).await;
     let members = dir.join("members.json");
     std::fs::write(&members, json!({ PRIVATE_ROOM: [] }).to_string()).unwrap();
     let rooms = PresenceRoomSettings::from_values(None, Some(PRIVATE_ROOM), members.to_str());
-    let bases = vec!["knowledge".into(), "working".into()];
     let (store, record) = (Arc::new(store.unwrap()), Arc::new(record.unwrap()));
     let state = CoAnalysis::new(CoAnalysisParts {
         store: store.clone(),
-        graph,
+        graph: graph.clone(),
         record: record.clone(),
-        corpus: Arc::new(LocalDirectorySource::new(dir, bases)),
+        corpus: vault.clone(),
         roles: Some(roles().await),
         headsets: Some(Arc::new(HeadsetSigner::open(dir).await.unwrap())),
         rooms: ConfiguredRoomAdmission::new(rooms, Some(roles().await)),
-        present,
+        present: present.clone(),
         server_key: Some(hex(server)),
     });
     (state, store, record)
@@ -1113,6 +1198,54 @@ async fn a_room_may_tell_only_editors_of_only_what_anybody_may_be_asked() {
     assert_eq!(w.told_of(&id, &who).await, nobody);
 }
 
+/// Second look at pull request 228: what changed while a look waited for the corpus, to list it or
+/// to give a file, was told all the same.
+#[actix_web::test]
+async fn a_look_that_takes_long_goes_by_what_is_so_at_its_end() {
+    for (what, waits_for) in [("listing", 0), ("a file", 1)] {
+        let w = world().await;
+        let (id, candidate) = kettle();
+        w.load(&bundle("g1", true, vec![candidate.clone()])).await;
+        let ben = someone(UserRole::Editor).await;
+        let who = [&w.editor, &ben];
+        let gate = [&w.vault.listing, &w.vault.fetching][waits_for];
+
+        // Ben loses the role meanwhile.
+        let shut = gate.shut.lock().await;
+        let meanwhile = async {
+            gate.somebody_comes().await;
+            let store = roles().await;
+            store.set(&hex(&ben), UserRole::Viewer, None).await.unwrap();
+            drop(shut);
+        };
+        let (told, ()) = futures::join!(w.told_of(&id, &who), meanwhile);
+        assert_eq!(told, [true, false], "{what}");
+
+        // A newer run replaces the question meanwhile. The state is new, so nothing is listed yet.
+        let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
+        store.mark_checked();
+        let w = World {
+            state: web::Data::new(state),
+            store,
+            ..w
+        };
+        let gate = [&w.vault.listing, &w.vault.fetching][waits_for];
+        gate.came.store(0, Ordering::SeqCst);
+        let shut = gate.shut.lock().await;
+        let meanwhile = async {
+            gate.somebody_comes().await;
+            let other = found(link("Tray", "Spoon"), Evidence::default());
+            w.load(&bundle("g2", true, vec![other])).await;
+            drop(shut);
+        };
+        let who = [&w.editor];
+        let (told, ()) = futures::join!(w.told_of(&id, &who), meanwhile);
+        assert_eq!(told, [false], "{what}");
+        let path = format!("/api/candidates/{id}");
+        assert_eq!(w.get(&path, &w.editor).await.status, 404);
+    }
+}
+
 /// T29: nothing of a verdict goes through a room, neither what it is nor that there is one.
 #[actix_web::test]
 async fn a_verdict_leaves_no_trace_in_the_room() {
@@ -1364,7 +1497,7 @@ async fn while_the_server_cannot_tell_it_says_nothing() {
         ctx.stop();
         GraphServiceSupervisor::new(pages, client.start())
     });
-    let (state, store, _) = state(w.dir.path(), stopped, &w.server, w.present.clone()).await;
+    let (state, store, _) = state(&w.vault, &w.dir, &stopped, &w.server, &w.present).await;
     store.mark_checked();
     w.state = web::Data::new(state);
     unavailable(&w, &id).await;
@@ -1377,8 +1510,7 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     let mut w = world().await;
     let (id, candidate) = kettle();
     w.load(&bundle("g1", true, vec![candidate])).await;
-    let (state, store, _) =
-        state(w.dir.path(), w.graph.clone(), &w.server, w.present.clone()).await;
+    let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
     w.state = web::Data::new(state);
     let viewer = someone(UserRole::Viewer).await;
     for (method, path) in routes(&id) {
@@ -1602,7 +1734,7 @@ async fn whoever_has_lost_the_role_can_still_erase_their_own_verdicts() {
 
     // Nor does it wait for the first sync, as everything else does.
     w.read_and_judge(&id, &w.editor, "wrong", false).await;
-    let (state, _, _) = state(w.dir.path(), w.graph.clone(), &w.server, w.present.clone()).await;
+    let (state, _, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
     w.state = web::Data::new(state);
     w.get(&path, &w.editor).await.is(503, "unavailable");
     let reply = w.ask(true, mine, Sign::By(&w.editor), "").await;
@@ -1706,17 +1838,24 @@ async fn one_person_asks_only_so_often_on_all_their_devices() {
     }
 }
 
-/// Pages of the vault of [`a_question_does_not_hold_up_the_room`].
-const MANY_PAGES: usize = 6_000;
+/// Pages of the vault of [`a_question_does_not_hold_up_the_room`]. So many that any part of the look
+/// that goes through the graph or the corpus is far over [`MORE_WORK`] if it runs on the room's own
+/// thread. With 6,000 the walk through the graph alone took 3.8 ms and was not noticed.
+const MANY_PAGES: usize = 24_000;
 /// How long each part of it is measured. The room looks again every second.
 const MEASURED: std::time::Duration = std::time::Duration::from_secs(8);
 /// Poses a second of the headset that moves: under the 120 texts and poses that a session may send,
 /// and enough for each of the room's 30 rounds a second to have a new one.
 const POSES_A_SECOND: u64 = 90;
-/// How much longer than without a question the thread of a room may work in one piece while there is
-/// one. A room sends 30 times a second, every 33 ms, so this moves no pose to another round. The
-/// look on the room's own thread took 10 ms and more of it for this vault.
+/// How much longer than without a question the thread of a room may work in one piece in the usual
+/// second while there is one. The room looks every second, so what a look does on that thread is in
+/// each. The walk through the graph alone was 12 ms and more there.
 const MORE_WORK: std::time::Duration = std::time::Duration::from_millis(4);
+/// The same for the longest piece of all, for what is done once and not at every look: the listing
+/// took 127 ms and more on that thread. It is wider, because in some runs the thread is at work for 5
+/// to 14 ms once, after the first look. Where that was looked into it was the system's own time, in
+/// the part without a look; its cause is not known. It is less than the 33 ms between two rounds.
+const MORE_WORK_ONCE: std::time::Duration = std::time::Duration::from_millis(30);
 /// How much longer the usual second's longest pause may be, on the thread and at a socket. It is
 /// more than [`MORE_WORK`], because the machine that tests run on has other work too.
 const MORE_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
@@ -1768,6 +1907,8 @@ async fn watch_this_thread(turns: web::Data<Turns>) -> &'static str {
 struct Pauses {
     /// The longest piece of work of the room's thread.
     most_work: f64,
+    /// The median of every second's longest piece of its work.
+    usual_work: f64,
     /// Its longest pause, which any other program on the machine can stretch. For whoever reads the
     /// numbers.
     #[allow(dead_code, reason = "printed, and not judged")]
@@ -1943,8 +2084,10 @@ async fn a_question_does_not_hold_up_the_room() {
             turns.iter().map(of).max().unwrap().as_secs_f64() * 1e3
         };
         let pauses: Vec<_> = turns.iter().map(|turn| (turn.at, turn.took)).collect();
+        let work: Vec<_> = turns.iter().map(|turn| (turn.at, turn.worked)).collect();
         Pauses {
             most_work: ms(|turn| turn.worked),
+            usual_work: usual(start, &work),
             longest: ms(|turn| turn.took),
             usual: usual(start, &pauses),
             usual_at_socket: usual(start, &waits),
@@ -1974,8 +2117,11 @@ async fn a_question_does_not_hold_up_the_room() {
     );
     for (what, pauses) in [("a question", &with), ("of nothing", &of_nothing)] {
         let more = |now: f64, before: f64| now - before;
-        let work = more(pauses.most_work, without.most_work);
+        let work = more(pauses.usual_work, without.usual_work);
         assert!(work < MORE_WORK.as_secs_f64() * 1e3, "{what}: {work} ms");
+        let once = more(pauses.most_work, without.most_work);
+        let bound = MORE_WORK_ONCE.as_secs_f64() * 1e3;
+        assert!(once < bound, "{what}: {once} ms once");
         let wait = MORE_WAIT.as_secs_f64() * 1e3;
         let pause = more(pauses.usual, without.usual);
         assert!(pause < wait, "{what}: {pause} ms");
@@ -2004,14 +2150,48 @@ impl std::io::Write for Lines {
     }
 }
 
+/// What the server logs when the corpus of the questions cannot be listed.
+const NOT_LISTED: &str = "Co-analysis: the corpus could not be listed";
+
 impl Lines {
-    fn take(&self) -> BTreeSet<String> {
+    fn text(&self) -> String {
         let text = std::mem::take(&mut *self.0.lock().unwrap());
-        let text = String::from_utf8(text).unwrap();
+        String::from_utf8(text).unwrap()
+    }
+
+    fn take(&self) -> BTreeSet<String> {
+        let text = self.text();
         let by_itself = |line: &&str| OF_THE_GRAPH.iter().any(|said| line.contains(said));
         let lines = text.lines().filter(|line| !by_itself(line));
         lines.map(str::to_string).collect()
     }
+}
+
+/// The source for a corpus on GitHub, whose requests all end at a stand-in for the way there, which
+/// counts them and answers none. For a process of its own: every client goes that way from then on.
+async fn github_out_of_reach() -> (GitHubSource, Arc<AtomicUsize>) {
+    let way = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    for unset in ["NO_PROXY", "no_proxy", "https_proxy"] {
+        std::env::remove_var(unset);
+    }
+    let address = way.local_addr().unwrap();
+    std::env::set_var("HTTPS_PROXY", format!("http://{address}"));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    actix_web::rt::spawn(async move {
+        while way.accept().await.is_ok() {
+            count.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let config = GitHubConfig {
+        base_paths: vec!["knowledge".into(), "working".into()],
+        ..GitHubConfig::disabled()
+    };
+    let settings = visionclaw_server::config::AppFullSettings::default();
+    let settings = Arc::new(tokio::sync::RwLock::new(settings));
+    let client = GitHubClient::new(config, settings).await.unwrap();
+    let api = EnhancedContentAPI::new(Arc::new(client));
+    (GitHubSource::new(Arc::new(api)), asked)
 }
 
 /// T29: whoever reads the log does not learn from it that a question is shown. In a process of its
@@ -2049,8 +2229,10 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
         .with_writer(move || into.clone())
         .init();
     let w = world().await;
+    let (github, asked_of_github) = github_out_of_reach().await;
+    assert!(w.vault.github.set(github).is_ok());
     let (id, candidate) = kettle();
-    w.load(&bundle("g1", true, vec![candidate])).await;
+    w.load(&bundle("g1", true, vec![candidate.clone()])).await;
     let shower = w.enter(OPEN_ROOM, &w.editor).await;
     let told = w.enter(OPEN_ROOM, &w.admin).await;
     let viewer = w.enter(OPEN_ROOM, &someone(UserRole::Viewer).await).await;
@@ -2070,6 +2252,8 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
     let of_nothing = listen().await;
     assert_eq!(with, without);
     assert_eq!(of_nothing, without);
+    let asked = asked_of_github.load(Ordering::SeqCst);
+    assert!(asked >= 2, "each page was asked of GitHub: {asked}");
     // The same listing by anybody else is logged, so it would have been heard.
     let source = LocalDirectorySource::new(w.dir.path(), vec!["knowledge".into()]);
     source.list_pages().await.unwrap();
@@ -2078,4 +2262,37 @@ async fn the_log_does_not_tell_that_a_question_is_shown() {
         control.iter().any(|line| line.contains("Vault source")),
         "{control:?}"
     );
+    // So is the same page fetched by anybody else, such as the sync.
+    let github = w.vault.github.get().unwrap();
+    let page = github.page_at("knowledge/Kettle.md").unwrap();
+    assert!(github.fetch_page(&page).await.is_err());
+    let control = lines.take();
+    assert!(
+        control.iter().any(|line| line.contains("Kettle.md")),
+        "{control:?}"
+    );
+
+    // A corpus that cannot be listed is logged once, in the same words whether somebody reads a
+    // question or shows one.
+    let mut said = Vec::new();
+    for shows in [false, true] {
+        let w = world().await;
+        w.load(&bundle("g1", true, vec![candidate.clone()])).await;
+        w.vault.away.store(true, Ordering::SeqCst);
+        lines.text();
+        for _ in 0..3 {
+            if shows {
+                assert_eq!(w.told_of(&id, &[&w.editor]).await, [false]);
+            } else {
+                let reply = w.get(&format!("/api/candidates/{id}"), &w.editor).await;
+                reply.is(503, "unavailable");
+            }
+        }
+        let text = lines.text();
+        let of_it = text.lines().filter(|line| line.contains(NOT_LISTED));
+        said.push(of_it.map(str::to_string).collect::<Vec<_>>());
+    }
+    assert_eq!(said[0].len(), 1, "{said:?}");
+    assert!(said[0][0].contains("WARN"), "{said:?}");
+    assert_eq!(said[0], said[1]);
 }

@@ -323,8 +323,11 @@ impl CoAnalysis {
         if found.is_empty() {
             return Ok(access);
         }
-        // This may take long, so who is an Editor and what is public is asked after it.
-        self.corpus.be_listed().await?;
+        let named: BTreeSet<PageName> = found.values().flat_map(named_pages).collect();
+        // This may take long: a listing, and every file. So what the graph says, who is an Editor
+        // and whether the question is still there are asked after it, in this order.
+        let pages = self.corpus.public_pages_as_listed(&named).await?;
+        let sight = CandidateSight::of_pages_now(&self.graph, &self.record, named).await?;
         let roster = self.check.roster().await?;
         let mut keys = Vec::new();
         for key in &asked.keys {
@@ -333,13 +336,11 @@ impl CoAnalysis {
                 keys.push(key);
             }
         }
-        let named: BTreeSet<PageName> = found.values().flat_map(named_pages).collect();
-        let sight = CandidateSight::of_pages_now(&self.graph, &self.record, named.clone()).await?;
-        let pages = self.corpus.public_pages_as_listed(&named).await?;
         for (question, record) in found {
-            if sight.may_show(&record.question, &record.evidence)
-                && all_of(&named_pages(&record), &pages)
-            {
+            let may_show = sight.may_show(&record.question, &record.evidence)
+                && all_of(&named_pages(&record), &pages);
+            // With other evidence it names other pages, which the next look asks about.
+            if may_show && self.store.found_now(&record.id).await?.as_ref() == Some(&record) {
                 keys.iter().for_each(|key| access.allow(key, question));
             }
         }

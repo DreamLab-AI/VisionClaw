@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: ccbe56b3d7a75a3ccd98651ee4e6aec4afd1283e
+verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -166,3 +166,8 @@ who waits, finishes and keeps it also when nobody waits any more, renews it from
 nothing of it; `candidate_sight.rs` can answer for some pages only, with the same rule; `codes.rs` has one more sentence for a room.
 Point 6 says what the bundle command prints now. The store, the identifier and the erasure did not change. The unit tests of these
 files, `tests/candidate_routes.rs` and `crates/coanalysis/tests/bundle_command.rs` were run.
+
+Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: `candidate_passages.rs` now logs one thing, a warning that the corpus could not be
+listed, in the same words whoever asked. A room then has none made for 30 s; a request tries anew each time, as before. What the source
+logs about a file it fetches for a question is silenced as the listing is. The store, the identifier and the erasure did not change. The unit
+tests of this file and `tests/candidate_routes.rs` were run.

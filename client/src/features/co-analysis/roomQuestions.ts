@@ -55,6 +55,8 @@ type Answer = Asked | 'gone' | 'unanswered' | 'unread';
 const useFetched = create<{ answers: ReadonlyMap<string, Answer> }>(() => ({ answers: new Map() }));
 /** Since when nobody shows it, for each answer that is kept all the same. */
 const left = new Map<string, number>();
+/** What the room showed when that was last looked at. */
+let shownNow: readonly string[] = [];
 /** On their way. */
 const asking = new Set<string>();
 /** When this person's client fetched something because of the room. Signing in again does not empty it. */
@@ -78,6 +80,7 @@ function forgetAll(): void {
 
 /** Forgets what nobody has shown for `KEPT_MS`, and what was never read. `ids` are shown now. */
 function tidy(ids: readonly string[], now: number): void {
+  shownNow = ids;
   const { answers } = useFetched.getState();
   const kept = new Map(answers);
   for (const [id, answer] of answers) {
@@ -118,6 +121,8 @@ async function fetchOne(id: string, person: string | null): Promise<void> {
   const answer = await api.fetchCandidate(id);
   // Somebody else is signed in now, or the same person again.
   if (!asking.delete(id) || useCandidateStore.getState().person !== person) return;
+  // Taken back while it was asked for. It may come back.
+  if (!shownNow.includes(id)) left.set(id, performance.now());
   if (answer.ok) {
     const { question, paths, wording, pages, synthetic } = answer.value;
     learn(id, { question: { ...question, paths }, wording, pages, synthetic });

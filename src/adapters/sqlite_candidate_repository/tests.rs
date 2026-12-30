@@ -1367,7 +1367,8 @@ fn an_error_never_quotes_a_value() {
 }
 
 /// ADR-2280 and WIRING-PLAN 2.8: a candidate is never a fact and is never announced. The types
-/// say so already, since the store holds one SQLite connection; this notices an import.
+/// say so already, since the store holds one SQLite connection; this notices an import. One line may
+/// be logged: that the corpus could not be listed, in words that are always the same.
 #[test]
 fn the_files_of_this_feature_know_no_graph_store_and_no_socket() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1380,13 +1381,18 @@ fn the_files_of_this_feature_know_no_graph_store_and_no_socket() {
         "src/handlers/candidate_caller.rs",
     ] {
         let text = std::fs::read_to_string(root.join(file)).unwrap();
-        let code: String = text
+        let mut code: String = text
             .lines()
             .take_while(|line| *line != "#[cfg(test)]" || file.contains("repository"))
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect::<Vec<_>>()
             .join("\n")
             .to_lowercase();
+        if file.ends_with("candidate_passages.rs") {
+            let known = "log::warn!(\"{not_listed}\");";
+            assert_eq!(code.matches(known).count(), 1, "the one line");
+            code = code.replace(known, "");
+        }
         for word in [
             "oxigraph",
             "quad",

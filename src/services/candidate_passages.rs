@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use futures::stream::StreamExt;
 use tokio::runtime::Handle;
+use tracing::instrument::WithSubscriber;
+use tracing::Dispatch;
 use vault_core::vocabulary::Vocabulary;
 use visionclaw_candidate::{Excerpt, PageName};
 use visionclaw_domain::utils::visibility_filter::HiddenLinks;
@@ -31,6 +33,16 @@ const LISTING_KEPT: Duration = Duration::from_secs(30);
 /// [`LISTING_KEPT`]. None is used for longer than that all the same. A request does not do this: its
 /// answer would be there before the listing ends, and a page moved just after it would be missed.
 const LISTING_RENEWED: Duration = Duration::from_secs(15);
+
+/// How long after a listing that failed a room does not have another one made. It looks every second,
+/// and each failure costs requests to GitHub, which allows only so many in an hour. A person's
+/// request does not go by this: it tries anew, so it is answered as soon as the corpus is back, and
+/// then the rooms are too.
+const LISTING_FAILED_KEPT: Duration = Duration::from_secs(30);
+
+/// All that is ever logged here: the same words whether somebody reads a question or shows one.
+const NOT_LISTED: &str =
+    "Co-analysis: the corpus could not be listed, which questions need; the next sync logs why";
 
 /// How many files are fetched at the same time, as many as a sync does.
 const FETCHED_AT_ONCE: usize = 8;
@@ -89,6 +101,15 @@ type Making = Shared<BoxFuture<'static, Result<Arc<Listing>, CorpusUnreadable>>>
 struct Listings {
     kept: Option<(Instant, Arc<Listing>)>,
     making: Option<Making>,
+    /// When a listing failed that was logged, unless one was made since.
+    failed: Option<Instant>,
+}
+
+impl Listings {
+    fn has_just_failed(&self) -> bool {
+        self.failed
+            .is_some_and(|at| at.elapsed() < LISTING_FAILED_KEPT)
+    }
 }
 
 /// The corpus the server reads, asked for single pages.
@@ -105,14 +126,6 @@ impl PresentCorpus {
             source,
             listings: Arc::default(),
         }
-    }
-
-    /// Wait until there is a listing to go by, for [`Self::public_pages_as_listed`].
-    ///
-    /// # Errors
-    /// [`CorpusUnreadable`] if the corpus cannot be listed.
-    pub async fn be_listed(&self) -> Result<(), CorpusUnreadable> {
-        self.listing(true).await.map(|_| ())
     }
 
     /// Those of `names` that are pages of the corpus and public in it now. A name that is left
@@ -144,8 +157,11 @@ impl PresentCorpus {
     /// here too, but the corpus is not listed anew for it each time: the next listing, which is at
     /// most [`LISTING_RENEWED`] away, says whether it is somewhere else now.
     ///
+    /// This may take as long as a listing does.
+    ///
     /// # Errors
-    /// [`CorpusUnreadable`] if the corpus cannot be listed.
+    /// [`CorpusUnreadable`] if the corpus cannot be listed, or could not be just before
+    /// ([`LISTING_FAILED_KEPT`]).
     pub async fn public_pages_as_listed(
         &self,
         names: &BTreeSet<PageName>,
@@ -191,7 +207,9 @@ impl PresentCorpus {
         };
         let mut texts = Vec::with_capacity(found.len());
         for file in found {
-            let text = self.source.fetch_page(file).await;
+            // Not logged, as the listing is not (`make`): a source may name the page it fetches.
+            let text = self.source.fetch_page(file);
+            let text = text.with_subscriber(Dispatch::none()).await;
             texts.push((file.path.clone(), text.map_err(|_| FileUnreadable)?));
         }
         let (name, listing) = (name.clone(), listing.clone());
@@ -218,7 +236,8 @@ impl PresentCorpus {
     ///
     /// One listing is made at a time, and it is finished and kept also if nobody waits any more:
     /// a corpus that takes long to list would otherwise never have been listed. To `renew` is to have
-    /// the next one made while the kept one serves, from [`LISTING_RENEWED`] on.
+    /// the next one made while the kept one serves, from [`LISTING_RENEWED`] on. Whoever renews has
+    /// none made for [`LISTING_FAILED_KEPT`] after one that failed.
     async fn listing(&self, renew: bool) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
         let making = {
             let mut listings = held(&self.listings);
@@ -229,6 +248,7 @@ impl PresentCorpus {
                 (Some((age, _)), _) if !renew || *age < LISTING_RENEWED => None,
                 // One that has ended in a panic still stands there.
                 (_, Some(making)) if making.peek().is_none() => Some(making.clone()),
+                _ if renew && listings.has_just_failed() => None,
                 _ => {
                     let making = self.make();
                     listings.making = Some(making.clone());
@@ -249,21 +269,34 @@ impl PresentCorpus {
         let (source, listings) = (self.source.clone(), self.listings.clone());
         let runtime = Handle::current();
         let made = tokio::task::spawn_blocking(move || {
-            // Nothing of it is logged. The source says how many pages it found and what it could not
-            // read, and says so at every sync too; a line at another time would tell that somebody
-            // reads a question, or shows one.
-            let made = tracing::dispatcher::with_default(&tracing::Dispatch::none(), || {
+            // Nothing of it is logged but that it failed. The source says how many pages it found
+            // and what it could not read, and says so at every sync too; a line at another time
+            // would tell that somebody reads a question, or shows one.
+            let made = tracing::dispatcher::with_default(&Dispatch::none(), || {
                 runtime.block_on(list(&*source))
             });
-            let before = {
+            let (before, is_news) = {
                 let mut listings = held(&listings);
                 listings.making = None;
                 match &made {
-                    Ok(listing) => listings.kept.replace((Instant::now(), listing.clone())),
-                    Err(_) => None,
+                    Ok(listing) => {
+                        listings.failed = None;
+                        let kept = (Instant::now(), listing.clone());
+                        (listings.kept.replace(kept), false)
+                    }
+                    Err(_) => {
+                        let is_news = !listings.has_just_failed();
+                        if is_news {
+                            listings.failed = Some(Instant::now());
+                        }
+                        (None, is_news)
+                    }
                 }
             };
             drop(before);
+            if is_news {
+                log::warn!("{NOT_LISTED}");
+            }
             made
         });
         let made = async move { made.await.unwrap_or(Err(CorpusUnreadable)) };
@@ -388,6 +421,7 @@ mod tests {
     struct Slow {
         vault: LocalDirectorySource,
         takes: Duration,
+        fails: std::sync::atomic::AtomicBool,
         listed: std::sync::atomic::AtomicUsize,
     }
 
@@ -403,6 +437,9 @@ mod tests {
             self.listed
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             tokio::time::sleep(self.takes).await;
+            if self.fails.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("out of reach".into());
+            }
             self.vault.list_pages().await
         }
         async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
@@ -423,6 +460,7 @@ mod tests {
         let source = Arc::new(Slow {
             vault: LocalDirectorySource::new(dir.path(), vec!["knowledge".into()]),
             takes,
+            fails: Default::default(),
             listed: Default::default(),
         });
         let corpus = PresentCorpus::new(source.clone());
@@ -458,6 +496,64 @@ mod tests {
         // But never longer than it is kept.
         aged(LISTING_KEPT);
         assert!(short().await.is_err(), "it waits for the next");
+    }
+
+    /// Second look at pull request 228: a listing that failed was made again at every look, once a
+    /// second, and nothing said so. What is logged is in `tests/candidate_routes.rs`.
+    #[tokio::test]
+    async fn a_listing_that_failed_is_not_made_again_at_every_look() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let kettle = format!("{PUBLIC}It boils.\n");
+        let (dir, _) = vault(&[("knowledge/Kettle.md", &kettle)]);
+        let source = Arc::new(Slow {
+            vault: LocalDirectorySource::new(dir.path(), vec!["knowledge".into()]),
+            takes: Duration::ZERO,
+            fails: true.into(),
+            listed: Default::default(),
+        });
+        let corpus = PresentCorpus::new(source.clone());
+        let listed = || source.listed.load(SeqCst);
+        let asked = names(&["Kettle"]);
+        let looks = async || {
+            for _ in 0..3 {
+                let look = corpus.public_pages_as_listed(&asked).await;
+                assert_eq!(look, Err(CorpusUnreadable));
+            }
+        };
+        looks().await;
+        assert_eq!(listed(), 1);
+        // A request tries anew each time, as before, and does not put off the next look's try.
+        let failed = held(&corpus.listings).failed;
+        for _ in 0..2 {
+            let read = corpus.public_pages(&asked).await;
+            assert_eq!(read, Err(CorpusUnreadable));
+        }
+        assert_eq!((listed(), held(&corpus.listings).failed), (3, failed));
+
+        // Remembered for so long and no longer.
+        let long_ago = Instant::now().checked_sub(LISTING_FAILED_KEPT);
+        held(&corpus.listings).failed = long_ago;
+        looks().await;
+        assert_eq!(listed(), 4);
+
+        // The corpus is back: a request finds that out, and the next look goes by it.
+        source.fails.store(false, SeqCst);
+        looks().await;
+        assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 1);
+        let look = corpus.public_pages_as_listed(&asked).await;
+        assert_eq!((look.unwrap().len(), listed()), (1, 5));
+        assert_eq!(held(&corpus.listings).failed, None);
+
+        // A renewal that fails is not repeated either, and the listing from before serves.
+        source.fails.store(true, SeqCst);
+        let aged = Instant::now().checked_sub(LISTING_RENEWED).unwrap();
+        held(&corpus.listings).kept.as_mut().unwrap().0 = aged;
+        for _ in 0..3 {
+            let look = corpus.public_pages_as_listed(&asked).await;
+            assert_eq!(look.unwrap().len(), 1);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(listed(), 6);
     }
 
     #[test]
