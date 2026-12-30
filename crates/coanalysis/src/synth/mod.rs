@@ -20,7 +20,7 @@
 //! Beside the rows, [`Spec::plants`] plants cases for the kinds of candidate that
 //! a rule finds (ADR-2275 (a), (b) and (d)). No row has any, and a vault without
 //! them has the bytes it had before there was the option. [`Spec::withheld`] leaves
-//! drawn links out, for the blind review; the same holds for it.
+//! drawn links out, for the model screen; the same holds for it.
 //!
 //! # Model
 //!
@@ -260,8 +260,8 @@ pub struct Spec {
     /// Cases planted of each [`PlantKind`] once the vault is drawn; 0 in every
     /// row.
     pub plants: usize,
-    /// Drawn links left out of the vault: known-true missing links for the blind
-    /// review (`PROTOCOL-BLIND-REVIEW.md` section 12). 0 in every row of section 14.
+    /// Drawn links left out of the vault: missing links that are right, for the
+    /// model screen (`PROTOCOL-MODEL-SCREEN.md` section 11). 0 in every row of section 14.
     pub withheld: usize,
 }
 

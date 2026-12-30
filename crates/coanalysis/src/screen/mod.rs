@@ -1,28 +1,32 @@
-//! The kit of the blind review (`PROTOCOL-BLIND-REVIEW.md`): it makes the list,
-//! writes a file for each reviewer, takes the answers back and works out the
-//! registered result. It is offline and serves nothing.
+//! The kit of the directional screen by language models
+//! (`PROTOCOL-MODEL-SCREEN.md`). No person judges anything in it: two models are
+//! asked about each pair, and what comes out says only whether a review by people is
+//! worth their time.
 //!
-//! * [`draw`] chooses the pairs and mixes the arms.
-//! * [`opening`] is all that a reviewer is shown of a page.
-//! * [`leak`] checks that what is shown gives no arm away.
-//! * [`pack`] writes a reviewer's file; [`verdict`] reads what comes back.
-//! * [`measure`] has shares, intervals, agreement and labels.
-//! * [`report`] writes the public report, with small counts held back.
+//! * [`draw`] chooses the pairs and mixes the arms; [`beacon`] gives the seed.
+//! * [`shown`] is all that a model is shown of a page.
+//! * [`check`] looks at what is shown before any model is asked.
+//! * [`calls`] writes one request per call and reads the answers.
+//! * [`runner`] feeds requests to the `claude` program. The bin `model-caller` is
+//!   built on it, and knows neither the key nor the snapshot.
+//! * [`measure`] has gains, their intervals and the labels.
+//! * [`report`] writes the public report.
 //! * [`flow`] puts the steps in order and lets them happen once.
 //! * [`freeze`] says what must not change between the tests and the result.
 //! * [`synthetic`] and [`power`] try all of it on made-up data.
 
+pub mod beacon;
+pub mod calls;
+pub mod check;
 pub mod draw;
 pub mod flow;
 pub mod freeze;
-pub mod leak;
 pub mod measure;
-pub mod opening;
-pub mod pack;
 pub mod power;
 pub mod report;
+pub mod runner;
+pub mod shown;
 pub mod synthetic;
-pub mod verdict;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -33,20 +37,21 @@ use crate::bundle::MakeError;
 use crate::run::{FreezeError, LedgerError};
 
 /// The question of the log, and the first part of the seed text.
-pub const QUESTION: &str = "coanalysis-blind-1";
+pub const QUESTION: &str = "coanalysis-model-screen-1";
 
-/// Where an item of the list comes from (section 4).
+/// What every output of the screen says first.
+pub const HEADLINE: &str = "Directional screen by language models. No person judged anything.";
+
+/// Where a pair of the list comes from (section 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Arm {
-    /// First by shared neighbours.
+    /// First by shared neighbours: the main comparison.
     Sn,
     /// First by keyword search.
     Kw,
     /// First by text similarity.
     Ts,
-    /// First by one page naming the other.
-    Nm,
     /// First by number of links, the simplest method.
     Nl,
     /// An unlinked pair drawn to match a recorded link.
@@ -57,19 +62,19 @@ pub enum Arm {
 
 impl Arm {
     /// Every arm.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Sn,
         Self::Kw,
         Self::Ts,
-        Self::Nm,
         Self::Nl,
         Self::Random,
         Self::KnownTrue,
     ];
     /// The methods that get a label.
-    pub const METHODS: [Self; 4] = [Self::Sn, Self::Kw, Self::Ts, Self::Nm];
-    /// The arm of each method in the order of [`crate::methods::NAMES`].
-    pub const BY_METHOD: [Self; 5] = [Self::Nl, Self::Sn, Self::Nm, Self::Kw, Self::Ts];
+    pub const METHODS: [Self; 3] = [Self::Sn, Self::Kw, Self::Ts];
+    /// The arms that are lists, with their places in [`crate::methods::NAMES`].
+    pub const LISTS: [(Self, usize); 4] =
+        [(Self::Sn, 1), (Self::Kw, 3), (Self::Ts, 4), (Self::Nl, 0)];
 
     /// As the report prints it.
     #[must_use]
@@ -78,11 +83,17 @@ impl Arm {
             Self::Sn => "SN",
             Self::Kw => "KW",
             Self::Ts => "TS",
-            Self::Nm => "NM",
             Self::Nl => "NL",
             Self::Random => "random",
             Self::KnownTrue => "known true",
         }
+    }
+
+    /// Whether its pairs are asked about by title alone as well. SN reads links
+    /// only, so the titles have nothing to settle for it.
+    #[must_use]
+    pub fn has_titles_pass(self) -> bool {
+        self != Self::Sn
     }
 }
 
@@ -112,7 +123,7 @@ pub enum Error {
     Input(&'static str),
     /// There are too few of these to fill the list.
     TooFew(&'static str),
-    /// The order of the steps, or a rule of the review, forbids it.
+    /// The order of the steps, or a rule of the screen, forbids it.
     Refused(&'static str),
     /// The snapshot does not load.
     Load(String),
@@ -122,8 +133,10 @@ pub enum Error {
     Freeze(FreezeError),
     /// The log forbids it, or git failed.
     Log(LedgerError),
-    /// Too few bootstrap replicates.
-    Stats(crate::stats::Error),
+    /// The beacon cannot be read, or its value does not hold.
+    Beacon(String),
+    /// The `claude` program could not be used, or gave a model more than the request.
+    Model(String),
     /// Reading or writing a file.
     Io(PathBuf, std::io::Error),
 }
@@ -138,7 +151,8 @@ impl fmt::Display for Error {
             Self::Methods(e) => e.fmt(f),
             Self::Freeze(e) => e.fmt(f),
             Self::Log(e) => e.fmt(f),
-            Self::Stats(e) => e.fmt(f),
+            Self::Beacon(why) => write!(f, "the beacon: {why}"),
+            Self::Model(why) => write!(f, "the model program: {why}"),
             Self::Io(path, e) => write!(f, "{}: {e}", path.display()),
         }
     }
@@ -161,11 +175,5 @@ impl From<FreezeError> for Error {
 impl From<LedgerError> for Error {
     fn from(e: LedgerError) -> Self {
         Self::Log(e)
-    }
-}
-
-impl From<crate::stats::Error> for Error {
-    fn from(e: crate::stats::Error) -> Self {
-        Self::Stats(e)
     }
 }

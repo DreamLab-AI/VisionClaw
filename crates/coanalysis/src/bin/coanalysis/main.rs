@@ -1,6 +1,6 @@
 //! The registered hidden-link run `coanalysis-1` (`PROTOCOL.md` section 12).
 
-mod review;
+mod screen;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -48,9 +48,9 @@ usage: coanalysis <command>
       the same name found before: with other kinds or another method the name is
       another, and the candidates under the earlier name stay until that name is
       loaded again or they are erased. The server does not say so when it loads.
-  review <step>
-      The blind review of missing links (PROTOCOL-BLIND-REVIEW.md). `coanalysis
-      review` alone lists the steps.
+  screen <step>
+      The directional screen of missing links by language models
+      (PROTOCOL-MODEL-SCREEN.md). `coanalysis screen` alone lists the steps.
 
 The registered run, detached, from a clone that serves nothing else:
 
@@ -335,8 +335,8 @@ fn main() -> ExitCode {
         eprint!("{USAGE}");
         return ExitCode::from(2);
     };
-    let result = if name == "review" {
-        review::command(rest)
+    let result = if name == "screen" {
+        screen::command(rest)
     } else {
         Options::parse(rest).and_then(|options| command(name, options))
     };

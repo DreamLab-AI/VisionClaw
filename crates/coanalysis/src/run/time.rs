@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// `YYYY-MM-DDThh:mm:ssZ` for a number of seconds since 1970, by the usual
 /// conversion of day numbers to civil dates.
-fn utc(seconds: u64) -> String {
+pub(crate) fn utc(seconds: u64) -> String {
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     // Days since 1 March 0000, in eras of 400 years.
     let shifted = days + 719_468;
@@ -28,7 +28,7 @@ fn utc(seconds: u64) -> String {
 }
 
 /// Now, in UTC.
-pub(super) fn now() -> String {
+pub(crate) fn now() -> String {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     utc(since.map_or(0, |d| d.as_secs()))
 }

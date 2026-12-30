@@ -1,101 +1,64 @@
 //! What must be the same from the synthetic tests to the report
-//! (`PROTOCOL-BLIND-REVIEW.md` section 11), and the owner's decisions.
+//! (`PROTOCOL-MODEL-SCREEN.md` sections 4 and 10).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::beacon::{self, due, first_round, Beacon, DELAY};
+use super::calls::prompt_digests;
+use super::runner::Context;
 use super::synthetic::Row;
-use super::{Error, QUESTION};
+use super::{Error, HEADLINE, QUESTION};
 use crate::hex;
-use crate::run::review_log::RULES;
-use crate::run::{crates_dir, Freeze, FreezeError};
+use crate::run::screen_log::{Registered, RULES, SHARED};
+use crate::run::{crates_dir, utc, Freeze, FreezeError};
 
-/// Where each reviewer works (OWNER DECISION 6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Place {
-    /// On the machine that holds the private folder.
-    ThisMachine,
-    /// On their own; the pack is handed to them.
-    HandedOver,
-}
-
-/// Which snapshot is reviewed (OWNER DECISION 5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Which {
-    /// That of the recovery test.
-    Recovery,
-    /// A new one.
-    Fresh,
-}
-
-/// The answers to the numbered OWNER DECISIONS of the rules. A real review does not
-/// start without a file of them; made-up data uses [`Decisions::made_up`].
+/// Where the seed of a real screen comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Decisions {
-    /// 1: how many reviewers, from 2 to 4.
-    pub reviewers: u8,
-    /// 2: whether the owner is one of them.
-    pub owner_reviews: bool,
-    /// 3: whether outside sources may be consulted.
-    pub outside_sources: bool,
-    /// 4: the smallest useful gain, in hundredths: 5, 10 or 15.
-    pub margin_percent: u8,
-    /// 5: which snapshot.
-    pub snapshot: Which,
-    /// 6: where the reviewers work.
-    pub place: Place,
+pub struct Seed {
+    /// The commit that fixed the rules and the code.
+    pub registered: Registered,
+    /// The public random value that came after it.
+    pub beacon: Beacon,
 }
 
-impl Decisions {
-    /// The defaults for made-up data. They decide nothing for the real corpus.
+impl Seed {
+    /// The round that a commit must use.
     #[must_use]
-    pub fn made_up() -> Self {
-        Self {
-            reviewers: 2,
-            owner_reviews: false,
-            outside_sources: true,
-            margin_percent: 5,
-            snapshot: Which::Recovery,
-            place: Place::ThisMachine,
-        }
+    pub fn round(registered: &Registered) -> u64 {
+        first_round(registered.time + DELAY)
     }
 
-    /// Read a file of decisions.
+    /// Check that the round is the one that the commit fixes, that it came out after
+    /// GitHub had the commit, and that its value is the true one.
     ///
     /// # Errors
-    /// [`Error::Input`] if one is missing, unknown or out of range.
-    pub fn parse(text: &str) -> Result<Self, Error> {
-        let read: Self = serde_json::from_str(text)
-            .map_err(|_| Error::Input("the file does not hold every OWNER DECISION"))?;
-        if !(2..=4).contains(&read.reviewers) {
-            return Err(Error::Input("there must be 2 to 4 reviewers"));
+    /// [`Error::Beacon`].
+    pub fn check(&self) -> Result<(), Error> {
+        let bad = |why: &str| Err(Error::Beacon(why.to_owned()));
+        if self.beacon.round != Self::round(&self.registered) {
+            return bad("it is not the round that the registering commit fixes");
         }
-        if ![5, 10, 15].contains(&read.margin_percent) {
-            return Err(Error::Input("the margin must be 5, 10 or 15 hundredths"));
+        // Both are UTC in one form, which sorts as text.
+        if utc(due(self.beacon.round)) <= self.registered.pushed {
+            return bad("its value was out before the commit was pushed: commit anew and push");
         }
-        Ok(read)
-    }
-
-    /// The smallest useful gain as a share.
-    #[must_use]
-    pub fn margin(&self) -> f64 {
-        f64::from(self.margin_percent) / 100.0
+        self.beacon.check()
     }
 }
 
-/// The freeze of a review.
+/// The freeze of a screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ReviewFreeze {
-    /// The fixed string `coanalysis-blind-1`.
+pub struct ScreenFreeze {
+    /// The fixed string `coanalysis-model-screen-1`.
     pub question: String,
-    /// The commit that last changed the rules on the public branch.
-    pub rules_commit: String,
+    /// What the seed comes from; nothing for made-up data.
+    pub seed: Option<Seed>,
     /// SHA-256 of the rules.
     pub rules: String,
     /// As in `Freeze::code`: the crate, its tests and the parser.
@@ -113,8 +76,12 @@ pub struct ReviewFreeze {
     /// SHA-256 over the pairs that somebody was shown before, sorted, so that the
     /// list cannot be drawn again with others left out.
     pub seen: String,
-    /// The owner's decisions.
-    pub decisions: Decisions,
+    /// How many such pairs there are.
+    pub seen_pairs: usize,
+    /// SHA-256 of each prompt.
+    pub prompts: BTreeMap<String, String>,
+    /// The program that asks the models, its flags, and what it gives them.
+    pub context: Context,
 }
 
 /// The digest of the pairs seen before, whatever their order.
@@ -147,9 +114,10 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 /// SHA-256 over path and content of the sources of the two shared crates.
 fn shared() -> std::io::Result<String> {
     let crates = crates_dir();
+    let root = crates.parent().unwrap_or(&crates).to_path_buf();
     let mut files = Vec::new();
-    for name in ["visionclaw-candidate/src", "visionclaw-domain/src"] {
-        collect(&crates.join(name), &mut files)?;
+    for name in SHARED {
+        collect(&root.join(name), &mut files)?;
     }
     files.sort();
     let mut hasher = Sha256::new();
@@ -161,17 +129,18 @@ fn shared() -> std::io::Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
-impl ReviewFreeze {
+impl ScreenFreeze {
     /// Compute the freeze of this program, its sources, the rules beside them, a
-    /// snapshot digest, the pairs seen before and the decisions.
+    /// snapshot digest and the pairs seen before, with a context that a probe found
+    /// and the seed.
     ///
     /// # Errors
     /// [`FreezeError`], as for the recovery test.
     pub fn compute(
         snapshot: &str,
-        rules_commit: &str,
         seen: &[[String; 2]],
-        decisions: &Decisions,
+        context: &Context,
+        seed: Option<Seed>,
     ) -> Result<Self, FreezeError> {
         let of = Freeze::compute(snapshot)?;
         let crates = crates_dir();
@@ -179,7 +148,7 @@ impl ReviewFreeze {
         let rules = std::fs::read(root.join(RULES)).map_err(FreezeError::Read)?;
         Ok(Self {
             question: QUESTION.to_owned(),
-            rules_commit: rules_commit.to_owned(),
+            seed,
             rules: hex(&Sha256::digest(rules)),
             code: of.code,
             shared: shared().map_err(FreezeError::Read)?,
@@ -188,17 +157,29 @@ impl ReviewFreeze {
             maths: of.maths,
             snapshot: of.snapshot,
             seen: seen_digest(seen),
-            decisions: decisions.clone(),
+            seen_pairs: seen.len(),
+            prompts: prompt_digests(),
+            context: context.clone(),
         })
     }
 
-    /// The text of `FREEZE.json`.
+    /// The master seed. Made-up data has one that never changes, so that a made-up
+    /// vault keeps its list when the code does.
+    #[must_use]
+    pub fn master(&self) -> u64 {
+        match &self.seed {
+            Some(seed) => beacon::master(&seed.registered.commit, &self.code, &seed.beacon),
+            None => 20_261_230,
+        }
+    }
+
+    /// The text of `model-screen-freeze.json`.
     #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("plain data") + "\n"
     }
 
-    /// The digest of the log: SHA-256 of [`ReviewFreeze::to_json`].
+    /// The digest of the log: SHA-256 of [`ScreenFreeze::to_json`].
     #[must_use]
     pub fn digest(&self) -> String {
         hex(&Sha256::digest(self.to_json()))
@@ -228,14 +209,15 @@ impl ReviewFreeze {
 }
 
 fn code_line(code: &str) -> String {
-    format!("Code `{code}`, as in `FREEZE.json`. Nothing here comes from the corpus.")
+    format!("Code `{code}`, as in `model-screen-freeze.json`. Nothing here comes from the corpus.")
 }
 
-/// The text of the review's `synthetic-tests.md`.
+/// The text of the screen's table of synthetic tests.
 #[must_use]
 pub fn table_text(code: &str, table: &str) -> String {
     format!(
-        "# Synthetic tests of `PROTOCOL-BLIND-REVIEW.md` section 12\n\n{}\n\n{table}",
+        "# Synthetic tests of `PROTOCOL-MODEL-SCREEN.md` section 11\n\n**{HEADLINE}** The \
+         answers here are simulated: no model was asked either.\n\n{}\n\n{table}",
         code_line(code)
     )
 }
@@ -263,44 +245,63 @@ pub fn check_table(text: &str, code: &str) -> Result<(), FreezeError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_decision_must_be_made() {
-        let whole = serde_json::to_value(Decisions::made_up()).unwrap();
-        let parse = |value: &serde_json::Value| Decisions::parse(&value.to_string());
-        assert_eq!(parse(&whole).unwrap(), Decisions::made_up());
-        for name in whole.as_object().unwrap().keys() {
-            let mut less = whole.clone();
-            less.as_object_mut().unwrap().remove(name);
-            assert!(parse(&less).is_err(), "{name}");
-        }
-        for (name, value) in [("reviewers", 1), ("reviewers", 5), ("margin_percent", 7)] {
-            let mut other = whole.clone();
-            other[name] = value.into();
-            assert!(parse(&other).is_err(), "{name} {value}");
+    fn seed(time: u64, pushed: &str) -> Seed {
+        let registered = Registered {
+            commit: "c".into(),
+            time,
+            pushed: pushed.into(),
+        };
+        Seed {
+            beacon: Beacon {
+                chain: beacon::CHAIN.into(),
+                round: Seed::round(&registered),
+                randomness: "fe290beca10872ef2fb164d2aa4442de4566183ec51c56ff3cd603d930e54fdd"
+                    .into(),
+                signature: "b44679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e34\
+                            2b73a8dd2bacbe47e4b6b63ed5e39"
+                    .into(),
+            },
+            registered,
         }
     }
 
     #[test]
-    fn a_change_of_rules_code_or_decision_gives_another_freeze() {
-        let decisions = Decisions::made_up();
-        let freeze = ReviewFreeze::compute("one", "commit", &[], &decisions).unwrap();
-        let other = ReviewFreeze::compute("one", "another", &[], &decisions).unwrap();
-        assert_ne!(freeze.digest(), other.digest());
-        assert!(freeze.may_finish(&other).is_ok());
+    fn the_round_must_be_the_fixed_one_and_younger_than_the_push() {
+        // Round 1,000 was due at 15:59:24 on 23 August 2023.
+        let time = due(1_000) - DELAY;
+        let good = seed(time, "2023-08-23T15:59:23Z");
+        assert_eq!(good.beacon.round, 1_000);
+        good.check().unwrap();
+        let why = |seed: &Seed| seed.check().unwrap_err().to_string();
+        let late = seed(time, "2023-08-23T15:59:24Z");
+        assert!(why(&late).contains("before the commit was pushed"));
+        let mut other = good.clone();
+        other.registered.time += 60;
+        assert!(why(&other).contains("not the round"));
+        let mut false_value = good;
+        false_value.beacon.randomness.replace_range(..2, "00");
+        assert!(why(&false_value).contains("signature"));
+    }
+
+    #[test]
+    fn a_change_of_code_context_or_seen_pairs_gives_another_freeze() {
+        let context = Context::none();
+        let of = |seen: &[[String; 2]], context: &Context| {
+            ScreenFreeze::compute("one", seen, context, None).unwrap()
+        };
+        let freeze = of(&[], &context);
         let pair = |p: &str, q: &str| [p.to_owned(), q.to_owned()];
-        assert_ne!(seen_digest(&[]), seen_digest(&[pair("a", "b")]));
+        assert_ne!(freeze.digest(), of(&[pair("a", "b")], &context).digest());
         assert_eq!(
             seen_digest(&[pair("b", "a")]),
             seen_digest(&[pair("a", "b")])
         );
+        let mut newer = context;
+        newer.version = "another".into();
+        assert_ne!(freeze.digest(), of(&[], &newer).digest());
         let mut changed = freeze.clone();
         changed.code = "x".into();
         assert!(freeze.may_finish(&changed).is_err());
-        let more = Decisions {
-            reviewers: 3,
-            ..decisions
-        };
-        let other = ReviewFreeze::compute("one", "commit", &[], &more).unwrap();
-        assert_ne!(freeze.digest(), other.digest());
+        assert!(freeze.may_finish(&freeze).is_ok());
     }
 }
