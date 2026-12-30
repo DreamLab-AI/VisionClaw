@@ -381,8 +381,8 @@ for a real corpus: without that file it refuses.
 **OWNER DECISION 2. Is the owner one of them?** (`owner_reviews`)
 - No: the reviewers have seen no proposal. The knowledge of the person who knows the corpus best is not used.
 - Yes: he saw earlier proposals of these methods, wrote many pages, and may remember which links are recorded. The pairs
-  he saw are excluded, but he may still recognise a method's habits. The report then says that he was a reviewer, and the
-  review is no longer blind in the full sense for half of the verdicts or more.
+  he saw are excluded, but he may still recognise a method's habits. The report then says that he was a reviewer, and
+  his verdicts are not blind in the full sense: half of all with two reviewers, a quarter with four.
 - Default for made-up data: no.
 
 **OWNER DECISION 3. May reviewers look things up outside the corpus?** (`outside_sources`)
