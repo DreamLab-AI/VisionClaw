@@ -260,6 +260,8 @@ pushed by whoever runs the screen, and the program goes on only when it reads th
   with one of four reasons: calls unfinished, context not clean, data lost, owner ends it. If a report was made by then, it
   is published with the `void` line. A `scoring` line that neither `complete` nor `void` follows is to be read as a
   screen whose result was seen and not published. None of these is repeated, on this snapshot or another.
+* The main branch is not merged into this one between the registering push and `prepare`: a change in the parser or a shared
+  crate would be a new registering commit.
 * The branch should be protected against rewriting. The program cannot see whether it is.
 
 ## 11. Tests on made-up data
@@ -273,7 +275,7 @@ and coverage. The interval is tested for coverage in the crate as well.
 variance: NL 0.05 against 0.25 clears the minimum in 36%, against 0.30 in 73%, against 0.35 in 93%; at least "points
 upward" is shown for 0.05 against 0.25 in 97%. **This code gives less**, 30%, 64%, 87% and 94%, because it lets
 the pairs of every method, and not only of NL, lie on few pages with 5 pairs each. The condition that each model alone shows
-a gain is not in these figures and lowers them further. NL 0.15 against 0.35 points upward in
+a gain, and the mark that takes a label away, are not in these figures and lower them further. NL 0.15 against 0.35 points upward in
 78%, and NL 0.30 against 0.50 in 66%.
 
 ## 12. What this cannot show
