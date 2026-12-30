@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7e3f4b48eb2754f1f1d01fb30622f603f84175a9
+verified_commit: b9f6800c3a144d1310ed1914561bb5d83d67ed10
 verified_paths: [xr-client/scripts/crowd_view.gd, xr-client/scripts/badge_room.gd, xr-client/scripts/person_look.gd, xr-client/scripts/agent_role.gd, xr-client/perf/shipping_scene.gd]
 owner: jjohare
 review_trigger: the first session on a headset with other people and agents in the room; a body part that needs its own mesh for each person
@@ -41,6 +41,8 @@ relates: [ADR-2109, ADR-2135, ADR-2186, ADR-2188, ADR-2238, ADR-2239, ADR-2266]
 13. Hulls that the budget has no room for are left out at once, the smallest clusters first. The scene keeps asking for all of them, and they come back by themselves when there has been room for all of them, or for more of them, and a tenth to spare for 8 s, the pause of the visual extras. Cut again within a minute, they wait twice as long the next time, up to 64 s, so that they do not swing at the edge of the budget. So somebody who goes from a view without room to one with plenty waits about 10 s for them: 2 s until the budget forgets its peak, and the pause. Whoever switches hulls on is answered at once. When some or all have been left out for 3 s, the panel says so and how many are drawn, once each time hulls are switched on (`graph_parity.gd`).
 
 14. Only the nearest five people and ten agents in view have their full shape. Anybody farther off is one simple mesh with the same outline, visor, crown and bands, and two hands without a thumb; an agent beyond the ten is a disc lit as the ball it stands for, with flat ribbons for its frame. Who is near is found out four times a second and whenever the number in view changes, and somebody who is near counts as 15 % nearer, so two do not take turns. Five and ten are the crowd that the shipping check holds to the budget, so that crowd looks as it did. A bar of a role frame is a flat ribbon turned to the wearer, near by too, with the outline the square bar had, so the frames of all agents are one draw. The glow of every agent is the nodes' halo in one triangle, the rings of effects are flat, and beams and beads lost the triangles nobody saw.
+
+**2026-12-30, `b9f6800c3`.** The updated bodies keep the shared draws. The 64-agent, 20-person mesh test uses 13,978 triangles. The shipping fixture checks the selected name in the HUD and includes a synthetic phrase only for the ontology. On HP OpenGL the previous and updated avatars both exceed the full-room draw-call target in the simultaneous case. The target is unchanged.
 
 ## Consequences
 - The number of people and agents no longer changes the number of draw calls. It still changes the triangles: 956 for a person near by and 344 farther off, about 170 to 270 for an agent near by and 30 to 130 farther off (the hoops of the optimiser are the most), and 60 for the ring and the beam while an agent acts.

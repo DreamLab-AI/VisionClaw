@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
+verified_commit: b9f6800c3a144d1310ed1914561bb5d83d67ed10
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -35,6 +35,8 @@ acceptance_boundary: Headless scene tests, simulated colour blindness and softwa
 4. **Labels.** The badge keeps its words, in one line of small print, and goes beyond 2.6 m unless it warns that nobody checked the key. Names are kept to one line, so that one cannot cover the badge, and cut at 24 characters. All labels go at 5 m with the rest of the level of detail, as before.
 5. **Starting spots.** A newcomer sends no pose until it has settled. It waits for a pose from everybody on the `joined` list, one second and a fifth more for each of them at most and four in all, and takes the first spot clear of them by 0.9 m, leaving one free for each who said nothing. It stays where it is if that is clear and everybody has said where they are.
 6. The spot is taken once for a room, by moving the `XROrigin3D` in the dark (without the dark if another change of view holds it too long), and never after the user has moved it or while they hold something. Nothing on the wire changes.
+
+**2026-12-30, `b9f6800c3`.** The helmet, jacket and gloves follow the same head and controller transforms. The visor, ear covers and collar distinguish the front from the sides. The distant mesh keeps the neck joined to the helmet. The two levels with both hands cost 956 and 336 triangles. The mark and colour still come from the same key bytes.
 
 ## Consequences
 - A person costs 956 triangles in 4 draws (was 312 in 3), and up to 4 more draws for labels, as before. For eight people that is 5 152 triangles and at most 8 draws more.
