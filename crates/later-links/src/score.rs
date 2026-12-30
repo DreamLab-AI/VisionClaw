@@ -14,8 +14,17 @@ use crate::cases::{barred, Question, Set};
 use crate::meaning::{cosine, Vectors};
 use crate::release::Release;
 
-/// The baseline NL, the methods, and the baseline of sections alone.
-pub const METHODS: [&str; 7] = ["NL", "SN", "KW", "TS", "EM", "footing", "sections"];
+/// The baseline NL, the methods, and what the habits of sections and of maintainers tell.
+pub const METHODS: [&str; 8] = [
+    "NL",
+    "SN",
+    "KW",
+    "TS",
+    "EM",
+    "footing",
+    "sections",
+    "maintainers",
+];
 /// Length of the lists a user would see.
 pub const LISTED: usize = 10;
 /// Similar pages that vote in footing.
@@ -33,7 +42,7 @@ pub struct Scored {
     /// As in [`Question`], in its order.
     pub members: Vec<String>,
     /// Scores.
-    pub scores: Vec<[f64; 7]>,
+    pub scores: Vec<[f64; 8]>,
 }
 
 /// The first ten of all allowed packages by each method, ties by name.
@@ -199,6 +208,25 @@ fn popularity(old: &Release, b: usize, page: usize, hidden: Option<usize>) -> f6
     (by.len() - usize::from(gone)) as f64
 }
 
+/// Needs between two groups of packages, and the size of each.
+struct Habits<'a> {
+    needs: HashMap<(&'a str, &'a str), f64>,
+    size: HashMap<&'a str, f64>,
+}
+
+impl<'a> Habits<'a> {
+    fn new(old: &'a Release, group: &'a [String]) -> Self {
+        let (mut needs, mut size) = (HashMap::new(), HashMap::new());
+        for (page, own) in group.iter().enumerate() {
+            *size.entry(&own[..]).or_insert(0.0) += 1.0;
+            for &need in &old.needs[page] {
+                *needs.entry((&own[..], &group[need][..])).or_insert(0.0) += 1.0;
+            }
+        }
+        Self { needs, size }
+    }
+}
+
 /// Scores questions on one release.
 pub struct Scorer<'a> {
     old: &'a Release,
@@ -206,9 +234,8 @@ pub struct Scorer<'a> {
     words: Words,
     near: Vec<Vec<u32>>,
     texts: Vec<Option<&'a [f64]>>,
-    /// Needs between two sections, and packages of a section.
-    between: HashMap<(&'a str, &'a str), f64>,
-    in_section: HashMap<&'a str, f64>,
+    sections: Habits<'a>,
+    maintainers: Habits<'a>,
 }
 
 /// The text of a page as the model gets it, one unit a line.
@@ -232,18 +259,9 @@ impl<'a> Scorer<'a> {
             .near
             .iter()
             .map(|l| l.iter().map(|&p| p as u32).collect());
-        let mut between = HashMap::new();
-        let mut in_section = HashMap::new();
-        for (page, section) in old.section.iter().enumerate() {
-            *in_section.entry(&section[..]).or_insert(0.0) += 1.0;
-            for &need in &old.needs[page] {
-                let pair = (&section[..], &old.section[need][..]);
-                *between.entry(pair).or_insert(0.0) += 1.0;
-            }
-        }
         Self {
-            between,
-            in_section,
+            sections: Habits::new(old, &old.section),
+            maintainers: Habits::new(old, &old.maintainer),
             near: near.collect(),
             words: Words::new(old),
             texts: (0..old.names.len())
@@ -262,7 +280,7 @@ impl<'a> Scorer<'a> {
         own_near: &[u32],
         hidden: Option<usize>,
         footing: &[f64],
-    ) -> Result<[f64; 7], Error> {
+    ) -> Result<[f64; 8], Error> {
         let without: Vec<u32>;
         let near = if hidden == Some(other) {
             let kept = self.near[other].iter().copied();
@@ -285,25 +303,33 @@ impl<'a> Scorer<'a> {
             text_similarity(&view, 0, 1)?.value(),
             cosine(self.texts[page], self.texts[other]),
             Score::round(footing[other])?.value(),
-            self.sections(page, other, hidden),
+            self.habit(&self.sections, &self.old.section, page, other, hidden),
+            self.habit(&self.maintainers, &self.old.maintainer, page, other, hidden),
         ])
     }
 
-    /// Needs of the section of `page` in that of `other`, for each package of the latter,
-    /// the links between `page` and `hidden` gone.
-    fn sections(&self, page: usize, other: usize, hidden: Option<usize>) -> f64 {
-        let of = |p: usize| &self.old.section[p][..];
+    /// Needs of the group of `page` in that of `other`, for each package of the latter, the
+    /// links between `page` and `hidden` gone.
+    fn habit(
+        &self,
+        habits: &Habits<'_>,
+        group: &[String],
+        page: usize,
+        other: usize,
+        hidden: Option<usize>,
+    ) -> f64 {
+        let of = |p: usize| &group[p][..];
         let pair = (of(page), of(other));
-        let mut needs = self.between.get(&pair).copied().unwrap_or(0.0);
+        let mut needs = habits.needs.get(&pair).copied().unwrap_or(0.0);
         for (a, b) in hidden.into_iter().flat_map(|h| [(page, h), (h, page)]) {
             if (of(a), of(b)) == pair && self.old.needs[a].binary_search(&b).is_ok() {
                 needs -= 1.0;
             }
         }
-        needs / self.in_section[pair.1]
+        needs / habits.size[pair.1]
     }
 
-    fn half(&self, page: usize, other: usize) -> Result<[f64; 7], Error> {
+    fn half(&self, page: usize, other: usize) -> Result<[f64; 8], Error> {
         let [first, _] = halves(self.old, page);
         let [_, second] = halves(self.old, other);
         let tokens = [&first, &second].map(|t| coanalysis::text::text_tokens(t));
@@ -316,7 +342,7 @@ impl<'a> Scorer<'a> {
         };
         let meaning = cosine(self.vectors.of(&first), self.vectors.of(&second));
         let [kw, ts] = [keyword_search(&view, 0, 1)?, text_similarity(&view, 0, 1)?];
-        Ok([0.0, 0.0, kw.value(), ts.value(), meaning, 0.0, 0.0])
+        Ok([0.0, 0.0, kw.value(), ts.value(), meaning, 0.0, 0.0, 0.0])
     }
 
     /// Score one question.
@@ -330,7 +356,7 @@ impl<'a> Scorer<'a> {
         let of = |name: &String| self.old.page(name).expect("a package of the older release");
         let page = of(&question.page);
         let members: Vec<usize> = question.members.iter().map(of).collect();
-        let scores: Result<Vec<[f64; 7]>, Error> = if question.set == Set::Halves {
+        let scores: Result<Vec<[f64; 8]>, Error> = if question.set == Set::Halves {
             members.iter().map(|&m| self.half(page, m)).collect()
         } else {
             let linked = |m: &&usize| self.old.near[page].binary_search(m).is_ok();

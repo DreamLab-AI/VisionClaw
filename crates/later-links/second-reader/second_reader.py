@@ -173,6 +173,8 @@ class Release:
         for p in self.pages:
             for t in self.need[p] | self.soft[p]:
                 self.near[t].add(p)
+        self.keeper = {source[n]: binaries[n].get("Maintainer", "")
+                       for n in sorted(binaries, key=lambda s: s.encode(), reverse=True)}
         counts = {p: collections.Counter() for p in self.pages}
         for n, b in binaries.items():
             counts[source[n]][b.get("Section", "")] += 1
@@ -370,6 +372,14 @@ def by_text(r, df, total, i, m, texts):
     return search, text
 
 
+def habit(r, i, m, hidden):
+    """How often packages of one maintainer need those of the other, the hidden link gone."""
+    of = (r.keeper[i], r.keeper[m])
+    gone = sum((r.keeper[a], r.keeper[b]) == of and b in r.need[a]
+               for a, b in ((i, hidden), (hidden, i)) if hidden)
+    return (r.kept_needs[of] - gone) / r.kept[of[1]]
+
+
 def score_half(q):
     r, df, total = STATE
     out = []
@@ -382,7 +392,7 @@ def score_half(q):
     for m in q["members"]:
         other = half(m, True)
         search, text = by_text(r, df, total, q["page"], m, (mine[0], other[0]))
-        out.append([0, 0, search, text, cosine(mine[1], other[1]), 0, 0])
+        out.append([0, 0, search, text, cosine(mine[1], other[1]), 0, 0, 0])
     return out
 
 
@@ -421,7 +431,7 @@ def score(q):
         gone = sum((r.section[a], r.section[b]) == of and b in r.need[a]
                    for a, b in ((i, hidden), (hidden, i)) if hidden)
         out.append([popular[m], len(near(i) & near(m)), search, text, meaning, v[m] + s[m] + .3 * p[m],
-                    (r.between[of] - gone) / r.size[of[1]]])
+                    (r.between[of] - gone) / r.size[of[1]], habit(r, i, m, hidden)])
     return out
 
 
@@ -439,7 +449,7 @@ def check_scores(folder, part):
     a = collections.defaultdict(lambda: [0, 0, 0])
     for (q, there), here in zip(rows, mine):
         at = q["members"].index(truth[q["set"], q["id"]])
-        for m, method in enumerate(("NL", "SN", "KW", "TS", "EM", "footing", "sections")):
+        for m, method in enumerate(("NL", "SN", "KW", "TS", "EM", "footing", "sections", "maintainers")):
             wrong[method + " scores differ"] += any(
                 abs(x[m] - y[m]) > (1.1e-6 if method == "EM" else 1e-9) for x, y in zip(here, there))
             total = a[q["set"], method]
@@ -469,6 +479,9 @@ if __name__ == "__main__":
                 VECTORS[row[:32]] = array.array("f", row[32:])
         old.between = collections.Counter(
             (old.section[p], old.section[t]) for p in old.pages for t in old.need[p])
+        old.kept_needs = collections.Counter(
+            (old.keeper[p], old.keeper[t]) for p in old.pages for t in old.need[p])
+        old.kept = collections.Counter(old.keeper.values())
         old.size = collections.Counter(old.section.values())
         wrong = check_scores(args[2], args[3])
     for what, n in wrong.items():

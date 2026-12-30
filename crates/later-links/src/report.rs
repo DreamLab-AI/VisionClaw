@@ -19,13 +19,14 @@ const FOUND: f64 = 0.55;
 const NL: usize = 0;
 const TS: usize = 3;
 const EM: usize = 4;
+const MAINTAINERS: usize = 7;
 
 /// One case: its two ends as numbers and its A by method.
 #[derive(Debug, Clone)]
 struct Case {
     page: usize,
     truth: usize,
-    a: [f64; 7],
+    a: [f64; 8],
 }
 
 /// A value with its interval.
@@ -74,6 +75,8 @@ pub struct Compared {
     pub a: Vec<Estimate>,
     /// Gain over NL, from SN on.
     pub gain: Vec<Estimate>,
+    /// A of the five methods less A of the habits of maintainers.
+    pub over_maintainers: Vec<Estimate>,
     /// A of EM less A of TS.
     pub meaning_over_text: Estimate,
 }
@@ -132,8 +135,8 @@ pub struct Report {
 }
 
 /// The chance that member `at` scores above another, ties half, by method.
-fn above(scores: &[[f64; 7]], at: usize) -> [f64; 7] {
-    let mut a = [0.0; 7];
+fn above(scores: &[[f64; 8]], at: usize) -> [f64; 8] {
+    let mut a = [0.0; 8];
     for (m, a) in a.iter_mut().enumerate() {
         let mine = scores[at][m];
         for (_, other) in scores.iter().enumerate().filter(|(n, _)| *n != at) {
@@ -272,13 +275,14 @@ impl<'a> Results<'a> {
 
     fn compare(&self, what: &str, cases: &[Case], level: Level) -> Result<Compared, Error> {
         let ends: Vec<(usize, usize)> = cases.iter().map(|c| (c.page, c.truth)).collect();
-        // Every A, the gains over NL, and EM − TS, on the same draws.
-        let values: Vec<[f64; 14]> = cases
+        // Every A, the gains over NL, the methods less the maintainers, and EM − TS, on the same draws.
+        let values: Vec<[f64; 21]> = cases
             .iter()
             .map(|c| {
                 std::array::from_fn(|k| match k {
-                    0..=6 => c.a[k],
-                    7..=12 => c.a[k - 6] - c.a[NL],
+                    0..=7 => c.a[k],
+                    8..=14 => c.a[k - 7] - c.a[NL],
+                    15..=19 => c.a[k - 14] - c.a[MAINTAINERS],
                     _ => c.a[EM] - c.a[TS],
                 })
             })
@@ -290,9 +294,10 @@ impl<'a> Results<'a> {
             what: what.to_owned(),
             cases: cases.len(),
             ends: [distinct(|c| c.page), distinct(|c| c.truth)],
-            a: all[..7].to_vec(),
-            gain: all[7..13].to_vec(),
-            meaning_over_text: all[13],
+            a: all[..8].to_vec(),
+            gain: all[8..15].to_vec(),
+            over_maintainers: all[15..20].to_vec(),
+            meaning_over_text: all[20],
         })
     }
 
@@ -386,7 +391,7 @@ impl<'a> Results<'a> {
             }
         }
         let by_page: HashMap<&str, &Listed> = lists.iter().map(|l| (l.page.as_str(), l)).collect();
-        let hits: Vec<[f64; 7]> = self
+        let hits: Vec<[f64; 8]> = self
             .questions
             .iter()
             .filter(|q| q.set == Set::Archive)
@@ -442,7 +447,7 @@ impl Report {
             m.cases, m.ends[0], m.ends[1], m.a[NL].value
         );
         out.push_str(
-            "| Method | A | Gain over popularity | Label | Mark |\n|---|---|---|---|---|\n",
+            "| Method | A | Gain over popularity | Label | Mark | Over the habits of maintainers |\n|---|---|---|---|---|---|\n",
         );
         for (g, p) in self.primary.iter().enumerate() {
             let label = match p.label {
@@ -457,19 +462,22 @@ impl Report {
             };
             let _ = writeln!(
                 out,
-                "| {} | {:.3} | {} | **{label}** | {mark} |",
+                "| {} | {:.3} | {} | **{label}** | {mark} | {} |",
                 p.method,
                 m.a[g + 1].value,
-                estimate(&m.gain[g])
+                estimate(&m.gain[g]),
+                estimate(&m.over_maintainers[g])
             );
         }
         let _ = writeln!(
             out,
-            "\nEM against TS: {}: **{}**.\n\n## Deciding nothing\n",
+            "\nHabits of maintainers alone: A {:.3}, gain {}.\n\nEM against TS: {}: **{}**.\n\n## Deciding nothing\n",
+            m.a[MAINTAINERS].value,
+            estimate(&m.gain[MAINTAINERS - 1]),
             estimate(&m.meaning_over_text),
             self.meaning
         );
-        out.push_str("Gains over popularity. The first row has 99.17% intervals and decides the mark; the others 95%. *Sections* is the baseline that knows sections alone.\n\n| Cases | Number | A of NL | SN | KW | TS | EM | footing | sections | EM − TS |\n|---|---|---|---|---|---|---|---|---|---|\n");
+        out.push_str("Gains over popularity. The first row has 99.17% intervals and decides the mark; the others 95%. *Sections* and *maintainers* know only how often one group needs the other.\n\n| Cases | Number | A of NL | SN | KW | TS | EM | footing | sections | maintainers | EM − TS |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
         for c in &self.secondary {
             let gains: Vec<String> = c.gain.iter().map(estimate).collect();
             let _ = writeln!(

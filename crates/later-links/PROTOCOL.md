@@ -33,6 +33,7 @@ So neither popularity nor the habit of a section to need another can tell the tr
 ## 5. Methods, all frozen
 Shared neighbours (**SN**), keyword search (**KW**, BM25), text similarity (**TS**, TF-IDF cosine), embeddings (**EM**, `bge-m3` cosine) and **footing**, links only. Formulas and settings are those of the first run (`crates/coanalysis/PROTOCOL.md` section 6) and of footing's first test, on another collection; section 11 gives footing. Nothing is tuned, on the rehearsal either. Baseline: **NL**, how many packages need the candidate (in the first run NL was the product of both numbers of links).
 Second baseline, reported only: **sections**, how many needs lead from the section of `i` to that of the candidate, for each package of the latter. By design it is exactly 0.5 in the main comparison.
+Third baseline, reported with the difference of every method from it: **maintainers**, the same count between the maintainers of `i` and of the candidate. The main comparison does not rule this habit out.
 
 ## 6. Measure and labels
 **A** = the chance that the true link scores above a control of its case, ties counting half, averaged over cases. 0.5 is chance. **Gain** = A of the method − A of NL, as in the first run (there over its own NL).
@@ -44,6 +45,8 @@ Six comparisons share 5 % (99.17 % intervals): the gains of the five methods, an
 | **no useful gain** | upper end below 0.05 |
 | **undecided** | anything else |
 | EM **better / worse** than TS | interval above / below 0 |
+
+**"Predicts" means: better than popularity among packages of one section. It does not mean better than every simple habit.** If the interval of a method less *maintainers* (99.17 %) is not above 0, the paper says so in the same sentence as the label.
 
 **One mark**, given to a method that *predicts*, at the same 99.17 % level: **"may rest on migrations"** if, among packages that dropped no need between the releases, the lower end of the gain is not above 0. (Moving from one library version to the next changes many links at once.)
 
@@ -61,10 +64,12 @@ A failed check stops the run. No check is changed after registration.
 Build → rehearse on 11 → 12 → independent review of plan, code and rehearsal → owner approves → register by pushing plan, code and rehearsal together → on 12 → 13: cases → check 4 on them → scores of checks 1 and 2 → those checks → scores of the new links, once → check 4 on them → report → publish whatever it says → independent review of the results → paper.
 
 ## 9. Limits and exposure
-- **What the rehearsals changed.** The first (`results/rehearsal-1/`) used the controls of the whole archive as the main comparison, as first planned. All five methods passed. An independent review then found that *sections* alone did as well as any method there (A 0.865 against 0.840 for the best), so passing meant little. The main comparison is now the harder one of section 4, with the same labels and the same 0.05. The old one is still reported. Also after it: later alternatives are no cases; a check that no fault could fail was dropped (a random member of a set scores 0.5 on average whatever the scores are); the second reader covers every method and comparison.
-- The second rehearsal (`results/rehearsal/`) was seen in full before registration. No method was changed at any time.
+- **What the rehearsals changed.** The first (`results/rehearsal-1/`) used the controls of the whole archive as the main comparison, as first planned. All five methods passed. An independent review then found that *sections* alone did as well as any method there (A 0.865 against 0.840 for the best), so passing meant little. That review also gave the gains among equally popular packages of one section, so the new comparison was chosen with nearly its result on the rehearsal known; it is stricter for every method. A mark for sections, added after the first rehearsal and still in its report, went with it. The main comparison is now the harder one of section 4, with the same labels and the same 0.05. The old one is still reported. Also after it: later alternatives are no cases; a check that no fault could fail was dropped (a random member of a set scores 0.5 on average whatever the scores are); the second reader covers every method and comparison.
+- A second review found the habit of maintainers (A 0.617 on the rehearsal, against 0.654 for the best method). It was added as a reported baseline; no rule changed.
+- The final rehearsal (`results/rehearsal/`) was seen in full before registration. No method was changed at any time.
 - A describes these cases against these controls, not how many suggestions from a full list would be right.
 - The interval holds the controls fixed and treats packages as the only source of dependence; maintainers and shared controls add some.
+- Sections are coarse. A tie in the section of a source goes to the first in the alphabet, which files many libraries under `doc`, among other languages than their own: such cases are easier. With controls also of the same family of names, the reviewer found gains some 0.02 smaller on the rehearsal.
 - Many needs are written by build tools, and a new link can be a new feature, a split or a migration. One ecosystem.
 - Controls may include links that would have been right but nobody recorded: that pushes A down.
 - `bge-m3` was published before Debian 13 but may have read development versions.

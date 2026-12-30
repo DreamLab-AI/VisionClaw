@@ -292,7 +292,7 @@ impl Outcome {
         let list = |page: &&String| later_links::score::Listed {
             page: (*page).clone(),
             allowed: 100,
-            first: vec![vec!["m0".to_owned()]; 7],
+            first: vec![vec!["m0".to_owned()]; 8],
         };
         pages.iter().map(list).collect()
     }
@@ -448,4 +448,24 @@ fn both_ends_widen_the_interval() {
         report.main.gain[0].interval.width()
     };
     assert!(width(8) > 2.0 * width(0));
+}
+
+#[test]
+fn main_controls_are_within_a_tenth_of_its_popularity() {
+    let (mut old, mut new) = (plain(), plain());
+    for list in [&mut old, &mut new] {
+        // Package 70 is needed by twenty, 60 to 69 by none, in one section.
+        for package in list.iter_mut().skip(60).take(11) {
+            package.2 = "Section: t\n".into();
+        }
+        for n in 0..20 {
+            let user = format!("u{}", word(300 + n));
+            list.push((user.clone(), user, format!("Depends: {}\n", name(70))));
+        }
+    }
+    set(&mut new, 40, &format!("Depends: {}", name(70)));
+    let cases = Cases::new(&release(&old), &release(&new), &seeds());
+    let count = |set| cases.questions.iter().filter(|q| q.set == set).count();
+    assert_eq!((count(Set::Main), count(Set::Archive)), (0, 1));
+    assert_eq!(cases.counts["dropped from Main: too few controls"], 1);
 }
