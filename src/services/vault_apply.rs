@@ -91,6 +91,7 @@ use crate::services::vault_files::{
     fault_point, sweep_temporary_files, write_page, Swept, VaultLock,
 };
 use crate::services::vault_verify::check_stamp;
+use crate::utils::log_filter::{origin, origins_only};
 
 /// The category a vault case is stored under.
 pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
@@ -365,10 +366,13 @@ pub async fn apply_vault_case(
     let keys =
         nostr_sdk::Keys::parse(cfg.secret_hex.trim()).map_err(|e| format!("signing key: {e}"))?;
     let relay = nostr_sdk::Client::new(keys.clone());
-    relay
-        .add_relay(cfg.relay_url.as_str())
-        .await
-        .map_err(|e| format!("relay {}: {e}", cfg.relay_url))?;
+    relay.add_relay(cfg.relay_url.as_str()).await.map_err(|e| {
+        format!(
+            "relay {}: {}",
+            origin(&cfg.relay_url),
+            origins_only(&e.to_string())
+        )
+    })?;
     relay.connect().await;
     relay
         .wait_for_connection(forum_confirmation::FORUM_REQUEST_TIMEOUT)

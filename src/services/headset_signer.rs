@@ -53,6 +53,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use crate::utils::log_filter::{origin, origins_only};
 use async_trait::async_trait;
 use async_wsocket::futures_util::stream::SplitSink;
 use async_wsocket::futures_util::{Sink, SinkExt, StreamExt, TryStreamExt};
@@ -207,7 +208,8 @@ impl RelayTransport {
         if self.operator_relays.contains(relay) {
             if addresses.is_empty() {
                 return Err(TransportError::Relay(format!(
-                    "relay {relay} could not be resolved"
+                    "relay {} could not be resolved",
+                    origin(relay.as_str())
                 )));
             }
             return Ok(addresses);
@@ -216,7 +218,8 @@ impl RelayTransport {
             return Ok(addresses);
         }
         Err(TransportError::Relay(format!(
-            "relay {relay} is not at a public address; use a public relay, or one this server's operator configured"
+            "relay {} is not at a public address; use a public relay, or one this server's operator configured",
+            origin(relay.as_str())
         )))
     }
 
@@ -258,9 +261,13 @@ impl RelayTransport {
             .websocket_transport(PinnedTransport { pins })
             .build();
         for relay in relays {
-            pool.add_relay(relay.clone())
-                .await
-                .map_err(|e| TransportError::Relay(format!("add relay {relay}: {e}")))?;
+            pool.add_relay(relay.clone()).await.map_err(|e| {
+                TransportError::Relay(format!(
+                    "add relay {}: {}",
+                    origin(relay.as_str()),
+                    origins_only(&e.to_string())
+                ))
+            })?;
         }
         pool.connect().await;
         pool.wait_for_connection(timeout.min(Duration::from_secs(10)))
@@ -268,13 +275,13 @@ impl RelayTransport {
 
         let result = async {
             let mut notifications = pool.notifications();
-            pool.subscribe(filter, None)
-                .await
-                .map_err(|e| TransportError::Relay(format!("subscribe: {e}")))?;
+            pool.subscribe(filter, None).await.map_err(|e| {
+                TransportError::Relay(format!("subscribe: {}", origins_only(&e.to_string())))
+            })?;
             if let Some(request) = request {
-                pool.send_event(request)
-                    .await
-                    .map_err(|e| TransportError::Relay(format!("publish: {e}")))?;
+                pool.send_event(request).await.map_err(|e| {
+                    TransportError::Relay(format!("publish: {}", origins_only(&e.to_string())))
+                })?;
             }
             loop {
                 let next = tokio::time::timeout_at(deadline, notifications.recv())
@@ -2194,6 +2201,26 @@ mod tests {
         }
         let connected = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
         assert!(connected.is_err(), "a refused relay was connected to");
+        // The answer names the relay by its origin only.
+        for (transport, host) in [
+            (RelayTransport::default(), "127.0.0.1"),
+            (
+                RelayTransport {
+                    operator_relays: vec![RelayUrl::parse(
+                        "ws://made-up-user:made-up-pass@relay.invalid/?key=made-up",
+                    )
+                    .unwrap()],
+                    resolve: |_, _| Box::pin(async { Ok(Vec::new()) }),
+                },
+                "relay.invalid",
+            ),
+        ] {
+            let relay = format!("ws://made-up-user:made-up-pass@{host}/?key=made-up");
+            let refused = transport.admit(&RelayUrl::parse(&relay).unwrap()).await;
+            let said = format!("{refused:?}");
+            assert!(said.contains(&format!("relay ws://{host} ")), "{said}");
+            assert!(!said.contains("made-up"), "{said}");
+        }
         // A public address is admitted; nothing is sent here.
         let public = RelayUrl::parse("wss://1.1.1.1").unwrap();
         assert_eq!(
