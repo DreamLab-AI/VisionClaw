@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 11defe3cc85fd2a1471085c137733c4b4c083927
+verified_commit: b9a0bdb77622f08c77855827e9ee79cccf7e8297
 verified_paths: [crates/vault/Cargo.toml, crates/vault-core/Cargo.toml, crates/vault/src/certificate.rs, crates/vault/src/propose.rs, crates/vault/src/main.rs, crates/vault-core/src/proposal.rs, crates/vault/tests/certificate_oo_cert.rs, crates/visionclaw-ontology/shapes/ontology-class.shacl.ttl, crates/visionclaw-ontology/src/services/jsonld_validator/shacl.rs]
 owner: jjohare
 review_trigger: "Activation (staged → live): the `vault certify` step of ontology-publish.yml exiting 0 on a published generation. Review: the emitter putting a restriction or an equivalence on the subclass side of rdfs:subClassOf (Whelk parity would no longer be structural), a new release of the oo-cert checker changing the oo-cert/1 grammar, or `vault certify` exiting 1 on a published generation"
@@ -129,6 +129,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, the independent check can be required (2026-12-28).** `certificate_oo_cert.rs` fails instead of skipping when `OO_CERT_REQUIRED` is set, and `ci.yml` sets it with the pinned checker, so decision 1 holds and CI now runs the check. The publishing workflow has since moved from `vault certify` to the certificate `ontomark build` writes, checked by the same `oo-cert`; `vault certify` itself (decision 2) is unchanged, and the lines above that say the publish job runs it are of their day. The clauses of the Decision hold.
 - **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `crates/vault-core/src/proposal.rs` makes `stale_after` optional and `vault-core` is 0.2.0. The digest and case id never covered the field. `consequences` (clause 3) is computed, carried and shown as before. The clauses hold.
 - **`11defe3cc`, help text only (read on 2026-12-30).** `crates/vault/src/main.rs` alone changed among the cited files: `vault build --help` no longer prints what `VAULT_EMBED_ENDPOINT` holds. The certificates, the proposals and their options did not change. The clauses hold.
+- **`b9a0bdb77`, no address in the output (read on 2026-12-30).** `crates/vault/src/main.rs` alone changed among the cited files: help, errors, success messages and reasons name the settings of the relay and the forum and not their addresses, and the JSON of `propose` and `panel publish` has no field `relay` any more. In a proposal, the reason of `page_check` names the forum's setting where it held the address. The certificates and `consequences` did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

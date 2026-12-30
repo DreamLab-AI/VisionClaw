@@ -10,10 +10,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 
 use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
 use serde_json::json;
+use vault::address::{Addresses, RELAY};
 use vault::{
     build, certificate, conflicts, gate, model::Corpus, nostr, projection, propose, repair,
     validate, whelk,
@@ -134,7 +136,7 @@ struct PanelPublishArgs {
     #[arg(long)]
     dry_run: bool,
     /// The relay to publish to.
-    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL", hide_env_values = true)]
     relay: String,
     /// The 32-byte hex secret key to sign with.
     #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
@@ -271,7 +273,7 @@ struct ProposeArgs {
     whole_page: bool,
     /// With --whole-page: check the page's signed events against the forum's API
     /// and relay (`--relay`). Needs the `apply` build.
-    #[arg(long, env = "FORUM_API_URL")]
+    #[arg(long, env = "FORUM_API_URL", hide_env_values = true)]
     forum_api: Option<String>,
     /// With --whole-page: check them against a directory of signed events. Needs
     /// the `apply` build.
@@ -294,7 +296,7 @@ struct ProposeArgs {
     #[arg(long)]
     certificate_dir: Option<PathBuf>,
     /// The relay to publish to.
-    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL", hide_env_values = true)]
     relay: String,
     /// The 32-byte hex secret key to sign with.
     #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
@@ -311,10 +313,10 @@ struct ApplyArgs {
     #[arg(long, env = "VAULT_APPLY_DATA_DIR")]
     data_dir: PathBuf,
     /// The forum's API origin (https://, or http:// on a loopback host).
-    #[arg(long, env = "FORUM_API_URL")]
+    #[arg(long, env = "FORUM_API_URL", hide_env_values = true)]
     forum_api: Option<String>,
     /// The forum relay.
-    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL", hide_env_values = true)]
     relay: String,
     /// The 32-byte hex secret of the key that proposed the case.
     #[arg(long, env = "VAULT_NOSTR_SECRET", hide_env_values = true)]
@@ -334,10 +336,10 @@ struct VerifyArgs {
     pages: Vec<String>,
     /// Check the cited events against the forum's API (https://, or http://
     /// on a loopback host) and relay (`--relay`). Needs the `apply` build.
-    #[arg(long, env = "FORUM_API_URL")]
+    #[arg(long, env = "FORUM_API_URL", hide_env_values = true)]
     forum_api: Option<String>,
     /// The forum relay, with `--forum-api`.
-    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL")]
+    #[arg(long, default_value = DEFAULT_RELAY, env = "VAULT_RELAY_URL", hide_env_values = true)]
     relay: String,
     /// Check the cited events against a directory of signed events (`*.json`,
     /// one event or an array each). Needs the `apply` build.
@@ -426,18 +428,57 @@ struct BuildArgs {
     stale_after: Option<String>,
 }
 
+/// The addresses of this run, once its command line is read.
+static ADDRESSES: OnceLock<Addresses> = OnceLock::new();
+
+/// `text` without the addresses of the relay and the forum.
+fn hide(text: &str) -> String {
+    match ADDRESSES.get() {
+        Some(addresses) => addresses.hide(text),
+        None => text.to_owned(),
+    }
+}
+
+/// The relay and the forum that `command` was given.
+fn addresses(command: &Command) -> (Option<&str>, Option<&str>) {
+    match command {
+        Command::Panel(PanelCommand::Publish(args)) => (Some(&args.relay), None),
+        Command::Propose(args) => (Some(&args.relay), args.forum_api.as_deref()),
+        Command::Apply(args) => (Some(&args.relay), args.forum_api.as_deref()),
+        Command::Verify(args) => (Some(&args.relay), args.forum_api.as_deref()),
+        _ => (None, None),
+    }
+}
+
+/// The error stream for the log. The libraries behind `vault apply` name the relay
+/// and the forum in their lines; each line comes in one piece.
+#[cfg(feature = "apply")]
+struct LogWithoutAddresses;
+
+#[cfg(feature = "apply")]
+impl std::io::Write for LogWithoutAddresses {
+    fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+        std::io::stderr().write_all(hide(&String::from_utf8_lossy(line)).as_bytes())?;
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::stderr().flush()
+    }
+}
+
 fn main() -> ExitCode {
     // The server library logs through `log`; without a logger its warnings
     // and errors were lost. Warnings and above
     // by default, `RUST_LOG` to change it; always to stderr.
     #[cfg(feature = "apply")]
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
-        .target(env_logger::Target::Stderr)
+        .target(env_logger::Target::Pipe(Box::new(LogWithoutAddresses)))
         .init();
     match run() {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("vault: {e:#}");
+            eprintln!("vault: {}", hide(&format!("{e:#}")));
             #[cfg(feature = "shared-layout")]
             if e.downcast_ref::<ontomark_compile::profile::LayoutError>()
                 .is_some()
@@ -526,7 +567,11 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
     let report = runtime
         .block_on(apply_vault_case(&cfg, &args.case))
         .map_err(anyhow::Error::msg)?;
-    emit(json_out, &serde_json::to_value(&report)?, || {
+    let mut value = serde_json::to_value(&report)?;
+    if let Some(addresses) = ADDRESSES.get() {
+        addresses.hide_in(&mut value);
+    }
+    emit(json_out, &value, || {
         match &report.outcome {
             VaultApplyOutcome::Applied {
                 case_id,
@@ -538,7 +583,7 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
             } => {
                 println!("applied {case_id}: page {page} is {state}, citing decision {decision_event_id} and proposal {proposal_event_id}; the forum accepted the applied receipt from this key");
                 if let Some(n) = note {
-                    println!("  note: {n}");
+                    println!("  note: {}", hide(n));
                 }
             }
             VaultApplyOutcome::AlreadyApplied { case_id } => {
@@ -548,23 +593,24 @@ fn apply_case(root: &Path, args: &ApplyArgs, json_out: bool) -> anyhow::Result<E
                 case_id,
                 code,
                 reason,
-            } => println!("REFUSED {case_id} [{code}]: {reason}"),
+            } => println!("REFUSED {case_id} [{code}]: {}", hide(reason)),
             VaultApplyOutcome::Held {
                 case_id,
                 class,
                 reason,
                 written,
             } => println!(
-                "HELD {case_id} [{class}] ({}): {reason}",
+                "HELD {case_id} [{class}] ({}): {}",
                 if *written {
                     "the page is written; only the receipt is outstanding"
                 } else {
                     "nothing was written"
-                }
+                },
+                hide(reason)
             ),
         }
         for n in &report.needs_person {
-            println!("NEEDS A PERSON {}: {}", n.case_id, n.reason);
+            println!("NEEDS A PERSON {}: {}", n.case_id, hide(&n.reason));
         }
         for f in &report.kept_files {
             println!("NEEDS A PERSON: a run that stopped left somebody else's save of a page in {f}; put it where it belongs");
@@ -702,7 +748,7 @@ fn verify_cmd(
     let reason = |r: &vault::verify::PageReport| {
         r.verdict
             .reason()
-            .map(|why| why.shown(r.public, args.show_private))
+            .map(|why| hide(&why.shown(r.public, args.show_private)))
     };
     let rows: Vec<serde_json::Value> = reports
         .iter()
@@ -712,7 +758,7 @@ fn verify_cmd(
                 "verdict": r.verdict.label(),
                 "reason": reason(r),
                 "events": match &r.verdict {
-                    Verdict::Verified { source } | Verdict::ContentUnproven { source, .. } => Some(source.clone()),
+                    Verdict::Verified { source } | Verdict::ContentUnproven { source, .. } => Some(hide(source)),
                     _ => None,
                 },
                 "superseded_by": match &r.verdict {
@@ -751,7 +797,7 @@ fn verify_cmd(
             let name = vault::verify::display_name(r, args.show_private);
             match &r.verdict {
                 Verdict::Verified { source } => println!(
-                    "VERIFIED {name} (the page is what the signed change gives; events: {source})"
+                    "VERIFIED {name} (the page is what the signed change gives; events: {})", hide(source)
                 ),
                 Verdict::Superseded { by } => println!(
                     "SUPERSEDED {name}: a change to it was signed and still stands (decision {by}), and is not on the \
@@ -759,13 +805,15 @@ fn verify_cmd(
                 ),
                 Verdict::ContentUnproven { source, shallow: true } => println!(
                     "CONTENT UNPROVEN {name}: this is a shallow clone, and the page the signed change was made to is \
-                     not in the part of the history it has (events: {source}); run `git fetch --unshallow` and verify \
-                     again"
+                     not in the part of the history it has (events: {}); run `git fetch --unshallow` and verify \
+                     again",
+                    hide(source)
                 ),
                 Verdict::ContentUnproven { source, shallow: false } => println!(
-                    "CONTENT UNPROVEN {name}: a human signed a change to this page (events: {source}), but the page it \
+                    "CONTENT UNPROVEN {name}: a human signed a change to this page (events: {}), but the page it \
                      was made to is not in the git history here, so the content was compared with nothing and may have \
-                     been edited by hand"
+                     been edited by hand",
+                    hide(source)
                 ),
                 Verdict::UnverifiableOffline { missing: Some(by) } => println!(
                     "UNVERIFIABLE OFFLINE {name}: git history holds a reviewed change to it (decision {by}) that is not \
@@ -987,6 +1035,8 @@ fn emit(json: bool, value: &serde_json::Value, prose: impl FnOnce()) -> anyhow::
 #[allow(clippy::too_many_lines)]
 fn run() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
+    let (relay, forum) = addresses(&cli.command);
+    let _ = ADDRESSES.set(Addresses::new(relay, forum));
     // The one subcommand that touches no corpus: it must work from anywhere.
     if let Command::Panel(PanelCommand::Publish(args)) = &cli.command {
         return panel_publish(args, cli.json);
@@ -1088,7 +1138,11 @@ fn run() -> anyhow::Result<ExitCode> {
             let mut built = built;
             if args.whole_page {
                 if let Some(page) = vault.get(&built.proposal.page) {
-                    let check = page_check(page, &options.roster, args)?;
+                    let mut check = page_check(page, &options.roster, args)?;
+                    // Signed and published: the reason names the settings, not the addresses.
+                    if let Some(addresses) = ADDRESSES.get() {
+                        check.reason = addresses.hide_whole(&check.reason);
+                    }
                     if check.verdict == "UNVERIFIABLE OFFLINE" {
                         eprintln!(
                             "WARNING: the signed events were not asked for, so whoever signs is told only that `{}` is \
@@ -1187,9 +1241,9 @@ fn run() -> anyhow::Result<ExitCode> {
             }
 
             let id = nostr::publish(&signed, &args.relay, Some(&key))?;
-            let value = json!({ "proposal": proposal, "case_id": case_id, "event_id": id, "relay": args.relay });
+            let value = json!({ "proposal": proposal, "case_id": case_id, "event_id": id });
             emit(cli.json, &value, || {
-                println!("posted 31402 {id} to {}", args.relay);
+                println!("posted 31402 {id} to {RELAY}");
                 println!("case {case_id}");
             })?;
             Ok(ExitCode::SUCCESS)
@@ -1524,9 +1578,9 @@ fn panel_publish(args: &PanelPublishArgs, json_out: bool) -> anyhow::Result<Exit
     }
 
     let id = nostr::publish(&signed, &args.relay, Some(&key))?;
-    let value = json!({ "address": address, "event_id": id, "relay": args.relay });
+    let value = json!({ "address": address, "event_id": id });
     emit(json_out, &value, || {
-        println!("posted 31400 {id} ({address}) to {}", args.relay);
+        println!("posted 31400 {id} ({address}) to {RELAY}");
     })?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1666,14 +1720,24 @@ mod tests {
         assert_eq!(secrets(&Cli::command()), 4);
     }
 
-    /// The address can carry a password or a key.
+    /// Each variable that an argument reads is a secret or an address, which can carry
+    /// a password or a key, and `--help` prints the value of none. One that may be
+    /// printed is named here.
     #[test]
-    fn help_does_not_print_the_embedders_address_of_the_environment() {
+    fn help_prints_the_value_of_no_variable_but_the_data_directory() {
+        fn printed(command: &clap::Command, names: &mut Vec<String>) {
+            for arg in command.get_arguments() {
+                if let Some(name) = arg.get_env().filter(|_| !arg.is_hide_env_values_set()) {
+                    names.push(name.to_string_lossy().into_owned());
+                }
+            }
+            for command in command.get_subcommands() {
+                printed(command, names);
+            }
+        }
         use clap::CommandFactory;
-        let cli = Cli::command();
-        let build = cli.find_subcommand("build").unwrap();
-        let named = |arg: &&clap::Arg| arg.get_env() == Some("VAULT_EMBED_ENDPOINT".as_ref());
-        let endpoint = build.get_arguments().find(named).unwrap();
-        assert!(endpoint.is_hide_env_values_set());
+        let mut names = Vec::new();
+        printed(&Cli::command(), &mut names);
+        assert_eq!(names, ["VAULT_APPLY_DATA_DIR"]);
     }
 }

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: `vault` and the server's log no longer show the full addresses of the relay and the forum
+
+- **`vault`: help, errors, success messages and the log name the setting instead** (`--relay` or `VAULT_RELAY_URL`, `--forum-api` or
+  `FORUM_API_URL`), because an address can carry a password or a key. The reason stays, and an address in the words of a relay is
+  taken out of them.
+- **New proposals do not hold the forum's address either.** One made with `--whole-page` and `--forum-api` is signed and published
+  with the result of the check against the forum, and when the forum's answer could not be used, the reason repeated the address.
+  It names the setting now. Words that the forum itself sends can still stand in it.
+  **Proposals already published are not changed.** If your forum address held a password or a key, look at your proposals since
+  26 December 2026 whose page check says `INVALID`. If it stands there, change that password or key.
+- **The server's log shows the scheme, host and port of `FORUM_RELAY_URL` and `FORUM_API_URL` and no more**, also where a library's
+  error repeats the address. The canary tap logs `CANARY_TAP_RELAY_URL` in the same way. An address that cannot be read is not
+  shown. Logs already written are not changed.
+- **Not covered: the reasons of cases and the state of the forum check.** When the forum could not confirm a case, the full forum
+  address can stand in the reason, which the server and `vault apply` keep in their databases, and so in backups of them. Power
+  users can read it in `GET /api/broker/cases/lifecycle`, also under `forum_confirmation`, and in
+  `GET /api/broker/cases/{id}/history`.
+- **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
+  repository reads it. A script of yours that does must take the relay from the setting it gave.
+
 ### 2026-12-30: `vault build --with-rvdb` looks for the embedder on this machine
 
 - **The default endpoint is now `http://localhost:9997/v1/embeddings`.** It was an address on a private network. If you relied on it,

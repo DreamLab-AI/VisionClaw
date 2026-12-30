@@ -53,6 +53,7 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use crate::adapters::sqlite_canary_repository::CanaryStoreError;
 use crate::services::liveness_harness::LivenessHarness;
+use crate::utils::log_filter::origin;
 
 /// The Nostr event kind a liveness-canary fire is published as.
 pub const LIVENESS_CANARY_KIND: u16 = 1;
@@ -251,7 +252,8 @@ impl CanaryNostrTap {
             .filter(|s| !s.is_empty())?;
         if !relay_url.starts_with("ws://") && !relay_url.starts_with("wss://") {
             error!(
-                "[canary-tap] CANARY_TAP_RELAY_URL must start with ws:// or wss://: {relay_url}"
+                "[canary-tap] CANARY_TAP_RELAY_URL must start with ws:// or wss://: {}",
+                origin(&relay_url)
             );
             return None;
         }
@@ -276,7 +278,7 @@ impl CanaryNostrTap {
     pub async fn run(self) {
         info!(
             "[canary-tap] starting: relay={} allow_listed_pubkeys={} kind={} tag={}",
-            self.relay_url,
+            origin(&self.relay_url),
             self.allowed_pubkeys.len(),
             LIVENESS_CANARY_KIND,
             LIVENESS_CANARY_TAG
@@ -324,7 +326,7 @@ impl CanaryNostrTap {
             .map_err(|e| format!("REQ send: {e}"))?;
         info!(
             "[canary-tap] subscribed on {} (kind {LIVENESS_CANARY_KIND}, #t {LIVENESS_CANARY_TAG})",
-            self.relay_url
+            origin(&self.relay_url)
         );
 
         while let Some(msg) = read.next().await {

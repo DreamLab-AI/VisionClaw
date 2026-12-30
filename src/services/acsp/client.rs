@@ -95,7 +95,7 @@ impl AcspClient {
         info!(
             "[ACSP] panel identity {} connecting to {} in the background (register this pubkey in the relay agent_registry)",
             keys.public_key().to_hex(),
-            forum_relay_url
+            crate::utils::log_filter::origin(forum_relay_url)
         );
         let request_dir =
             PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "./data".into()))
@@ -116,7 +116,7 @@ impl AcspClient {
         static SAID: std::sync::Once = std::sync::Once::new();
         match &validated {
             Ok(api) => SAID.call_once(|| {
-                info!("[ACSP] the forum's decisions API at {api} confirms every case before it is applied")
+                info!("[ACSP] the forum's decisions API at {} confirms every case before it is applied", crate::utils::log_filter::origin(api))
             }),
             Err(why) => {
                 super::forum_confirmation::process_health().set_permanent_fault(why);
@@ -588,7 +588,7 @@ async fn watch_reconnects(client: &Client) -> Option<tokio::sync::mpsc::Unbounde
                     Ok(RelayNotification::RelayStatus { status }) => {
                         if status == RelayStatus::Connected {
                             if lost {
-                                info!("[ACSP] relay {url} connected again; refreshing decisions from the cursor");
+                                info!("[ACSP] relay {} connected again; refreshing decisions from the cursor", crate::utils::log_filter::origin(url.as_str()));
                                 if tx.send(()).is_err() {
                                     return;
                                 }
