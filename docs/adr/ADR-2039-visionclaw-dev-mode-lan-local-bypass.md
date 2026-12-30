@@ -21,7 +21,7 @@ lineage: ADR-06 §D11 (release refuses dev env/argv), ADR-2012 (Bearer dev-sessi
 ## Context
 
 The XR headset runs entirely on the LAN: the Godot client on HP-Desktop connects
-over the 25 G rail to the backend in `visionclaw_container` (`ws://192.168.2.132:4000`).
+over the 25 G rail to the backend in `visionclaw_container` (`ws://<backend-host>:4000`).
 Every graph *write* (layout-DAG trigger, 3D-view toggle, node drag, settings) is
 gated behind NIP-98 Schnorr auth via `verify_access`. The client's NIP-98 signing
 has a standing u-tag URL-mismatch bug, so all server-write HUD actions return 403 —

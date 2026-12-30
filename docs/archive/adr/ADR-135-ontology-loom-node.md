@@ -27,7 +27,7 @@ precedent only, not the mechanism here*.
 
 ## Outcome (2026-08-14 — Qwen3.8 cutover)
 
-The Loom node went live behind the stable façade (`http://192.168.2.132:8084/v1`). The
+The Loom node went live behind the stable façade (`http://<loom-host>:8084/v1`). The
 deployed model behind the façade cut over to **Qwen3.8-27B on 2026-08-14**, running as the
 `loom-model` container on :8085 (Muse/Gemma systemd units retired, GGUFs kept for rollback —
 see loom `docs/QWEN3.8-CONNECTION.md`). The façade contract held through the swap: consumers

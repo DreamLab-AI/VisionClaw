@@ -11,7 +11,7 @@ build-with-quality discipline: every claim below is command-receipted.
 
 | Fact | Evidence |
 |---|---|
-| HP-Desktop reachable | `ssh john@10.10.10.1` (BatchMode), CachyOS, kernel 7.1.5-1 |
+| HP-Desktop reachable | `ssh john@<render-host>` (BatchMode), CachyOS, kernel 7.1.5-1 |
 | GPU | 2× Quadro RTX 6000, driver 610.43.03; Xorg glxinfo: OpenGL 4.6, direct rendering |
 | VIVE Pro physically present | lsusb: HMD 0bb4:0309, audio 0bb4:030b, camera 0bb4:030c, BT hub 0bb4:0306, 2× Valve Watchman 28de:2101, LHR 28de:2300 |
 | Godot 4.3-stable installed | `~/godot43/Godot_v4.3-stable_linux.x86_64 --version` → `4.3.stable.official.77dcf97d8` |
@@ -65,7 +65,7 @@ session, not touched.
 - Dev stack brought up from agentbox via host Docker daemon
   (`HOST_PROJECT_ROOT=/mnt/mldata/githubs/AR-AI-Knowledge-Graph`).
 - `/wss` and `/ws/presence`: plain GET → 400, WebSocket upgrade → **101**,
-  both in-container and from the LAN at `ws://192.168.2.132:4000` (bogus-path
+  both in-container and from the LAN at `ws://<backend-host>:4000` (bogus-path
   404 control). nginx `:3001` does **not** proxy `/ws/presence` — clients must
   use `:4000` directly.
 - Dev build: `dev-auth` features + `ALLOW_INSECURE_DEFAULTS` → anonymous
@@ -150,3 +150,5 @@ res://scenes/XRBoot.tscn` with `XR_BACKEND_WS` / `XR_NOSTR_SECRET`.
 
 Branch is WIP: debug prints retained, uncommitted-tree defects from §3 carried
 forward.
+
+**Address removed.** The two addresses in this record were private ones. They were removed later; `<render-host>` (HP-Desktop) and `<backend-host>` stand in their place. Nothing else was changed.

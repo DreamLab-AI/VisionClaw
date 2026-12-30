@@ -7,7 +7,7 @@ Branch `feat/xr-cloud-parity`, commit 48e1bf327 (code) + this evidence commit.
 SteamVR was **not running** on HP at capture time (VIVE Pro present on USB, Steam
 in Big Picture, no `vrserver`), so per the brief the windowed capture was used and
 SteamVR was not started. `tests/visual/live_parity_capture.gd` loads the real
-`GraphScene.tscn` against the live dev backend (`ws://10.10.10.2:4000`, 9 473
+`GraphScene.tscn` against the live dev backend (`ws://<backend-host>:4000`, 9 473
 nodes), enables the memory cloud through the real signed GET (6 000 rows), and
 injects a `memoryRoute` frame through `apply_route_json` (the relay's path) with
 `sidecarTotal 5 / sidecarAgree 2`.
@@ -50,3 +50,5 @@ triangles including the 12 cue dots, pack CPU p99 0.57 ms, lod_build CPU p99 1.1
 - Both eyes in the SteamVR mirror with the route drawn over the nodes (the depth-test-free materials are one multiview draw, but the mirror has not been checked).
 - The cue from the **tracked controller**, and whether a route drawn over near objects (hands, controllers) is comfortable, since it ignores depth.
 - Readability of the 20 px agreement line on the panel.
+
+**Address removed.** The backend address in this record was a private one. It was removed later; `<backend-host>` stands in its place. Nothing else was changed.

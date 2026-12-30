@@ -408,7 +408,7 @@ services:
       # Model-swap seam. Default co-located options (pick one at deploy):
       #   http://loom-model:8085/v1             (model container on this network)
       #   http://host.docker.internal:11434/v1  (local Ollama/LM Studio on the host)
-      #   http://192.168.2.132:8084/v1          (LAN reasoner — ml DNATs to HP)
+      #   http://<lan-host>:8084/v1             (LAN reasoner — ml DNATs to HP)
       # Blank = retrieval-only (scaffold + health work; /v1 returns 503).
       DISTILL_BACKEND_URL: ${DISTILL_BACKEND_URL:-}
       # bge-small-en-v1.5/384 (LOCKED model) for the semantic fallback's query embed.

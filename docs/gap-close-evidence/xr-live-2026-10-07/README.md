@@ -12,7 +12,7 @@ this client was launched. No mirror-window or per-eye capture was possible.
   `~/mce-xr/live/` on HP. gdext built with the dev profile (opt-level 2).
 - GUT smoke: 201/201, `gut_guard` 28/28 scripts, no parse errors.
 - Launch: `live.sh` (here). Detached, `--xr-mode on`, GL Compatibility
-  (`opengl3`), `XR_BACKEND_WS=ws://10.10.10.2:4000`, `--verbose --print-fps`.
+  (`opengl3`), `XR_BACKEND_WS=ws://<backend-host>:4000`, `--verbose --print-fps`.
   PID and log path are in `~/mce-xr/live/RUNNING`.
 
 ## Session evidence (`xr-session.log`)
@@ -56,3 +56,5 @@ while the XR session stayed running:
 - Injected route `verdict=apply`.
 - HUD line "Route: 3 of 5 sidecar hits are in the sample · 2 of 3 sampled agree with the local top-k".
 - Budget: cloud 1 draw call / 6,000 triangles, route 3 / 6,650.
+
+**Address removed.** The backend address in this record and in `live.sh` was a private one. It was removed later; `<backend-host>` stands in its place here, and a documentation address in `live.sh`. Nothing else was changed.
