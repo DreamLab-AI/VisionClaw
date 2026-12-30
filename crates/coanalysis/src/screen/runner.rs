@@ -31,10 +31,11 @@ use serde_json::{json, Value};
 
 use super::calls::{digest, file, Answer, Model, Request};
 use super::flow::{parsed, pretty, read, write};
-use super::Error;
+use super::{own, Error};
 
 /// The folder in which every call runs: always the same, always empty, outside every
-/// repository. Its path is part of what a model sees.
+/// repository, and of this user alone. Its path is part of what a model sees, so it stays
+/// although others can guess it.
 pub const FOLDER: &str = "/tmp/reading-room";
 /// Tries of one call. The request never changes, and only a failure to get any answer
 /// leads to another try.
@@ -369,11 +370,10 @@ pub struct Program {
 }
 
 impl Program {
-    /// Make the empty folder of the calls and see that it is one.
-    fn folder() -> Result<&'static Path, Error> {
-        let folder = Path::new(FOLDER);
+    /// See that `folder` is a folder of this user alone, empty and in no project.
+    fn check(folder: &Path) -> Result<(), Error> {
         let io = |e| Error::Io(folder.to_path_buf(), e);
-        std::fs::create_dir_all(folder).map_err(io)?;
+        own::check(folder, own::user().map_err(io)?).map_err(io)?;
         if std::fs::read_dir(folder).map_err(io)?.next().is_some() {
             return Err(Error::Refused("the folder of the calls is not empty"));
         }
@@ -385,12 +385,38 @@ impl Program {
         if folder.ancestors().any(project) {
             return Err(Error::Refused("the folder of the calls is in a project"));
         }
-        Ok(folder)
+        Ok(())
     }
 
     /// Make one call and return all that the program printed.
     fn call(&self, model: &str, request: &Request) -> Result<Result<String, Trouble>, Error> {
-        let folder = Self::folder()?;
+        self.call_in(Path::new(FOLDER), model, request)
+    }
+
+    /// Make one call in `folder`, made if it is missing. Nothing is asked unless it is as
+    /// it must be, and an answer does not count unless it still is after the call.
+    fn call_in(
+        &self,
+        folder: &Path,
+        model: &str,
+        request: &Request,
+    ) -> Result<Result<String, Trouble>, Error> {
+        own::make(folder).map_err(|e| Error::Io(folder.to_path_buf(), e))?;
+        Self::check(folder)?;
+        let printed = self.ask(folder, model, request)?;
+        Ok(printed.and_then(|stream| match Self::check(folder) {
+            Ok(()) => Ok(stream),
+            Err(e) => Err(Trouble::Refused(format!("after the call, {e}"))),
+        }))
+    }
+
+    /// Start the program in `folder` and return all that it printed.
+    fn ask(
+        &self,
+        folder: &Path,
+        model: &str,
+        request: &Request,
+    ) -> Result<Result<String, Trouble>, Error> {
         let mut command = Command::new(&self.path);
         command
             .current_dir(folder)
@@ -940,6 +966,56 @@ mod tests {
             let mut other = context.clone();
             change(&mut other);
             assert!(!other.is_of_this_program());
+        }
+    }
+
+    /// The folder that the calls share could be made or filled by somebody else.
+    #[test]
+    fn a_call_needs_an_empty_folder_of_this_user_before_and_after() {
+        use std::fs::{create_dir, set_permissions, Permissions};
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let program = |body: &str| {
+            let path = at("stand-in");
+            let script = format!("#!/bin/sh\ncat > /dev/null\necho x >> ../asked\n{body}\n");
+            std::fs::write(&path, script).unwrap();
+            set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+            Program { path, plain: false }
+        };
+        let asked = || std::fs::read_to_string(at("asked")).map_or(0, |text| text.lines().count());
+        let call = |program: &Program, name| program.call_in(&at(name), MODEL, &probe_request());
+
+        // Made if it is missing, and used again.
+        let clean = program("echo printed");
+        for times in 1..=2 {
+            assert_eq!(call(&clean, "good").unwrap(), Ok("printed\n".to_owned()));
+            assert_eq!(asked(), times);
+        }
+        let mode = std::fs::metadata(at("good")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o700);
+
+        // Nothing is asked in a folder that is not as it must be.
+        create_dir(at("open")).unwrap();
+        set_permissions(at("open"), Permissions::from_mode(0o755)).unwrap();
+        symlink(at("good"), at("link")).unwrap();
+        own::make(&at("full")).unwrap();
+        std::fs::write(at("full/note"), "").unwrap();
+        for (name, why) in [("open", "mode"), ("link", "link"), ("full", "not empty")] {
+            let error = call(&clean, name).unwrap_err().to_string();
+            assert!(error.contains(why), "{error}");
+        }
+        assert_eq!(asked(), 2);
+
+        // An answer does not count if the folder was changed meanwhile.
+        for (name, body) in [
+            ("left", "echo x > note"),
+            ("opened", "chmod 755 ."),
+            ("swapped", "mv ../swapped ../away; ln -s away ../swapped"),
+        ] {
+            let said = call(&program(body), name).unwrap();
+            assert!(matches!(said, Err(Trouble::Refused(_))), "{name}: {said:?}");
+            assert!(call(&clean, name).is_err(), "{name}");
         }
     }
 

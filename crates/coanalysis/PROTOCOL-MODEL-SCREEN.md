@@ -288,6 +288,13 @@ that already holds that account. Its limit: it tells the model whose account is 
 corpus this may be. A model that knows of that person could bring prior knowledge to every pair alike. That would be a
 constant shift, which the random and known-true arms measure, and not a difference between arms.
 
+**Note after the run, 30 December 2026. It changes nothing in the finished screen, its rules or its result.** For any
+later run the program is stricter about `/tmp/reading-room`. The path stays, because a model sees it, but others on the
+machine can guess it. The program now makes the folder with mode 0700 if it is missing, and refuses it unless it is a
+real folder and no link, belongs to the user who runs the program, has mode 0700 and is empty. It checks this before
+each call, and nothing is asked if it fails; and again after each call, and an answer does not count if it fails then.
+What a model is shown is the same as before.
+
 ## 10. Steps and log
 `results/coanalysis-model-screen-1/model-screen-runs.jsonl` on the branch `coanalysis/blind-review` of
 `github.com/DreamLab-AI/VisionClaw`; no other address is accepted. The lines `listing`, `checks-failed` and `asking` are
