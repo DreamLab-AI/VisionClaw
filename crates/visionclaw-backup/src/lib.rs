@@ -55,7 +55,7 @@ pub use manifest::{
 };
 pub use run::{
     backup, backup_at, latest_run, newer_without_manifest, restore, verify, BackupOutcome,
-    BackupRequest, OxigraphSource, SetBy, SkippedRun, EXCLUDED_SQLITE, OPTIONAL_SQLITE,
-    REQUIRED_SQLITE, UNCOUNTED_SQLITE,
+    BackupRequest, OxigraphSource, PreviousRun, SetBy, SkippedRun, EXCLUDED_SQLITE,
+    OPTIONAL_SQLITE, REQUIRED_SQLITE, SMALLEST_COMPARED, UNCOUNTED_SQLITE,
 };
 pub use sqlite_snapshot::sqlite_content_digest;

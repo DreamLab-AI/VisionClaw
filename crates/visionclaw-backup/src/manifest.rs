@@ -108,6 +108,17 @@ impl Manifest {
     /// and a reader that does not know them passes over them, so the version is still 1.
     pub const FORMAT: u32 = 1;
 
+    /// "complete", or "complete except for" the optional databases that were there
+    /// and could not be copied.
+    #[must_use]
+    pub fn completeness(&self) -> String {
+        if self.failed_optional.is_empty() {
+            "complete".to_owned()
+        } else {
+            format!("complete except for {}", self.failed_optional.join(", "))
+        }
+    }
+
     /// Number of statements in the run's Oxigraph dump; `None` if it lists no dump.
     #[must_use]
     pub fn statements(&self) -> Option<u64> {
