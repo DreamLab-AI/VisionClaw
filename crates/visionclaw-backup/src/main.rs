@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use visionclaw_backup::{
     backup, newer_without_manifest, restore, verify, BackupRequest, Manifest, OxigraphSource,
-    SetBy, SkippedRun, EXCLUDED_SQLITE,
+    SetBy, SkippedRun, EXCLUDED_SQLITE, MANIFEST_FILE,
 };
 
 /// The exit status of a backup that is published without an optional database that
@@ -131,14 +131,17 @@ fn sources(args: &ArgMatches) -> Result<SetBy> {
     })
 }
 
-/// Names the later runs that were passed over because they have no manifest.
+/// Names the later runs that were passed over because they have no manifest file.
 fn warn_skipped(given: &Path, run: &Path) {
     if given != run {
         for skipped in newer_without_manifest(run).unwrap_or_default() {
-            eprintln!(
-                "WARNING: {} is newer, but it has no manifest and was passed over",
-                skipped.display()
-            );
+            let reason = if skipped.join(MANIFEST_FILE).exists() {
+                "its manifest is not a regular file"
+            } else {
+                "it has no manifest"
+            };
+            let skipped = one_line(&skipped.display().to_string());
+            eprintln!("WARNING: {skipped} is newer, but {reason} and was passed over");
         }
     }
 }

@@ -47,6 +47,7 @@
 pub mod checkpoint;
 mod manifest;
 mod oxigraph_dump;
+mod regular;
 mod run;
 mod sqlite_snapshot;
 
