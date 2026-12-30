@@ -46,9 +46,17 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     (
         "crates/coanalysis/src/run/ledger.rs",
         1,
-        "git over the checkout that `coanalysis run`, `crashed` and `publish` log to, \
+        "git over the checkout that `coanalysis run`, `crashed`, `publish` and `screen` log to, \
          run by the person making the registered run; fixed subcommands, and the file names are \
          the runner's own. The server does not link this crate",
+    ),
+    (
+        "crates/coanalysis/src/screen/runner.rs",
+        1,
+        "the `claude` program, once for each question of the screen by language models, by \
+         `model-caller`, run by the person making the screen; fixed flags that leave it no tool, \
+         server, hook or memory, a cleared environment, and the frozen prompt as an argument. The \
+         server does not link this crate",
     ),
     // Builds.
     ("build.rs", 1, "git revision stamped into the binary"),
