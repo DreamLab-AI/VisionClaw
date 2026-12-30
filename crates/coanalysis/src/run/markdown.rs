@@ -5,19 +5,18 @@ use std::fmt::{Display, Write as _};
 
 use super::public::{LeakReport, SampleReport};
 use super::{Count, Outcome, Public};
-use crate::footing;
 use crate::leaks::GapPlant;
 use crate::linksonly::{Against, Shuffled};
-use crate::scores::{Estimate, Meaning, Results, Subset};
+use crate::scores::{Estimate, Results, Subset};
 use crate::shuffle::Mixing;
 use crate::stats::{AgainstShuffle, Interval, Recovery};
 
-/// The protocol, for the limits of its section 8.
-const PROTOCOL: &str = include_str!("../../PROTOCOL-debian.md");
+/// The protocol, for the limits of its section 17.
+const PROTOCOL: &str = include_str!("../../PROTOCOL.md");
 
-/// Section 8 as registered, without its heading.
+/// Section 17 as registered, without its heading.
 fn limits() -> &'static str {
-    let after = PROTOCOL.split_once("\n## 8. Limits and exposure\n");
+    let after = PROTOCOL.split_once("\n## 17. Limits\n");
     let section = after.and_then(|(_, rest)| rest.split_once("\n## "));
     section.map_or("", |(limits, _)| limits.trim())
 }
@@ -260,10 +259,6 @@ fn leaks(out: &mut String, l: &LeakReport) {
         ],
         rows,
     );
-    out.push_str(
-        "\n*Place* and *words* decide on the synthetic vault, not on the registered collection \
-         (`PROTOCOL-debian.md` section 4 (8)).\n",
-    );
     if !l.failures.is_empty() {
         let names: Vec<String> = l.failures.iter().map(|f| format!("{f:?}")).collect();
         let _ = writeln!(out, "\n**Failed:** {}.", names.join(", "));
@@ -271,7 +266,7 @@ fn leaks(out: &mut String, l: &LeakReport) {
 }
 
 fn subset_cells(subset: Option<&Subset>) -> Vec<String> {
-    let gains = ["SN", "KW", "TS", "EM"].map(|m| maybe(subset.and_then(|s| s.gain.get(m))));
+    let gains = ["SN", "KW", "TS"].map(|m| maybe(subset.and_then(|s| s.gain.get(m))));
     let nl = maybe(subset.and_then(|s| s.auc.get("NL")));
     [vec![nl], gains.to_vec()].concat()
 }
@@ -279,7 +274,7 @@ fn subset_cells(subset: Option<&Subset>) -> Vec<String> {
 fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
     let _ = writeln!(
         out,
-        "\n## Q1: hidden links\n\nIntervals at 99%; δ = {}. Ends are not rounded \
+        "\n## Primary results (section 2)\n\nIntervals at 98.33%; δ = {}. Ends are not rounded \
          before they are compared.",
         report.delta
     );
@@ -287,9 +282,6 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
         let mut marks = Vec::new();
         if p.leftover_wording {
             marks.push("may rest on leftover wording");
-        }
-        if p.templates {
-            marks.push("may rest on templates");
         }
         if trace && p.method == "SN" {
             marks.push("a trace of how the corpus was made");
@@ -304,7 +296,6 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
             estimate(&p.above_chance),
             format!("**{}**", recovery(p.label)),
             maybe(p.gain_no_text_lost.as_ref()),
-            maybe(p.gain_no_templates.as_ref()),
             if marks.is_empty() {
                 "none".into()
             } else {
@@ -321,32 +312,26 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
             "A − 0.5",
             "Label",
             "Gain, no text lost",
-            "Gain, no templates",
             "Marks",
         ],
         rows,
     );
-    let _ = writeln!(
-        out,
-        "\nLeft as *recovers* or *undecided* after the marks: {}.",
-        if r.left(trace).is_empty() {
-            "none".into()
+    if let Some(stop) = &report.stop {
+        let _ = if stop.stops {
+            writeln!(
+                out,
+                "\n**Stop rule:** no method is left after the marks. Work on missing links stops \
+                 before blind review."
+            )
         } else {
-            r.left(trace).join(", ")
-        }
-    );
-    let (over, label) = &r.meaning_over_text;
-    let _ = writeln!(
-        out,
-        "\n**Embeddings against text similarity,** A of EM − A of TS, 99%: {}: **{}**.",
-        estimate(over),
-        match label {
-            Meaning::UsefullyBetter => "usefully better",
-            Meaning::Better => "better",
-            Meaning::Worse => "worse",
-            Meaning::NoClearDifference => "no clear difference",
-        }
-    );
+            writeln!(
+                out,
+                "\n**Stop rule:** left after the marks: {}. Work may go on to blind review, under \
+                 its own registration.",
+                stop.left.join(", ")
+            )
+        };
+    }
     let _ = writeln!(
         out,
         "\nNM scored 0 for every item after hiding, as it must, and has no recovery result. \
@@ -369,33 +354,13 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
     table(
         out,
         &[
-            "Subset", "Matches", "A of NL", "Gain SN", "Gain KW", "Gain TS", "Gain EM",
-        ],
-        rows,
-    );
-
-    out.push_str("\n### Part of the text left out\n");
-    let rows = r.partly.iter().map(|p| {
-        let head = vec![p.without.to_owned()];
-        let over = vec![estimate(&p.meaning_over_text)];
-        [head, subset_cells(Some(&p.results)), over].concat()
-    });
-    table(
-        out,
-        &[
-            "Without",
-            "A of NL",
-            "Gain SN",
-            "Gain KW",
-            "Gain TS",
-            "Gain EM",
-            "EM − TS",
+            "Subset", "Matches", "A of NL", "Gain SN", "Gain KW", "Gain TS",
         ],
         rows,
     );
 
     out.push_str("\n### Levels of leak control (section 7.5)\n\nOnly L3 decides anything.\n");
-    let rows = ["NL", "SN", "NM", "KW", "TS", "EM"].map(|m| {
+    let rows = ["NL", "SN", "NM", "KW", "TS"].map(|m| {
         let levels = r.levels.iter().map(|level| maybe(level.get(m)));
         let last = r
             .auc
@@ -436,11 +401,11 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
     );
 
     out.push_str(
-        "\n### Whole tools held out (section 11)\n\nThe ten largest tools of at least 100 pages, most pages first. \
+        "\n### Whole tools held out (section 11)\n\nTools on at least 100 pages, most pages first. \
          Under 500 matches a tool has no part in the mark.\n",
     );
     let rows = r.held_out.iter().zip(1..).map(|(tool, n)| {
-        let gains = ["SN", "KW", "TS", "EM"].map(|m| maybe(tool.gain.get(m)));
+        let gains = ["SN", "KW", "TS"].map(|m| maybe(tool.gain.get(m)));
         let head = vec![
             n.to_string(),
             tool.pages.to_string(),
@@ -450,65 +415,7 @@ fn results(out: &mut String, report: &Public, r: &Results, trace: bool) {
     });
     table(
         out,
-        &[
-            "Tool", "Pages", "Matches", "Gain SN", "Gain KW", "Gain TS", "Gain EM",
-        ],
-        rows,
-    );
-}
-
-fn prerequisites(out: &mut String, r: &footing::Report) {
-    let label = match r.label {
-        footing::Label::Holds => "holds",
-        footing::Label::DoesNotHold => "does not hold",
-        footing::Label::Undecided => "undecided",
-    };
-    let _ = writeln!(
-        out,
-        "\n## Q2: unnamed prerequisites\n\n**Label: {label}.** {} distinct hidden packages. The interval \
-         used is the wider span of two bootstraps, 95%.",
-        r.hidden_packages
-    );
-    let share = |x: f64| format!("{:.1}%", 100.0 * x);
-    let rows = std::iter::once(&r.main)
-        .chain(&r.controls)
-        .chain([&r.fewer_candidates])
-        .map(|c| {
-            let mut row = vec![c.what.to_owned(), c.cases.to_string()];
-            row.extend(footing::METHODS.map(|m| share(c.first_three[m])));
-            row.push(estimate(&c.difference));
-            row.push(share(c.first["footing"]));
-            row.push(share(c.first_ten["footing"]));
-            row
-        });
-    table(
-        out,
-        &[
-            "Left out",
-            "Cases",
-            "Shared neighbours",
-            "Most needed",
-            "Most needed in the section",
-            "Footing",
-            "Footing − best simple",
-            "Footing, first place",
-            "Footing, first ten",
-        ],
-        rows,
-    );
-    let rows = std::iter::once(&r.main)
-        .chain(&r.controls)
-        .chain([&r.fewer_candidates]);
-    let rows = rows.map(|c| {
-        vec![
-            c.what.to_owned(),
-            interval(&c.by_case),
-            interval(&c.by_package),
-        ]
-    });
-    table(
-        out,
-        &["Left out", "Resampling cases", "Resampling hidden packages"],
+        &["Tool", "Pages", "Matches", "Gain SN", "Gain KW", "Gain TS"],
         rows,
     );
 }
@@ -672,9 +579,7 @@ fn shuffles(out: &mut String, s: &Shuffled) {
 /// The whole report.
 #[must_use]
 pub fn markdown(report: &Public) -> String {
-    let mut out = String::from(
-        "# Hidden links and unnamed prerequisites in Debian: `coanalysis-debian-1`\n\n",
-    );
+    let mut out = String::from("# Hidden-link recovery by the simple methods: `coanalysis-1`\n\n");
     if report.rehearsal {
         out.push_str("**A rehearsal on a synthetic vault. It says nothing of the corpus.**\n\n");
     }
@@ -687,7 +592,7 @@ pub fn markdown(report: &Public) -> String {
         Outcome::SampleTooSmall => "**Too few pairs were matched. Nothing was scored.**\n",
     });
     out.push_str(
-        "\nRules: `PROTOCOL-debian.md`, and `PROTOCOL.md` for what it does not change. Counts of 1 to 4 are printed as <5. Figures \
+        "\nRules: `PROTOCOL.md`. Counts of 1 to 4 are printed as <5. Figures \
          that would give such a count away are held back.\n",
     );
     let freeze = &report.freeze;
@@ -707,23 +612,9 @@ pub fn markdown(report: &Public) -> String {
         out,
         "\nBootstrap replicates {replicates}, seeds per plant {seeds}, chains per shuffle {chains}."
     );
-    if let (Some(texts), Some(vectors)) = (&report.texts_embedded, &report.vectors) {
-        let _ = writeln!(
-            out,
-            "\nTexts embedded: {texts}; SHA-256 of their vectors `{vectors}`."
-        );
-    }
     if let Some(r) = &report.results {
         let trace = report.shuffles.as_ref().is_some_and(|s| s.trace);
         results(&mut out, report, r, trace);
-    }
-    if let Some(r) = &report.prerequisites {
-        prerequisites(&mut out, r);
-    } else if let Some(cases) = &report.prerequisite_cases {
-        let _ = writeln!(
-            out,
-            "\n## Q2: unnamed prerequisites\n\nNot scored: {cases} cases."
-        );
     }
     if let Some(s) = &report.shuffles {
         shuffles(&mut out, s);
@@ -776,11 +667,7 @@ pub fn markdown(report: &Public) -> String {
         rows,
     );
     sample(&mut out, &report.sample);
-    let _ = write!(
-        out,
-        "\n## Limits (`PROTOCOL-debian.md` section 8)\n\n{}\n",
-        limits()
-    );
+    let _ = write!(out, "\n## Limits (section 17)\n\n{}\n", limits());
     out.push_str("\n## Private files\n");
     let files = report.private_files.iter();
     let files = files.map(|(name, sha)| vec![format!("`{name}`"), format!("`{sha}`")]);
@@ -794,8 +681,8 @@ mod tests {
 
     #[test]
     fn limits_are_those_of_the_protocol() {
-        assert!(limits().starts_with("- Software packages"));
-        assert!(limits().ends_with("allows for it)."));
+        assert!(limits().starts_with("- \"Recovers\" means"));
+        assert!(limits().ends_with("what gaps reveal."));
     }
 
     #[test]

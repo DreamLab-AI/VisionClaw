@@ -14,9 +14,9 @@ use crate::hex;
 mod freeze_files;
 pub(super) use freeze_files::FROZEN;
 
-/// Digest of the registered snapshot (`PROTOCOL-debian.md` section 2).
+/// Digest of the registered snapshot (`results/census.json`).
 pub const REGISTERED_SNAPSHOT: &str =
-    "862f4ce03b9a7eb9f8f7fac64c2ea0f5fe78cdb09dcb0407f9f7b5e606c986e1";
+    "ec968ec12e304adbfc9d1f05e62572cb6ddeb147bccb37fc8a99332e6739b315";
 
 /// The compiler that built this program, as `rustc -vV` names it.
 pub const TOOLCHAIN: &str = env!("COANALYSIS_TOOLCHAIN");
@@ -88,7 +88,7 @@ pub fn crates_dir() -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Freeze {
-    /// The fixed string `coanalysis-debian-1`.
+    /// The fixed string `coanalysis-1`.
     pub question: String,
     /// SHA-256 over the sorted (path, SHA-256) list of the crate's sources and
     /// tests, `Cargo.lock`, `PROTOCOL.md`, and the sources of `vault-core` and

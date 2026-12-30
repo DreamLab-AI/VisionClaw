@@ -173,10 +173,19 @@ pub struct SubsetReport {
     pub results: Option<Subset>,
 }
 
+/// What the stop rule of section 2 says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Stop {
+    /// Methods left as *recovers* or *undecided* after the marks.
+    pub left: Vec<&'static str>,
+    /// Whether work on missing links stops before blind review.
+    pub stops: bool,
+}
+
 /// The whole public report.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Public {
-    /// The fixed string `coanalysis-debian-1`.
+    /// The fixed string `coanalysis-1`.
     pub question: String,
     /// Whether this is a rehearsal on a synthetic vault.
     pub rehearsal: bool,
@@ -204,16 +213,8 @@ pub struct Public {
     pub subsets: Vec<SubsetReport>,
     /// Section 8.
     pub shuffles: Option<Shuffled>,
-    /// Methods left as *recovers* or *undecided* after the marks.
-    pub left: Vec<&'static str>,
-    /// Distinct texts embedded.
-    pub texts_embedded: Option<Count>,
-    /// SHA-256 of their vectors.
-    pub vectors: Option<String>,
-    /// Cases of the second question.
-    pub prerequisite_cases: Option<Count>,
-    /// The second question; `None` if the cases are too few.
-    pub prerequisites: Option<crate::footing::Report>,
+    /// The stop rule.
+    pub stop: Option<Stop>,
     /// SHA-256 of each private file.
     pub private_files: BTreeMap<String, String>,
 }
@@ -657,11 +658,7 @@ impl Public {
             results: None,
             subsets: Vec::new(),
             shuffles: None,
-            left: Vec::new(),
-            texts_embedded: None,
-            vectors: None,
-            prerequisite_cases: None,
-            prerequisites: None,
+            stop: None,
             private_files: BTreeMap::new(),
         }
     }
@@ -676,8 +673,11 @@ impl Public {
             Count::Is(n) => n,
             Count::HeldBack => unreachable!("the number of matches is always shown"),
         };
-        // `PROTOCOL-debian.md` section 4 (7): what is left is told, nothing stops.
-        self.left = results.left(shuffled.trace);
+        let left = results.left(shuffled.trace);
+        self.stop = Some(Stop {
+            stops: left.is_empty(),
+            left,
+        });
         self.subsets = results
             .subsets
             .iter()

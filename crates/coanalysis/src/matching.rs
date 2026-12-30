@@ -170,7 +170,7 @@ fn signature(ground: &Ground<'_>, page: PageIx, partner: PageIx) -> Signature {
         blocks: removed.blocks.len(),
         units: removed.units.len(),
         domain: record.domain.clone(),
-        tool: record.match_group.clone(),
+        tool: record.tool.as_ref().map(|t| t.via.clone()),
         degree_band: degree_band(ground.graph(), page),
     }
 }

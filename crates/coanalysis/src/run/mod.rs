@@ -9,11 +9,11 @@
 //!
 //! # What is written, and when
 //!
-//! Until the results exist, the private folder holds `coanalysis-debian-1.partial` with
+//! Until the results exist, the private folder holds `coanalysis-1.partial` with
 //! one file, `stage`, the name of the last stage begun. No score is written before
 //! the last one is computed. Then all output is written there and the directory is
-//! renamed once: to `coanalysis-debian-1`, or to `coanalysis-debian-1.checks-failed-<freeze>`.
-//! A crash after the `scoring` line leaves `coanalysis-debian-1.crashed-<number>` with the
+//! renamed once: to `coanalysis-1`, or to `coanalysis-1.checks-failed-<freeze>`.
+//! A crash after the `scoring` line leaves `coanalysis-1.crashed-<number>` with the
 //! file `stage` alone: since a rerun is allowed, output already written is deleted,
 //! and only then is the crash logged. A process that is killed cannot do that; then
 //! `coanalysis crashed` does ([`log_crash`]), without which there is no rerun.
@@ -41,12 +41,10 @@ use std::path::{Path, PathBuf};
 
 use crate::corpus::Snapshot;
 use crate::eligible::{Eligible, Ground};
-use crate::footing;
 use crate::gaps::GapTexts;
 use crate::leaks::{self, content, Edited, Failure, Leaks};
 use crate::linksonly;
 use crate::matching::{Matching, SAMPLE_SIZE, SMALLEST_SAMPLE};
-use crate::meaning::{self, Model};
 use crate::scores::{Input, Results, Scores};
 use crate::seeds::{Seeds, MATCH, SAMPLE};
 use crate::stats::{self, REPLICATES};
@@ -67,7 +65,7 @@ pub use markdown::markdown;
 pub use public::{Outcome, Public};
 
 /// Name of the output directory, and the question of the log (section 12).
-pub const QUESTION: &str = "coanalysis-debian-1";
+pub const QUESTION: &str = "coanalysis-1";
 
 /// Sizes of a run. The registered ones are [`Design::default`].
 #[derive(Debug, Clone, PartialEq)]
@@ -82,8 +80,6 @@ pub struct Design {
     pub leaks: leaks::Effort,
     /// Section 8.
     pub shuffles: linksonly::Effort,
-    /// What makes the embeddings.
-    pub model: Model,
 }
 
 impl Default for Design {
@@ -94,7 +90,6 @@ impl Default for Design {
             replicates: REPLICATES,
             leaks: leaks::Effort::default(),
             shuffles: linksonly::Effort::default(),
-            model: Model::StandIn,
         }
     }
 }
@@ -111,7 +106,6 @@ impl Design {
                 seeds: 2,
                 must_catch: 0,
                 replicates: 99,
-                certifies: true,
             },
             shuffles: linksonly::Effort {
                 draws: 500,
@@ -121,7 +115,6 @@ impl Design {
                     ..crate::shuffle::Plan::default()
                 },
             },
-            model: Model::StandIn,
         }
     }
 }
@@ -144,7 +137,7 @@ impl Subject {
     ///
     /// # Errors
     /// [`Error::NotRegistered`] for any other input digest.
-    pub fn registered(root: &Path, model: Model) -> Result<Self, Error> {
+    pub fn registered(root: &Path) -> Result<Self, Error> {
         let snapshot = Snapshot::load(root).map_err(|e| Error::Load(e.to_string()))?;
         if snapshot.input_digest != REGISTERED_SNAPSHOT {
             return Err(Error::NotRegistered);
@@ -152,14 +145,7 @@ impl Subject {
         Ok(Self {
             snapshot,
             root: root.to_path_buf(),
-            design: Design {
-                model,
-                leaks: leaks::Effort {
-                    certifies: false,
-                    ..leaks::Effort::default()
-                },
-                ..Design::default()
-            },
+            design: Design::default(),
             seeds: Seeds::default(),
         })
     }
@@ -224,10 +210,6 @@ pub enum Error {
     Io(PathBuf, std::io::Error),
     /// The statistics could not be computed.
     Stats(stats::Error),
-    /// The registered run needs the registered model.
-    NotTheModel,
-    /// The embeddings could not be made.
-    Model(meaning::Failed),
     /// Section 8 could not be computed.
     Shuffles(linksonly::Error),
     /// The run stopped after scoring began, at this stage. It is logged.
@@ -267,8 +249,6 @@ impl fmt::Display for Error {
             Self::Io(path, e) => write!(f, "{}: {e}", path.display()),
             Self::Stats(e) => e.fmt(f),
             Self::Shuffles(e) => e.fmt(f),
-            Self::Model(e) => e.fmt(f),
-            Self::NotTheModel => write!(f, "the registered run needs --model <address>"),
             Self::Crashed { stage, cause } => {
                 write!(f, "crashed at stage {stage} after scoring began: {cause}")
             }
@@ -575,11 +555,11 @@ fn staged<R: Remote>(
     let corpus = &snapshot.corpus;
     let texts = Texts::new(corpus);
     let ground = Ground::new(snapshot, &texts);
-    let mut drawn = Drawn::new(&ground, seeds, design.sample_size);
+    let drawn = Drawn::new(&ground, seeds, design.sample_size);
     let mut report = Public::new(ledger.freeze(), subject, &drawn);
     let failed = |ledger: &mut Ledger<R>, report: &Public, leaks: Option<&Leaks>, ending| {
         let files = private::Files::new(subject, &drawn, leaks, None);
-        write_output(&private.partial(), &files?, report, subject.is_registered())?;
+        write_output(&private.partial(), &files?, report)?;
         let short = &ledger.freeze().digest()[..12];
         let name = format!("{QUESTION}.checks-failed-{short}");
         let to = private.folder.join(name);
@@ -607,18 +587,6 @@ fn staged<R: Remote>(
             Ending::ChecksFailed(failures),
         );
     }
-
-    // Before the line, so that a failing service uses up no run. Nothing is scored.
-    stages.begin("embeddings")?;
-    if subject.is_registered() && design.model == Model::StandIn {
-        return Err(Error::NotTheModel);
-    }
-    design.model.check().map_err(Error::Model)?;
-    let embedded = drawn.views.embed(&drawn.matching.items, &design.model);
-    let (texts, digest) = embedded.map_err(Error::Model)?;
-    report.texts_embedded = Some(Count::new(texts));
-    report.vectors = Some(digest);
-    let edited = drawn.edited();
 
     stages.begin("scoring line")?;
     ledger.scoring(&|| scoring.set(true))?;
@@ -648,27 +616,10 @@ fn staged<R: Remote>(
         &design.shuffles,
     )?;
 
-    stages.begin("prerequisites")?;
-    let net = footing::Net::new(&ground);
-    let cases = footing::cases(&ground, &net, seeds);
-    report.prerequisite_cases = Some(Count::new(cases.len()));
-    let ranked = if cases.len() < footing::FEWEST_CASES {
-        Vec::new()
-    } else {
-        let ranked = footing::rank_all(&net, &cases);
-        report.prerequisites = Some(footing::Report::new(&net, &ranked, seeds)?);
-        ranked
-    };
-
     stages.begin("report")?;
     report.add_results(results, shuffled);
-    let files = private::Files::new(
-        subject,
-        &drawn,
-        Some(&leaks),
-        Some((&scores, &traces[..], &ranked[..])),
-    )?;
-    write_output(&private.partial(), &files, &report, subject.is_registered())?;
+    let files = private::Files::new(subject, &drawn, Some(&leaks), Some((&scores, &traces)))?;
+    write_output(&private.partial(), &files, &report)?;
     private.rename_partial(&private.finished())?;
 
     eprintln!("coanalysis: publish");
@@ -724,14 +675,8 @@ fn round_figures(value: &mut serde_json::Value) {
     }
 }
 
-/// Write the private files, then the public report with their digests, and with
-/// `by_name` the scores by package name.
-fn write_output(
-    partial: &Path,
-    files: &private::Files,
-    report: &Public,
-    by_name: bool,
-) -> Result<(), Error> {
+/// Write the private files, then the public report with their digests.
+fn write_output(partial: &Path, files: &private::Files, report: &Public) -> Result<(), Error> {
     let write = |path: PathBuf, text: &str| {
         std::fs::write(&path, text).map_err(|e| Error::Io(path.clone(), e))
     };
@@ -743,9 +688,6 @@ fn write_output(
     let mut report = report.clone();
     for (name, text) in files.iter() {
         write(private.join(name), text)?;
-        if by_name && private::BY_NAME.contains(&name) {
-            write(public.join(name), text)?;
-        }
         report.add_private_file(name, text);
     }
     let mut json = serde_json::to_value(&report).expect("a report is plain data");

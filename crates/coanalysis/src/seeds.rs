@@ -10,10 +10,10 @@ pub use rand_chacha::ChaCha20Rng;
 use sha2::{Digest, Sha256};
 
 /// Name of the run, the first part of every seed text.
-pub const RUN: &str = "coanalysis-debian-1";
+pub const RUN: &str = "coanalysis-1";
 
 /// Master seed of the protocol.
-pub const MASTER: u64 = 20_261_230;
+pub const MASTER: u64 = 20_261_228;
 
 /// Purpose of the shuffle of the eligible pairs (section 4.4).
 pub const SAMPLE: &str = "sample";
@@ -56,7 +56,6 @@ pub const OPEN: &str = "open";
 /// Derives every generator of a run from its master seed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seeds {
-    run: &'static str,
     master: u64,
     /// Put before every purpose: empty, or `test/rehearsal/`.
     prefix: &'static str,
@@ -73,11 +72,7 @@ impl Seeds {
     /// Seeds derived from `master`.
     #[must_use]
     pub fn new(master: u64) -> Self {
-        Self {
-            run: RUN,
-            master,
-            prefix: "",
-        }
+        Self { master, prefix: "" }
     }
 
     /// The seeds of a rehearsal: every purpose of the run behind
@@ -87,20 +82,8 @@ impl Seeds {
     #[must_use]
     pub fn rehearsal() -> Self {
         Self {
-            run: RUN,
             master: MASTER,
             prefix: "test/rehearsal/",
-        }
-    }
-
-    /// The seeds of the first run, `coanalysis-1`. The committed fixture of the review
-    /// bundle, and its tests, use vaults made with them.
-    #[must_use]
-    pub fn first_run() -> Self {
-        Self {
-            run: "coanalysis-1",
-            master: 20_261_228,
-            prefix: "",
         }
     }
 
@@ -113,11 +96,7 @@ impl Seeds {
     /// The 32-byte seed of a purpose.
     #[must_use]
     pub fn seed(&self, purpose: &str) -> [u8; 32] {
-        Sha256::digest(format!(
-            "{}|{}|{}{purpose}",
-            self.run, self.master, self.prefix
-        ))
-        .into()
+        Sha256::digest(format!("{RUN}|{}|{}{purpose}", self.master, self.prefix)).into()
     }
 
     /// The generator of a purpose, at the start of ChaCha stream 0.
@@ -144,24 +123,15 @@ mod tests {
 
     #[test]
     fn seed_is_the_sha256_of_the_registered_text() {
-        // printf 'coanalysis-debian-1|20261230|bootstrap' | sha256sum
-        assert_eq!(
-            crate::hex(&Seeds::default().seed(BOOTSTRAP)),
-            "85cd9e0e51985365450acd51323188f88d520dc7c30b84df6c84c8f9fe24d7be"
-        );
-        // printf 'coanalysis-debian-1|20261230|shuffle/S1/0' | sha256sum
-        assert_eq!(
-            crate::hex(&Seeds::default().seed(&shuffle_purpose("S1", 0))),
-            "a1be1794fc7909bc502c567fa2dfd28dd2463ca2d1a8614dec5cc5ae1d20e66e"
-        );
-    }
-
-    #[test]
-    fn the_first_run_keeps_its_seeds() {
         // printf 'coanalysis-1|20261228|bootstrap' | sha256sum
         assert_eq!(
-            crate::hex(&Seeds::first_run().seed(BOOTSTRAP)),
+            crate::hex(&Seeds::default().seed(BOOTSTRAP)),
             "9d00d83c3b8b8234159f1283657d2bb1f7f49ba2308158bee2210315396ac311"
+        );
+        // printf 'coanalysis-1|20261228|shuffle/S1/0' | sha256sum
+        assert_eq!(
+            crate::hex(&Seeds::default().seed(&shuffle_purpose("S1", 0))),
+            "852b7604c98ac6faee5c56ec2ef5c2e4344ffa5585c3a333ab1127368b658ba9"
         );
     }
 

@@ -5,19 +5,17 @@
 //! those two pages out. It has no way back to the corpus. [`Views`], which can
 //! build one for any item, is for the runner and the leak checks.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fmt;
-use std::sync::Arc;
 
 use rayon::prelude::*;
 
 use crate::corpus::{Corpus, PageIx};
 use crate::eligible::LinkGraph;
 use crate::matching::Item;
-use crate::meaning::{Failed, Model, Vectors};
 use crate::methods::ItemView;
 use crate::names::fold_tokens;
-use crate::text::{text_tokens, Texts, UnitKind, SHORTEST_WORD};
+use crate::text::{Texts, UnitKind, SHORTEST_WORD};
 
 /// How much is taken from an item (section 7.5). Only [`Level::L3`] decides
 /// anything.
@@ -37,38 +35,6 @@ pub enum Level {
 impl Level {
     /// Every level, in order.
     pub const ALL: [Self; 4] = [Self::L0, Self::L1, Self::L2, Self::L3];
-}
-
-/// What of an edited body is read (`PROTOCOL-debian.md` section 4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Reading {
-    /// All that is left.
-    Whole,
-    /// Without units found on [`TEMPLATE_PAGES`] or more pages.
-    NoTemplates,
-    /// Without the page's own names.
-    NoOwnNames,
-}
-
-/// Pages on which a unit must stand to be a template.
-pub const TEMPLATE_PAGES: usize = 20;
-
-/// For each page, whether each unit is a template.
-fn templates(texts: &Texts) -> Vec<Vec<bool>> {
-    let words = |page: usize, unit: usize| texts.page(page).words(unit);
-    let mut pages: HashMap<&[String], BTreeSet<usize>> = HashMap::new();
-    for page in 0..texts.len() {
-        for unit in 0..texts.page(page).units().len() {
-            pages.entry(words(page, unit)).or_default().insert(page);
-        }
-    }
-    (0..texts.len())
-        .map(|page| {
-            (0..texts.page(page).units().len())
-                .map(|unit| pages[words(page, unit)].len() >= TEMPLATE_PAGES)
-                .collect()
-        })
-        .collect()
 }
 
 /// Word counts over the unedited public bodies.
@@ -329,9 +295,6 @@ pub struct Views<'s> {
     title_tokens: Vec<Vec<String>>,
     /// Pages left out of the corpus altogether (section 11).
     left_out: Vec<bool>,
-    templates: Arc<Vec<Vec<bool>>>,
-    /// The embeddings, once made.
-    vectors: Option<Arc<Vectors>>,
 }
 
 impl<'s> Views<'s> {
@@ -360,8 +323,6 @@ impl<'s> Views<'s> {
             counts: WordCounts::new(texts),
             title_tokens,
             left_out: vec![false; texts.len()],
-            templates: Arc::new(templates(texts)),
-            vectors: None,
         }
     }
 
@@ -382,8 +343,6 @@ impl<'s> Views<'s> {
             counts: self.counts.without(left_out),
             title_tokens: self.title_tokens.clone(),
             left_out: left_out.to_vec(),
-            templates: Arc::clone(&self.templates),
-            vectors: self.vectors.clone(),
         }
     }
 
@@ -437,93 +396,9 @@ impl<'s> Views<'s> {
         })
     }
 
-    /// Whether a kept unit is read.
-    fn reads(&self, page: PageIx, unit: usize, reading: Reading) -> bool {
-        reading != Reading::NoTemplates || !self.templates[page][unit]
-    }
-
-    /// A unit without the names of its page.
-    fn without_own_names(&self, page: PageIx, raw: &str) -> String {
-        let mut own: Vec<_> = self
-            .texts
-            .names()
-            .matches(raw)
-            .into_iter()
-            .filter(|(_, named)| *named == page)
-            .map(|(place, _)| place)
-            .collect();
-        own.sort_unstable_by_key(|place| (place.start, place.end));
-        let (mut out, mut from) = (String::new(), 0);
-        for place in own {
-            if place.start > from {
-                out.push_str(&raw[from..place.start]);
-                out.push(' ');
-            }
-            from = from.max(place.end);
-        }
-        out.push_str(&raw[from..]);
-        out
-    }
-
-    /// The text of each end as the model gets it: the units read, one a line.
-    #[must_use]
-    pub fn model_texts(&self, item: &Item, level: Level, reading: Reading) -> [String; 2] {
-        let kept = self.kept_units(item, level);
-        [0, 1].map(|end| {
-            let page = item.pages()[end];
-            let units = kept[end]
-                .iter()
-                .filter(|u| self.reads(page, u.unit, reading));
-            let lines: Vec<String> = units
-                .map(|u| match reading {
-                    Reading::NoOwnNames => self.without_own_names(page, u.raw),
-                    _ => u.raw.to_owned(),
-                })
-                .collect();
-            lines.join("\n")
-        })
-    }
-
-    /// Embed every text that the items will need: all levels, and at L3 all
-    /// readings. Scores nothing. Gives the number of texts and [`Vectors::digest`].
-    ///
-    /// # Errors
-    /// [`Failed`] if the model does.
-    pub fn embed(&mut self, items: &[Item], model: &Model) -> Result<(usize, String), Failed> {
-        let readings = Level::ALL.map(|level| (level, Reading::Whole));
-        let more = [Reading::NoTemplates, Reading::NoOwnNames].map(|r| (Level::L3, r));
-        let texts: BTreeSet<String> = items
-            .par_iter()
-            .flat_map_iter(|item| {
-                let all = readings.iter().chain(&more);
-                all.flat_map(|&(level, r)| self.model_texts(item, level, r))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let vectors = Vectors::new(model, texts)?;
-        let count = (vectors.len(), vectors.digest());
-        self.vectors = Some(Arc::new(vectors));
-        Ok(count)
-    }
-
-    /// The cosine of the two texts; 0 before [`Views::embed`].
-    #[must_use]
-    pub fn meaning(&self, item: &Item, level: Level, reading: Reading) -> f64 {
-        self.vectors.as_ref().map_or(0.0, |vectors| {
-            let [a, b] = self.model_texts(item, level, reading);
-            vectors.cosine(&a, &b)
-        })
-    }
-
     /// The view of an item at a level.
     #[must_use]
     pub fn view(&self, item: &Item, level: Level) -> View<'_> {
-        self.view_as(item, level, Reading::Whole)
-    }
-
-    /// The same with only part of the text read.
-    #[must_use]
-    pub fn view_as(&self, item: &Item, level: Level, reading: Reading) -> View<'_> {
         let removed = self.removed_units(item, level);
         let ends = [0, 1].map(|end| {
             let page = item.pages()[end];
@@ -552,15 +427,7 @@ impl<'s> Views<'s> {
                 neighbours,
                 text: (0..text.units().len())
                     .filter(kept)
-                    .filter(|&unit| self.reads(page, unit, reading))
-                    .flat_map(|unit| match reading {
-                        Reading::NoOwnNames => {
-                            let body = &self.corpus.pages[page].body;
-                            let raw = &body[text.units()[unit].range.clone()];
-                            text_tokens(&self.without_own_names(page, raw))
-                        }
-                        _ => text.words(unit).to_vec(),
-                    })
+                    .flat_map(|unit| text.words(unit).iter().cloned())
                     .collect(),
                 title_tokens: self.title_tokens[page].clone(),
                 names_other: text

@@ -212,7 +212,6 @@ impl PageNames {
         for name in [page.title.as_str(), stem]
             .into_iter()
             .chain(page.aliases.iter().map(String::as_str))
-            .chain(page.loose_names.iter().map(String::as_str))
         {
             names.add_with_parts(name);
         }

@@ -11,15 +11,13 @@ use sha2::{Digest, Sha256};
 use super::{Drawn, Error, Subject};
 use crate::corpus::PageIx;
 use crate::eligible::Key;
-use crate::footing::{Ranked, METHODS};
 use crate::hex;
 use crate::leaks::Leaks;
 use crate::linksonly::ChainTrace;
 use crate::matching::Item;
+use crate::methods::NAMES;
 use crate::scores::Scores;
-use crate::scores::NAMES;
 use crate::stats::Score;
-use crate::view::Level;
 
 /// The private files by name, with their text.
 pub(super) struct Files(Vec<(&'static str, String)>);
@@ -75,39 +73,6 @@ fn manifest(subject: &Subject) -> Result<String, Error> {
         }))
 }
 
-/// The files that `PROTOCOL-debian.md` section 7 publishes: scores by package name and
-/// no text. They are made in every run, but published only for the registered
-/// collection, whose names are public.
-pub(super) const BY_NAME: [&str; 2] = ["scores-by-package.csv", "prerequisites-by-package.csv"];
-
-/// One line per item: its pages and, at L3, its score by each method.
-fn scores_by_name(drawn: &Drawn<'_>, scores: &Scores) -> String {
-    let id = |page: PageIx| drawn.ground.corpus().pages[page].id.as_str();
-    let mut text = format!("a,b,linked,{}\n", NAMES.join(","));
-    for (item, found) in drawn.matching.items.iter().zip(scores.at(Level::L3)) {
-        let _ = write!(text, "{},{},{}", id(item.a), id(item.b), item.linked);
-        for score in found {
-            let _ = write!(text, ",{}", score.value());
-        }
-        text.push('\n');
-    }
-    text
-}
-
-/// One line per case and restriction: the rank from 0 of the hidden page.
-fn ranks_by_name(drawn: &Drawn<'_>, ranked: &[Ranked]) -> String {
-    let id = |page: PageIx| drawn.ground.corpus().pages[page].id.as_str();
-    let mut text = format!("page,hidden,left_out,{}\n", METHODS.join(","));
-    let restrictions = ["nothing", "1", "2", "3", "nothing; fewer candidates"];
-    for r in ranked {
-        for (what, [a, b, c, d]) in restrictions.iter().zip(r.ranks) {
-            let (page, hidden) = (id(r.case.0), id(r.case.1));
-            let _ = writeln!(text, "{page},{hidden},{what},{a},{b},{c},{d}");
-        }
-    }
-    text
-}
-
 impl Files {
     pub(super) fn iter(&self) -> impl Iterator<Item = (&'static str, &str)> {
         self.0.iter().map(|(name, text)| (*name, text.as_str()))
@@ -118,7 +83,7 @@ impl Files {
         subject: &Subject,
         drawn: &Drawn<'_>,
         leaks: Option<&Leaks>,
-        scored: Option<(&Scores, &[ChainTrace], &[Ranked])>,
+        scored: Option<(&Scores, &[ChainTrace])>,
     ) -> Result<Self, Error> {
         let corpus = &subject.snapshot.corpus;
         let id = |page: PageIx| corpus.pages[page].id.as_str();
@@ -142,15 +107,9 @@ impl Files {
             ("reserved.jsonl", lines(reserved)),
             ("manifest.txt", manifest(subject)?),
         ];
-        if let Some((scores, traces, ranked)) = scored {
+        if let Some((scores, traces)) = scored {
             files.push(("scores.csv", score_table(scores)));
             files.push(("chains.jsonl", lines(traces)));
-            let rows = ranked
-                .iter()
-                .map(|r| json!({"page": id(r.case.0), "hidden": id(r.case.1), "ranks": r.ranks}));
-            files.push(("prerequisites.jsonl", lines(rows)));
-            files.push((BY_NAME[0], scores_by_name(drawn, scores)));
-            files.push((BY_NAME[1], ranks_by_name(drawn, ranked)));
         }
         Ok(Self(files))
     }

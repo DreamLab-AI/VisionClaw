@@ -215,14 +215,6 @@ fn equivalents(snapshot: &Snapshot) -> Vec<bool> {
 /// Pairs of pages where a name of one contains a name of the other.
 fn nested_names(corpus: &Corpus) -> HashSet<PagePair> {
     let mut whole = by_name(corpus, |name| fold_tokens(name).concat());
-    for (i, page) in corpus.pages.iter().enumerate() {
-        for name in &page.loose_names {
-            whole
-                .entry(fold_tokens(name).concat())
-                .or_default()
-                .insert(i);
-        }
-    }
     whole.retain(|name, _| name.len() > 1);
     corpus
         .pages
@@ -230,8 +222,7 @@ fn nested_names(corpus: &Corpus) -> HashSet<PagePair> {
         .enumerate()
         .flat_map_iter(|(page, record)| {
             let mut pairs = HashSet::new();
-            let loose = record.loose_names.iter().map(String::as_str);
-            for name in plain_names(record).chain(loose) {
+            for name in plain_names(record) {
                 let tokens = fold_tokens(name);
                 for start in 0..tokens.len() {
                     let mut run = String::new();
@@ -395,11 +386,6 @@ impl<'s> Ground<'s> {
         } else {
             None
         }
-    }
-
-    /// The pairs of exclusion 3.
-    pub fn nested_pairs(&self) -> impl Iterator<Item = (PageIx, PageIx)> + '_ {
-        self.nested.iter().map(|&(a, b)| (a as PageIx, b as PageIx))
     }
 
     /// Whether a page falls under exclusion 1 or 2, which concern one page alone

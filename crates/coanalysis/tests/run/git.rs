@@ -624,7 +624,7 @@ fn a_run_that_fails_after_scoring_logs_its_crash() {
     assert!(!partial.exists() && !place.finished().exists());
 
     // The one rerun, stopped while it writes its report: no score may stay behind.
-    let aside = dir.path().join("private/coanalysis-debian-1.crashed-2");
+    let aside = dir.path().join("private/coanalysis-1.crashed-2");
     let no_room = |line: &str| {
         if line.contains("\"scoring\"") {
             // The report is written after the private files.
