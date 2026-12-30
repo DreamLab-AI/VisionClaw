@@ -229,9 +229,10 @@ that the kit drew from 43 pages:
 | difference | 0.71 | 0.63 |
 | unusable answers | 0 | 0 |
 
-Both said yes to 1 of the 24 random pairs. These figures led to the joint gate; the other limits were not
-moved. An earlier trial had shown one model changing its answer on 2 of 6 swapped pairs, which did not recur. Pages of
-the corpus are longer, up to 600 words here, so its figures may differ.
+Both said yes to 1 of the 24 random pairs. These figures led to the joint gate; the other limits were not moved. In two
+smaller trials, with 6 repeated pairs each, the models changed 1 and 2 answers, then 1 and 1, when the sides were
+swapped, and none in the same order in the one trial that asked for it. Asked anew, some of these changes came back and
+some did not. Pages of the corpus are longer, up to 600 words here, so its figures may differ.
 
 ## 9. The models and how they are asked
 * **Models:** `claude-opus-5-6` and `claude-sonnet-5-6`, both for every request. Effort medium. Temperature: not
