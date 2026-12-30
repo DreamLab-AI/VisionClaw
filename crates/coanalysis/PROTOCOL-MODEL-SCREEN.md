@@ -198,7 +198,10 @@ and coverage. The interval is tested for coverage in the crate as well.
 
 **Power**, from the review of the draft, for observed shares with 100 pairs per list and page effects of 30% of the
 variance: NL 0.05 against 0.25 clears the minimum in 36%, against 0.30 in 73%, against 0.35 in 93%; at least "points
-upward" is shown for 0.05 against 0.25 in 97%. The table has the figures of this code.
+upward" is shown for 0.05 against 0.25 in 97%. **This code gives less**, 30%, 64%, 87% and 94%, because it lets
+the pairs of every method, and not only of NL, lie on few pages with 5 pairs each. The condition that each model alone shows
+a gain is not in these figures and lowers them further. NL 0.15 against 0.35 points upward in
+78%, and NL 0.30 against 0.50 in 66%.
 
 ## 12. What this cannot show
 * **Truth, novelty, use.** The models read the corpus alone. They may have met the public pages in training.
