@@ -60,7 +60,8 @@ one answer sheet is the smaller and cleaner test.
 4. The pair was in the sample of the recovery test, as a linked or as an unlinked pair, if the snapshot is the same.
 5. The pair was shown to a person or a language model before: the proposals judged on 19 November 2026 (`PROTOCOL.md`,
    Deviation D3) and any candidate of the real corpus that anybody has looked at. These stand in a private file, whose
-   digest is part of the freeze. If a list of that check no longer exists, the report says so.
+   digest is part of the freeze. If a list of that check no longer exists, a dated entry in
+   section 16 says so before the freeze.
 
 Exclusion 3 costs NM most: a page that names the other in its first 80 words cannot be used. NM is therefore judged on
 pairs named further down, and the reviewer does not see the sentence that names the page.
@@ -105,7 +106,9 @@ Chance that a method is labelled "holds up", from 100 drawn reviews of four meth
   likely end as "undecided". That must not be read as "no gain".
 - A method with no gain, or a gain of exactly the margin, was never labelled "holds up". The intervals held the truth in
   every setting, so they are wider than they need to be. That is the price of the bootstrap that ADR-2276 asks for.
-- "Fails" is rare too: 16% when both true shares are 0.02.
+- **"Fails" is rare, even for a method with no gain at all**: about 3% if both true shares are 0.05, and almost never if
+  both are 0.15. So "undecided" is what a useless method will most likely get, and the stop rule of section 10 does not
+  treat it as leave to go on.
 - 150 is a compromise between this table and the reviewers' time. At 3 minutes an item, 950 items are at most 47.5 hours
   of work for each of two reviewers, or 23.75 hours for each of four. 200 per method would add 12.5 hours for each of
   two, and 100 would save as much and lose much of the power above.
@@ -254,10 +257,14 @@ method means something else than if they call 95% right. No label uses it except
 
 ## 10. What follows, and what is published
 **Stop rule.**
-- If every method **fails**, work on missing links stops for this snapshot, and ADR-2276 records it.
 - If a gate failed, the question is not answered. It is not asked again on this snapshot. The owner decides whether
   another registration is worth reviewers' time.
-- Otherwise work may go on: the simple method with the highest share is the bar for a later discovery method.
+- If a method **holds up**, work on missing links may go on. The simple method with the highest share is the bar for a
+  later discovery method.
+- If every method **fails**, work on missing links stops for this snapshot, and ADR-2276 records it.
+- Otherwise nothing was shown, and the work **rests**. Only the owner can take it up again, with a dated entry that says
+  why. This case is kept apart because "fails" is so rare (section 5) that a rule which waited for it would never stop
+  anything.
 - In no case does the interface of ADR-2279 come on.
 
 **Public**: this file, the owner's decisions, the synthetic tests, the freeze, the log, and the report. The report holds
