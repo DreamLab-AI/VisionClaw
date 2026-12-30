@@ -3,7 +3,7 @@
 use crate::manifest::{
     Artefact, ArtefactKind, CheckpointRecord, Manifest, Source, Sources, MANIFEST_FILE,
 };
-use crate::{checkpoint, oxigraph_dump, sqlite_snapshot};
+use crate::{checkpoint, oxigraph_dump, regular, sqlite_snapshot};
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -155,7 +155,7 @@ pub struct SkippedRun {
 }
 
 fn sha256_file(path: &Path) -> Result<(u64, String)> {
-    let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut file = regular::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0_u8; 1 << 16];
     let mut total = 0_u64;
@@ -499,8 +499,9 @@ fn list_runs(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(runs)
 }
 
-/// Folders beside `run` that are named like a later run and have no manifest. A
-/// command that was given the folder of all runs passed over them.
+/// Folders beside `run` that are named like a later run and have no manifest, or
+/// something other than a file in its place. A command that was given the folder of
+/// all runs passed over them.
 ///
 /// # Errors
 ///
@@ -518,7 +519,10 @@ pub fn newer_without_manifest(run: &Path) -> Result<Vec<PathBuf>> {
 
 /// Reads a run's manifest, of a version this tool knows.
 fn read_manifest(run: &Path) -> Result<Manifest> {
-    let manifest: Manifest = serde_json::from_slice(&fs::read(run.join(MANIFEST_FILE))?)
+    let path = run.join(MANIFEST_FILE);
+    let bytes =
+        regular::read_small(&path).with_context(|| format!("reading {}", path.display()))?;
+    let manifest: Manifest = serde_json::from_slice(&bytes)
         .with_context(|| format!("parsing manifest in {}", run.display()))?;
     if manifest.format != Manifest::FORMAT {
         bail!("unsupported manifest format {}", manifest.format);
@@ -616,7 +620,8 @@ pub fn latest_run(root: &Path) -> Result<PathBuf> {
 }
 
 fn resolve_run(path: &Path) -> Result<PathBuf> {
-    if path.join(MANIFEST_FILE).is_file() {
+    // A manifest that is something other than a file is for `read_manifest` to refuse.
+    if path.join(MANIFEST_FILE).exists() {
         Ok(path.to_path_buf())
     } else {
         latest_run(path)
@@ -649,7 +654,12 @@ pub fn verify(run: &Path) -> Result<(PathBuf, Manifest)> {
     for artefact in &manifest.artefacts {
         let path = artefact_path(&run, artefact)?;
         match sha256_file(&path) {
-            Err(_) => problems.push(format!("{}: missing", artefact.name)),
+            Err(err) => problems.push(match err.downcast_ref::<std::io::Error>() {
+                Some(err) if err.kind() != ErrorKind::NotFound => {
+                    format!("{}: {err}", artefact.name)
+                }
+                _ => format!("{}: missing", artefact.name),
+            }),
             Ok((bytes, _)) if artefact.bytes.is_some_and(|b| b != bytes) => {
                 problems.push(format!(
                     "{}: {bytes} bytes, manifest says {}",
@@ -735,7 +745,8 @@ fn restore_into(run: &Path, manifest: &Manifest, target: &Path) -> Result<()> {
                 content_sha256,
             } => {
                 let restored = target.join(&artefact.name);
-                fs::copy(&source, &restored)?;
+                regular::copy(&source, &restored)
+                    .with_context(|| format!("copying {}", source.display()))?;
                 sqlite_snapshot::check_restored(&restored, tables.as_ref(), content_sha256)?;
             }
         }

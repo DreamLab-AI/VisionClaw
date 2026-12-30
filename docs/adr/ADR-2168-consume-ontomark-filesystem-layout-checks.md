@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: 62c461730b36fd72bc3f04fe02cb19b56e637d44
 verified_paths: [Cargo.toml, Cargo.lock, crates/vault/Cargo.toml, crates/vault/src/main.rs, crates/vault/tests/shared_layout.rs, src/services/corpus_source/local.rs]
 owner: jjohare
 review_trigger: a layout or discovery change, Ontomark dependency upgrade, or producer cutover
@@ -110,6 +110,7 @@ Re-verified 2026-11-20 at 1f9e79db7: `git diff b188b0397..1f9e79db7 -- Cargo.loc
 - **`fe28a1783`, the candidate crate and identifier (read on 2026-12-28).** `Cargo.toml` adds the workspace member `crates/visionclaw-candidate`; `Cargo.lock` gains its entry only, on `serde`, `serde_json`, `sha2` and `thiserror`. The `ontomark-compile` entry, both layout features, the vault code and the local corpus source are unchanged. The clauses hold.
 - **`9bb6e66ef`, unreadable files in a listing (read on 2026-12-29).** `local.rs` now counts a file, folder or base path that is there and cannot be looked at, and reports the listing as incomplete (`incomplete_listings`). An absent half is still skipped, and so are links as before; the checks of the roots, of prefixes and of fetched files did not change. `Cargo.toml` makes `visionclaw-candidate`, a workspace member already, a dependency of the root package. `Cargo.lock` gains that edge only, and the `ontomark-compile` entry is the same. The clauses hold.
 - **`6990f052c`, reading off the calling thread (read on 2026-12-29).** `local.rs`: the check that a fetched file lies in a configured root, and the read after it, are the same and run together on the blocking pool. The check of the roots before a listing did not change. The clauses hold.
+- **`62c461730`, lock file only (read on 2026-12-30).** `Cargo.lock` gains one edge, `visionclaw-backup` to `libc`, a crate it held already. The `ontomark-compile` entry, both layout features, the vault code and the local corpus source are unchanged. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

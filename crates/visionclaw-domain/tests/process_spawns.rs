@@ -64,6 +64,12 @@ const SPAWNS: &[(&str, usize, &str)] = &[
     ),
     // Test code inside a source file.
     (
+        "crates/visionclaw-backup/src/regular.rs",
+        1,
+        "mkfifo, to put a pipe in the unit test's own temporary folder; the backup tool and the \
+         server start nothing from this file",
+    ),
+    (
         "crates/visionclaw-gpu/src/test_device.rs",
         1,
         "the test binary itself without a visible card, to see a GPU test fail when one is asked for",
@@ -173,6 +179,7 @@ fn every_process_spawn_is_listed_with_its_reason() {
 #[test]
 fn a_spawn_listed_as_test_code_stays_in_the_test_module() {
     for name in [
+        "crates/visionclaw-backup/src/regular.rs",
         "src/config/security_profile.rs",
         "src/services/github_pr_service.rs",
         "src/services/proposal_spine.rs",

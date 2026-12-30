@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: the backup tool no longer waits for a pipe
+
+- **`visionclaw-backup` could hang for ever on a named pipe in the place of one of its files.** With a pipe as `manifest.json` in an
+  old run, `backup` published the new run and then neither ended nor printed anything, since the version that names the runs
+  it passes over. `verify` and `restore` hung on a pipe among the files of a run, and `backup` and the server's checkpoint task on
+  one as a checkpoint's `checkpoint.json`.
+- Only regular files, and links to them, are read there now. `backup` names a run whose manifest is something else, or is larger
+  than 16 MiB, and neither counts nor removes it. `verify` and `restore` refuse such a run and give the reason. A checkpoint with
+  such a `checkpoint.json` is passed over, like one whose `checkpoint.json` cannot be read.
+- A pipe or folder named `manifest.json` in the destination itself now makes `verify --run <destination>` stop with the reason. It
+  was passed over before.
+
 ### 2026-12-30: `scripts/backup-sqlite.sh` removes only its own runs
 
 - **The rotation counts and removes only folders with the script's own `MANIFEST.txt`.** Before, it removed the oldest folders whose
