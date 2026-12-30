@@ -1,7 +1,7 @@
 //! Scores of every member of every question, from the older release alone.
 //!
 //! A question does not say which member is the true link. Any link between its page
-//! and a member is taken out first: only check 2 has one.
+//! and a member is taken out first: only check 1 has one.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -14,8 +14,8 @@ use crate::cases::{barred, Question, Set};
 use crate::meaning::{cosine, Vectors};
 use crate::release::Release;
 
-/// The baseline, then the methods.
-pub const METHODS: [&str; 6] = ["NL", "SN", "KW", "TS", "EM", "footing"];
+/// The baseline NL, the methods, and the baseline of sections alone.
+pub const METHODS: [&str; 7] = ["NL", "SN", "KW", "TS", "EM", "footing", "sections"];
 /// Length of the lists a user would see.
 pub const LISTED: usize = 10;
 /// Similar pages that vote in footing.
@@ -33,7 +33,7 @@ pub struct Scored {
     /// As in [`Question`], in its order.
     pub members: Vec<String>,
     /// Scores.
-    pub scores: Vec<[f64; 6]>,
+    pub scores: Vec<[f64; 7]>,
 }
 
 /// The first ten of all allowed packages by each method, ties by name.
@@ -206,6 +206,9 @@ pub struct Scorer<'a> {
     words: Words,
     near: Vec<Vec<u32>>,
     texts: Vec<Option<&'a [f64]>>,
+    /// Needs between two sections, and packages of a section.
+    between: HashMap<(&'a str, &'a str), f64>,
+    in_section: HashMap<&'a str, f64>,
 }
 
 /// The text of a page as the model gets it, one unit a line.
@@ -229,7 +232,18 @@ impl<'a> Scorer<'a> {
             .near
             .iter()
             .map(|l| l.iter().map(|&p| p as u32).collect());
+        let mut between = HashMap::new();
+        let mut in_section = HashMap::new();
+        for (page, section) in old.section.iter().enumerate() {
+            *in_section.entry(&section[..]).or_insert(0.0) += 1.0;
+            for &need in &old.needs[page] {
+                let pair = (&section[..], &old.section[need][..]);
+                *between.entry(pair).or_insert(0.0) += 1.0;
+            }
+        }
         Self {
+            between,
+            in_section,
             near: near.collect(),
             words: Words::new(old),
             texts: (0..old.names.len())
@@ -248,7 +262,7 @@ impl<'a> Scorer<'a> {
         own_near: &[u32],
         hidden: Option<usize>,
         footing: &[f64],
-    ) -> Result<[f64; 6], Error> {
+    ) -> Result<[f64; 7], Error> {
         let without: Vec<u32>;
         let near = if hidden == Some(other) {
             let kept = self.near[other].iter().copied();
@@ -271,10 +285,25 @@ impl<'a> Scorer<'a> {
             text_similarity(&view, 0, 1)?.value(),
             cosine(self.texts[page], self.texts[other]),
             Score::round(footing[other])?.value(),
+            self.sections(page, other, hidden),
         ])
     }
 
-    fn half(&self, page: usize, other: usize) -> Result<[f64; 6], Error> {
+    /// Needs of the section of `page` in that of `other`, for each package of the latter,
+    /// the links between `page` and `hidden` gone.
+    fn sections(&self, page: usize, other: usize, hidden: Option<usize>) -> f64 {
+        let of = |p: usize| &self.old.section[p][..];
+        let pair = (of(page), of(other));
+        let mut needs = self.between.get(&pair).copied().unwrap_or(0.0);
+        for (a, b) in hidden.into_iter().flat_map(|h| [(page, h), (h, page)]) {
+            if (of(a), of(b)) == pair && self.old.needs[a].binary_search(&b).is_ok() {
+                needs -= 1.0;
+            }
+        }
+        needs / self.in_section[pair.1]
+    }
+
+    fn half(&self, page: usize, other: usize) -> Result<[f64; 7], Error> {
         let [first, _] = halves(self.old, page);
         let [_, second] = halves(self.old, other);
         let tokens = [&first, &second].map(|t| coanalysis::text::text_tokens(t));
@@ -287,7 +316,7 @@ impl<'a> Scorer<'a> {
         };
         let meaning = cosine(self.vectors.of(&first), self.vectors.of(&second));
         let [kw, ts] = [keyword_search(&view, 0, 1)?, text_similarity(&view, 0, 1)?];
-        Ok([0.0, 0.0, kw.value(), ts.value(), meaning, 0.0])
+        Ok([0.0, 0.0, kw.value(), ts.value(), meaning, 0.0, 0.0])
     }
 
     /// Score one question.
@@ -301,7 +330,7 @@ impl<'a> Scorer<'a> {
         let of = |name: &String| self.old.page(name).expect("a package of the older release");
         let page = of(&question.page);
         let members: Vec<usize> = question.members.iter().map(of).collect();
-        let scores: Result<Vec<[f64; 6]>, Error> = if question.set == Set::Halves {
+        let scores: Result<Vec<[f64; 7]>, Error> = if question.set == Set::Halves {
             members.iter().map(|&m| self.half(page, m)).collect()
         } else {
             let linked = |m: &&usize| self.old.near[page].binary_search(m).is_ok();

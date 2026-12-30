@@ -17,7 +17,7 @@ use serde::Serialize;
 const USAGE: &str = "\
 later-links cases   --old <Packages>,<Translation> --new <Packages>,<Translation> --step <name> --out <dir>
 later-links vectors --old <Packages>,<Translation> --questions <file> --file <file> (--model <address> | --stand-in)
-later-links score   --old <Packages>,<Translation> --vectors <file> --questions <file> --out <dir>
+later-links score   --old <Packages>,<Translation> --vectors <file> --questions <file> --part checks|main --out <dir>
 later-links checks  --dir <dir> --step <name>
 later-links report  --dir <dir> --step <name>";
 
@@ -57,6 +57,11 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, Failure> {
         .lines()
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()?)
+}
+
+/// Whether a question belongs to checks 1 and 2.
+fn for_checks(q: &Question) -> bool {
+    matches!(q.set, Set::KnownNeed | Set::Halves)
 }
 
 fn main() -> Result<(), Failure> {
@@ -101,7 +106,7 @@ fn main() -> Result<(), Failure> {
             model.check()?;
             let mut texts: BTreeSet<String> =
                 (0..old.names.len()).map(|p| whole(&old, p)).collect();
-            // Every page of check 3 is the page of a question.
+            // Every page of check 2 is the page of a question.
             let questions: Vec<Question> = read(Path::new(options.need("--questions")?))?;
             let halved = questions.iter().filter(|q| q.set == Set::Halves);
             let halved = halved.filter_map(|q| old.page(&q.page));
@@ -112,13 +117,22 @@ fn main() -> Result<(), Failure> {
         "score" => {
             let old = options.release("--old")?;
             let vectors = Vectors::load(Path::new(options.need("--vectors")?))?;
-            let questions: Vec<Question> = read(Path::new(options.need("--questions")?))?;
+            let mut questions: Vec<Question> = read(Path::new(options.need("--questions")?))?;
+            let part = options.need("--part")?;
+            if !["checks", "main"].contains(&part) {
+                return Err(USAGE.into());
+            }
+            questions.retain(|q| for_checks(q) == (part == "checks"));
             let out = options.dir("--out")?;
             let scorer = Scorer::new(&old, &vectors);
             let scored: Result<Vec<Scored>, _> =
                 questions.par_iter().map(|q| scorer.score(q)).collect();
-            write(out.join("scores.jsonl"), &scored?)?;
-            let main = questions.iter().filter(|q| q.set == Set::Main);
+            write(out.join(format!("scores-{part}.jsonl")), &scored?)?;
+            if part == "checks" {
+                return Ok(());
+            }
+            // The controls of the whole archive leave no new need out.
+            let main = questions.iter().filter(|q| q.set == Set::Archive);
             let pages: BTreeSet<usize> = main.filter_map(|q| old.page(&q.page)).collect();
             let pages: Vec<usize> = pages.into_iter().collect();
             let lists: Result<Vec<Listed>, _> = pages.par_iter().map(|&p| scorer.list(p)).collect();
@@ -126,8 +140,15 @@ fn main() -> Result<(), Failure> {
         }
         "checks" | "report" => {
             let dir = options.dir("--dir")?;
-            let questions: Vec<Question> = read(&dir.join("questions.jsonl"))?;
-            let scored: Vec<Scored> = read(&dir.join("scores.jsonl"))?;
+            let mut questions: Vec<Question> = read(&dir.join("questions.jsonl"))?;
+            let mut scored: Vec<Scored> = Vec::new();
+            if step == "report" {
+                scored = read(&dir.join("scores-main.jsonl"))?;
+            } else {
+                questions.retain(for_checks);
+            }
+            // The questions of the checks come last.
+            scored.extend(read::<Scored>(&dir.join("scores-checks.jsonl"))?);
             let answers: Vec<Answer> = read(&dir.join("key.jsonl"))?;
             let seeds = options.seeds()?;
             let results = Results::new(&questions, &scored, &answers, &seeds);

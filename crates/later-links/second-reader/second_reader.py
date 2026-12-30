@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Check 5: the same cases and scores by a second program that shares no code.
+"""Check 4: the same cases and scores by a second program that shares no code.
 
 second_reader.py cases  <old Packages> <old Translation> <new Packages> <dir>
-second_reader.py scores <old Packages> <old Translation> <dir>
+second_reader.py scores <old Packages> <old Translation> <dir> checks|main
 
-<dir> holds questions.jsonl and key.jsonl, and for `scores` also scores.jsonl. Written
+<dir> holds questions.jsonl and key.jsonl, and for `scores` also vectors.bin and the scores
+of that part. Written
 from PROTOCOL.md. Standard library only; run it with `python3 -I`.
 """
+import array
 import bz2
 import collections
+import hashlib
 import json
 import lzma
 import math
@@ -146,17 +149,22 @@ class Release:
         self.leads = {v: min(by) for v, by in provided.items() if len(by) == 1} | source
         self.need, self.soft = ({p: set() for p in self.pages} for _ in "ab")
         self.asked = {p: set() for p in self.pages}
+        later = {p: set() for p in self.pages}
         self.own = {p: {p} for p in self.pages}
         for n, b in binaries.items():
             s = source[n]
             self.own[s].add(n)
             for field in HARD + SOFT:
+                for group in b.get(field, "").split(","):
+                    for v in group.split("|")[1:]:
+                        later[s] |= {self.leads.get(x) for x in asked(v)} - {None, s}
                 for v in asked(b.get(field, "")):
                     if field in HARD:
                         self.asked[s].add(v)
                     t = self.leads.get(v)
                     if t and t != s:
                         (self.need if field in HARD else self.soft)[s].add(t)
+        self.later = {frozenset((p, t)) for p in self.pages for t in later[p]}
         self.needed_by = {p: set() for p in self.pages}
         self.near = {p: self.need[p] | self.soft[p] for p in self.pages}
         for p in self.pages:
@@ -217,7 +225,7 @@ class Release:
         """Whether i and b meet the conditions of section 4, a link aside."""
         if i == b or i in self.versioned or b in self.versioned or b in reached:
             return False
-        if b in self.names[i] or i in self.names[b]:
+        if b in self.names[i] or i in self.names[b] or frozenset((i, b)) in self.later:
             return False
         spaced = [[" " + " ".join(c) + " " for c in cores(x)] for x in (i, b)]
         return not any(x in y or y in x for x in spaced[0] for y in spaced[1])
@@ -229,36 +237,55 @@ def read(path):
 
 
 # ---- cases -----------------------------------------------------------------------
-def check_question(numbered):
-    n, q = numbered
+def candidates(kind, i, b):
+    """What may be a control of the link i -> b, by distance in popularity."""
+    old, new, both, _ = STATE
+    known = kind == "known_need"
+    reached = old.reach(i, b if known else None)
+    of = len(old.needed_by[b]) - known
+    out = collections.defaultdict(set)
+    for c in old.pages:
+        far = abs(len(old.needed_by[c]) - of)
+        if kind != "archive" and (old.section[c] != old.section[b] or 10 * far > of):
+            continue
+        if c == b or c in old.near[i] or not known and (c not in both or c in new.near[i]):
+            continue
+        if old.comparable(i, c, reached):
+            out[far].add(c)
+    return out
+
+
+def check_question(q):
     old, new, both, truth = STATE
     kind, i, wrong = q["set"], q["page"], collections.Counter()
     b = truth[kind, q["id"]]["truth"]
-    controls = [m for m in q["members"] if m != b]
-    wrong["not 20 different controls"] += len(set(controls)) != 20 or len(q["members"]) != 21
+    controls = {m for m in q["members"] if m != b}
+    wrong["repeated or missing members"] += len(controls) != len(q["members"]) - 1
     if kind == "halves":
         ok = b == i and all(len(old.text[m]) >= 40 and len(old.units[m]) >= 2 for m in q["members"])
-        wrong["halves"] += not ok
+        wrong["halves"] += not ok or len(controls) != 20
         return wrong
-    known = kind == "known_need"
-    reached = old.reach(i, b if known else None)
-    section = old.section[b] if kind == "section" else None
-
-    def allowed(c):
-        return (c != b and c not in old.near[i] and old.comparable(i, c, reached)
-                and (section is None or old.section[c] == section)
-                and (known or (c in both and c not in new.near[i])))
-    wrong["a control breaks a condition"] += not all(map(allowed, controls))
-    if known:
-        wrong["a known need breaks one"] += not (b in old.need[i] and old.comparable(i, b, reached))
-    # Whether nothing nearer in popularity was left out: 1 question in 10.
-    if n % 10 == 0:
-        of = len(old.needed_by[b]) - known
-        distance = lambda c: abs(len(old.needed_by[c]) - of)
-        worst = max(map(distance, controls))
-        wrong["a closer control was left out"] += any(
-            distance(c) < worst and c not in controls and allowed(c) for c in old.pages)
+    if kind == "known_need":
+        ok = b in old.need[i] and old.comparable(i, b, old.reach(i, b))
+        wrong["a known need breaks a condition"] += not ok
+    # All nearer ones, then some of the first distance that has too many.
+    left, room = set(controls), 20
+    for _, found in sorted(candidates(kind, i, b).items()):
+        taken = left & found
+        wrong["controls are not the closest allowed"] += len(taken) != min(room, len(found))
+        left -= taken
+        room -= len(taken)
+        if not room:
+            break
+    wrong["a control breaks a condition"] += bool(left)
+    wrong["too few controls"] += len(controls) < (20 if kind == "archive" else 5)
     return wrong
+
+
+def check_left_out(case):
+    kind, i, b = case
+    enough = sum(map(len, candidates(kind, i, b).values())) >= (20 if kind == "archive" else 5)
+    return {"a case was left out": int(enough)}
 
 
 def check_cases(old, new, folder):
@@ -281,7 +308,7 @@ def check_cases(old, new, folder):
                     continue
                 mine[kind][i, b] = bool(old.need[i] - new.need[i])
     wrong = collections.Counter()
-    theirs = {"main": {}, "soft": {}}
+    theirs = {"main": {}, "archive": {}, "soft": {}}
     for q in questions:
         if q["set"] in theirs:
             k = truth[q["set"], q["id"]]
@@ -289,12 +316,15 @@ def check_cases(old, new, folder):
     global STATE
     STATE = (old, new, both, truth)
     with multiprocessing.get_context("fork").Pool(16) as pool:
-        for found in pool.imap_unordered(check_question, enumerate(questions), chunksize=20):
+        for found in pool.imap_unordered(check_question, questions, chunksize=20):
             wrong.update(found)
-    print("new needs that qualify:", len(mine["main"]), "here,", len(theirs["main"]), "there; soft:",
-          len(mine["soft"]), "here,", len(theirs["soft"]), "there")
-    for kind in mine:
-        wrong[kind + " cases differ"] = len(mine[kind].items() ^ theirs[kind].items())
+        mine["archive"] = mine["main"]
+        out = [(kind, *case) for kind in theirs for case in mine[kind].keys() - theirs[kind].keys()]
+        for found in pool.imap_unordered(check_left_out, out, chunksize=20):
+            wrong.update(found)
+    for kind in theirs:
+        print(f"{kind}: {len(mine[kind])} qualify, {len(theirs[kind])} have enough controls")
+        wrong[kind + " cases that do not qualify"] = len(theirs[kind].items() - mine[kind].items())
     return wrong
 
 
@@ -304,8 +334,62 @@ def scaled(values):
     return collections.defaultdict(float, {k: v / mean for k, v in values.items()})
 
 
+def vector(text):
+    """The numbers kept for a text, found by its first 6,000 characters."""
+    return VECTORS.get(hashlib.sha256(text[:6000].encode()).digest())
+
+
+def cosine(a, b):
+    if a is None or b is None:
+        return 0.0
+    dot, x, y = (math.fsum(p * q for p, q in zip(u, v)) for u, v in ((a, b), (a, a), (b, b)))
+    return round(dot / math.sqrt(x * y), 6)
+
+
+def by_text(r, df, total, i, m, texts):
+    """KW and TS of two pages, given what is read of each."""
+    apart = {i, m}
+    pages = len(r.pages) - len(apart)
+    own = [set(r.text[x]) for x in apart]
+    count = lambda w: df[w] - sum(w in o for o in own)
+    vectors = []
+    for x in texts:
+        w = {t: (1 + math.log(f)) * (math.log((pages + 1) / (count(t) + 1)) + 1)
+             for t, f in collections.Counter(x).items()}
+        size = math.sqrt(math.fsum(y * y for y in w.values())) or 1
+        vectors.append({t: y / size for t, y in w.items()})
+    text = math.fsum(y * vectors[1].get(t, 0) for t, y in vectors[0].items())
+    average, search = (total - sum(len(r.text[x]) for x in apart)) / pages, 0
+    for a, x in ((i, texts[1]), (m, texts[0])):
+        c, best, got = collections.Counter(x), 0, 0
+        for t in {w for n in r.own[a] for w in words(n) if len(w) > 1}:
+            idf = math.log(1 + (pages - count(t) + .5) / (count(t) + .5))
+            best += idf
+            got += idf * c[t] * 2.2 / (c[t] + 1.2 * (.25 + .75 * len(x) / average))
+        search += got / best / 2 if best and x else 0
+    return search, text
+
+
+def score_half(q):
+    r, df, total = STATE
+    out = []
+    def half(p, second):
+        units = r.units[p]
+        at = len(units) // 2
+        text = "\n".join(units[at:] if second else units[:at])
+        return [w for w in words(without_addresses(text)) if len(w) > 1], vector(text)
+    mine = half(q["page"], False)
+    for m in q["members"]:
+        other = half(m, True)
+        search, text = by_text(r, df, total, q["page"], m, (mine[0], other[0]))
+        out.append([0, 0, search, text, cosine(mine[1], other[1]), 0, 0])
+    return out
+
+
 def score(q):
     r, df, total = STATE
+    if q["set"] == "halves":
+        return score_half(q)
     i, out = q["page"], []
     hidden = next((m for m in q["members"] if m in r.near[i]), None)
     near = lambda p: r.near[p] - ({hidden} if p == i else {i} if p == hidden else set())
@@ -331,53 +415,42 @@ def score(q):
     v = scaled({b: x / math.sqrt(5 + popular[b]) for b, x in votes.items()})
     s, p = scaled(shared), scaled({b: math.log1p(n) for b, n in popular.items()})
     for m in q["members"]:
-        pages = len(r.pages) - 2
-        own = [set(r.text[x]) for x in (i, m)]
-        count = lambda w: df[w] - (w in own[0]) - (w in own[1])
-        vectors = []
-        for x in (i, m):
-            c = collections.Counter(r.text[x])
-            w = {t: (1 + math.log(f)) * (math.log((pages + 1) / (count(t) + 1)) + 1) for t, f in c.items()}
-            size = math.sqrt(sum(y * y for y in w.values())) or 1
-            vectors.append({t: y / size for t, y in w.items()})
-        text = sum(y * vectors[1].get(t, 0) for t, y in vectors[0].items())
-        average, search = (total - len(r.text[i]) - len(r.text[m])) / pages, 0
-        for a, b in ((i, m), (m, i)):
-            c, best, got = collections.Counter(r.text[b]), 0, 0
-            for t in {w for n in r.own[a] for w in words(n) if len(w) > 1}:
-                idf = math.log(1 + (pages - count(t) + .5) / (count(t) + .5))
-                best += idf
-                got += idf * c[t] * 2.2 / (c[t] + 1.2 * (.25 + .75 * len(r.text[b]) / average))
-            search += got / best / 2 if best and r.text[b] else 0
-        out.append([popular[m], len(near(i) & near(m)), search, text, None, v[m] + s[m] + .3 * p[m]])
+        search, text = by_text(r, df, total, i, m, (r.text[i], r.text[m]))
+        meaning = cosine(vector("\n".join(r.units[i])), vector("\n".join(r.units[m])))
+        of = (r.section[i], r.section[m])
+        gone = sum((r.section[a], r.section[b]) == of and b in r.need[a]
+                   for a, b in ((i, hidden), (hidden, i)) if hidden)
+        out.append([popular[m], len(near(i) & near(m)), search, text, meaning, v[m] + s[m] + .3 * p[m],
+                    (r.between[of] - gone) / r.size[of[1]]])
     return out
 
 
-def check_scores(folder):
+def check_scores(folder, part):
     questions, key = read(folder + "/questions.jsonl"), read(folder + "/key.jsonl")
     truth = {(k["set"], k["id"]): k["truth"] for k in key}
-    theirs = read(folder + "/scores.jsonl")
-    rows = [(q, t["scores"]) for q, t in zip(questions, theirs) if q["set"] in ("main", "known_need")]
+    theirs = read(f"{folder}/scores-{part}.jsonl")
+    questions = [q for q in questions if (q["set"] in ("known_need", "halves")) == (part == "checks")]
+    same = [(q["set"], q["id"], q["members"]) for q in questions]
+    assert same == [(t["set"], t["id"], t["members"]) for t in theirs], "other questions"
+    rows = [(q, t["scores"]) for q, t in zip(questions, theirs)]
     with multiprocessing.get_context("fork").Pool(16) as pool:
         mine = pool.map(score, [q for q, _ in rows], chunksize=20)
     wrong = collections.Counter()
     a = collections.defaultdict(lambda: [0, 0, 0])
     for (q, there), here in zip(rows, mine):
         at = q["members"].index(truth[q["set"], q["id"]])
-        for m, method in enumerate(("NL", "SN", "KW", "TS", None, "footing")):
-            if method is None:
-                continue
+        for m, method in enumerate(("NL", "SN", "KW", "TS", "EM", "footing", "sections")):
             wrong[method + " scores differ"] += any(
-                abs(x[m] - y[m]) > 1e-9 for x, y in zip(here, there))
+                abs(x[m] - y[m]) > (1.1e-6 if method == "EM" else 1e-9) for x, y in zip(here, there))
             total = a[q["set"], method]
             total[2] += 1
             for side, rows_ in enumerate((here, there)):
-                x = [round(row[m], 10) for row in rows_]
+                x = [round(row[m], 6 if method == "EM" else 10) for row in rows_]
                 total[side] += sum((x[at] > y) + (x[at] == y) / 2
                                    for n, y in enumerate(x) if n != at) / (len(x) - 1)
     # Only whether A agrees: the values belong to the report.
     for (kind, method), (x, y, n) in a.items():
-        wrong[f"A of {method} differs ({kind})"] = int(abs(x - y) / n > 1e-9)
+        wrong[f"A of {method} differs ({kind})"] = int(abs(x - y) / n > (1e-5 if method == "EM" else 1e-9))
     return wrong
 
 
@@ -390,7 +463,14 @@ if __name__ == "__main__":
         old.order = {p: n for n, p in enumerate(old.pages)}
         df = collections.Counter(w for t in old.text.values() for w in set(t))
         STATE = (old, df, sum(map(len, old.text.values())))
-        wrong = check_scores(args[2])
+        VECTORS = {}
+        with open(args[2] + "/vectors.bin", "rb") as f:
+            while row := f.read(32 + 4096):
+                VECTORS[row[:32]] = array.array("f", row[32:])
+        old.between = collections.Counter(
+            (old.section[p], old.section[t]) for p in old.pages for t in old.need[p])
+        old.size = collections.Counter(old.section.values())
+        wrong = check_scores(args[2], args[3])
     for what, n in wrong.items():
         print(f"{n:6}  {what}")
     print("AGREES" if not any(wrong.values()) else "DIFFERS")

@@ -3,7 +3,7 @@
 Draft with its rehearsal. Registered only when this line says so.
 
 ## 1. Question
-Given one release of Debian, which methods rank the links that appear in the **next** release above comparable links that do not?
+Given one release of Debian, which methods rank the links that appear in the **next** release above links that do not, among packages of the same section that are equally popular?
 This replaces `coanalysis-debian-1`, withdrawn before any score. That plan hid recorded links; here nothing is hidden, because the links to be found did not exist yet. It shows prediction of links people later recorded, not that a suggestion is useful.
 
 ## 2. What went wrong before, and what is done about it
@@ -12,8 +12,8 @@ This replaces `coanalysis-debian-1`, withdrawn before any score. That plan hid r
 | The check of the embedding model used made-up words, which it cannot read | Every check uses real descriptions |
 | Checks were registered before they had been tried | The whole program, checks included, first runs on an older pair of releases. Only then is the plan registered |
 | Rules from another collection did not fit: one leak check could never pass, 92 % of pairs lost no text | No hiding, so no removal of wording, leak checks or invented collections |
-| The way cases were chosen could give the answer away | Exclusions use the older release only and are the same for true links and for controls |
-| Two questions, eleven rules and four marks | One question, one measure, one table of labels |
+| The way cases were chosen could give the answer away | The exclusions of section 4 use the older release only and are the same for true links and for controls. Two rules use the newer one: moves (true links only), and controls that are gone or got linked |
+| Two questions, eleven rules and four marks | One question, one measure, one table of labels, one mark |
 | Too much text at once stopped a shared model | One request at a time, at most 32 texts, texts cut at 6,000 characters, no retries |
 
 ## 3. Data
@@ -25,16 +25,17 @@ This replaces `coanalysis-debian-1`, withdrawn before any score. That plan hid r
 `main`, amd64, from snapshot.debian.org at 20261201T000000Z, pinned by SHA-256. Page = source package; text = descriptions of its binaries; *need* = Depends or Pre-Depends, first alternative; other links = Recommends, Suggests, Enhances. Only the older release is given to the methods. Section 10 has the files and the exact reading.
 
 ## 4. Cases and controls
-**Case:** package `i` needs `b` in the newer release, and in the older one: both exist; no link of any kind joins them; neither is reachable from the other through needs; neither has another version under a similar name; their names do not nest; the text of neither names the other.
+**Case:** package `i` needs `b` in the newer release, and in the older one: both exist; no link of any kind joins them; neither is reachable from the other through needs; neither has another version under a similar name; neither is already an alternative that is not the first in a field of the other; their names do not nest; the text of neither names the other.
 **Moves are not cases:** a pair is dropped, and counted, if `i` already needed the same binary package before and only its source changed, or if the binary that `i` now needs came from another source before.
-**Controls:** for each case the 20 packages `c` closest to `b` in how many packages needed them in the older release (ties drawn at random) that meet the same conditions with `i` there, are not linked to `i` in the newer release and still exist in it.
-Same `i` and nearly the same popularity. What popularity still explains is measured, not assumed away (section 6). Expected: some 2,000 cases (2,583 before the last exclusions, from 1,546 packages).
+**Controls:** up to 20 packages `c` **of the same section as `b`** whose number of needing packages in the older release is **within a tenth** of that of `b`, the closest first, ties drawn at random. They meet the same conditions with `i`, are not linked to `i` in the newer release and still exist in it. A case with fewer than 5 is dropped and counted.
+So neither popularity nor the habit of a section to need another can tell the true link from its controls. Dropped cases are mostly the most popular packages: the result does not speak for them.
 
 ## 5. Methods, all frozen
-Shared neighbours (**SN**), keyword search (**KW**, BM25), text similarity (**TS**, TF-IDF cosine), embeddings (**EM**, `bge-m3` cosine) and **footing**, links only. Formulas and settings are those of the first run (`crates/coanalysis/PROTOCOL.md` section 6) and of footing's first test, on another collection; section 11 gives footing. Nothing is tuned, on the rehearsal either. Baseline: **NL**, how many packages need the candidate.
+Shared neighbours (**SN**), keyword search (**KW**, BM25), text similarity (**TS**, TF-IDF cosine), embeddings (**EM**, `bge-m3` cosine) and **footing**, links only. Formulas and settings are those of the first run (`crates/coanalysis/PROTOCOL.md` section 6) and of footing's first test, on another collection; section 11 gives footing. Nothing is tuned, on the rehearsal either. Baseline: **NL**, how many packages need the candidate (in the first run NL was the product of both numbers of links).
+Second baseline, reported only: **sections**, how many needs lead from the section of `i` to that of the candidate, for each package of the latter. By design it is exactly 0.5 in the main comparison.
 
 ## 6. Measure and labels
-**A** = the chance that the true link scores above a control of its case, ties counting half, averaged over cases. 0.5 is chance. **Gain** = A of the method − A of NL, as in the first run.
+**A** = the chance that the true link scores above a control of its case, ties counting half, averaged over cases. 0.5 is chance. **Gain** = A of the method − A of NL, as in the first run (there over its own NL).
 Six comparisons share 5 % (99.17 % intervals): the gains of the five methods, and A of EM − A of TS. One bootstrap of 9,999 that draws the packages `i` and the needed packages `b` independently, a case counting as often as both its ends were drawn: cases share packages at both ends.
 
 | Label | Rule |
@@ -44,32 +45,31 @@ Six comparisons share 5 % (99.17 % intervals): the gains of the five methods, an
 | **undecided** | anything else |
 | EM **better / worse** than TS | interval above / below 0 |
 
-**Two marks**, given to a method that *predicts*, at the same 99.17 % level:
-- **"may rest on migrations"** if, among packages that dropped no need between the releases, the lower end of the gain is not above 0. (Moving from one library version to the next changes many links at once.)
-- **"may only know the section"** if, with the 20 controls drawn from the section of `b`, the lower end of the gain is not above 0. (A Python package needs Python packages: knowing the section is no discovery.) *Added after the rehearsal, which showed that this is most of the gain. It can only weaken a claim.*
+**One mark**, given to a method that *predicts*, at the same 99.17 % level: **"may rest on migrations"** if, among packages that dropped no need between the releases, the lower end of the gain is not above 0. (Moving from one library version to the next changes many links at once.)
 
-**Also reported, deciding nothing:** different maintainers; without the ten most gained packages; recommended links instead of needs; and, as a user would meet it, the share of all qualifying new needs that are in the first 10 of all packages meeting the conditions, beside "most needed".
+**Also reported, deciding nothing:** the 20 controls of the whole archive closest in popularity, beside *sections*; different maintainers; without the ten most gained packages; recommended links instead of needs; and, as a user would meet it, the share of all qualifying new needs that are in the first 10 of all packages meeting the conditions, beside "most needed"; ties in these lists go by name.
 
-## 7. Checks, passed on the rehearsal before registration, then repeated on the registered data before scoring
-1. **Nothing to find:** the true link changes places with a random member of its set, 1,000 times. The mean A of every method is within 0.005 of 0.5.
-2. **Something to find, links:** needs already present in the older release, with that link removed, against controls chosen as above. SN and footing: lower end of A above 0.55.
-3. **Something to find, text:** the first half of a page against its own second half and those of 20 random pages; repeated lines removed, pages of 40 words or more. KW, TS and EM: lower end of A above 0.55.
-4. **No view of the future:** for a fixed list of cases and controls the scores are the same to the last digit when the newer release is withheld. The scoring code takes only the older one.
-5. **Second reader:** another program, sharing no code, finds the same cases and the same A for SN and TS. In the registered run the cases are compared before scoring and A after it; a difference in A is published and explained, not repaired in silence.
+## 7. Checks, passed on the rehearsal before registration, then repeated on the registered data before any result is shown
+1. **Something to find, links:** needs already present in the older release, with that link removed, against controls chosen as in section 4. SN and footing: lower end of A above 0.55 (95 %).
+2. **Something to find, text:** the first half of a page against its own second half and those of 20 random pages; repeated lines removed, pages of 40 words or more. KW, TS and EM: lower end of A above 0.55 (95 %).
+3. **No view of the future:** scores are made in a folder with neither the newer release nor the key; the scoring program has no way to be given either.
+4. **Second reader:** another program, sharing no code, finds the same cases, valid and closest controls, and the same score of every method for every member of every question. It says only whether they agree.
 
 A failed check stops the run. No check is changed after registration.
 
 ## 8. Order
-Build → rehearse on 11 → 12 → independent review of plan, code and rehearsal → owner approves → register by pushing plan, code and rehearsal together → checks on 12 → 13 → score once → publish whatever it says → independent review of the results → paper.
+Build → rehearse on 11 → 12 → independent review of plan, code and rehearsal → owner approves → register by pushing plan, code and rehearsal together → on 12 → 13: cases → check 4 on them → scores of checks 1 and 2 → those checks → scores of the new links, once → check 4 on them → report → publish whatever it says → independent review of the results → paper.
 
 ## 9. Limits and exposure
-- The rehearsal was seen in full before registration (`results/rehearsal/`). Changed after it: the second mark, and nothing else. No method was changed.
+- **What the rehearsals changed.** The first (`results/rehearsal-1/`) used the controls of the whole archive as the main comparison, as first planned. All five methods passed. An independent review then found that *sections* alone did as well as any method there (A 0.865 against 0.840 for the best), so passing meant little. The main comparison is now the harder one of section 4, with the same labels and the same 0.05. The old one is still reported. Also after it: later alternatives are no cases; a check that no fault could fail was dropped (a random member of a set scores 0.5 on average whatever the scores are); the second reader covers every method and comparison.
+- The second rehearsal (`results/rehearsal/`) was seen in full before registration. No method was changed at any time.
 - A describes these cases against these controls, not how many suggestions from a full list would be right.
+- The interval holds the controls fixed and treats packages as the only source of dependence; maintainers and shared controls add some.
 - Many needs are written by build tools, and a new link can be a new feature, a split or a migration. One ecosystem.
 - Controls may include links that would have been right but nobody recorded: that pushes A down.
 - `bge-m3` was published before Debian 13 but may have read development versions.
 - Seen before this plan: counts for both steps, and the names of the eight packages that gained most needs in each. No method has been scored on the step 12 → 13.
-- Reviewed as a design by two outside models (Codex, Antigravity). Taken up: one bootstrap over both ends, closest instead of banded controls, popularity as baseline, dropping moved binaries, checks 1, 3 and 4 made able to fail, the third label's name. Not taken up: treating checks 2 and 3 as mere diagnostics, since a method that cannot find a known signal gives a result nobody can read.
+- Reviewed as a design by two outside models (Codex, Antigravity). Taken up: one bootstrap over both ends, closest instead of banded controls, popularity as baseline, dropping moved binaries, the third label's name; after the first rehearsal, the harder main comparison. Not taken up: treating checks 1 and 2 as mere diagnostics, since a method that cannot find a known signal gives a result nobody can read.
 
 ## 10. Files and reading
 From `snapshot.debian.org/archive/debian/20261201T000000Z/dists/<release>/main/`, `binary-amd64/Packages.xz` and `i18n/Translation-en.xz` (Debian 11: `.bz2`), SHA-256:
@@ -91,7 +91,7 @@ From `snapshot.debian.org/archive/debian/20261201T000000Z/dists/<release>/main/`
 - Text: the long English description of each binary in name order, paragraphs joined, split into sentences and list items; an item with the same folded words as an earlier one of the page is left out. Folding is that of `crates/coanalysis`.
 - *Dropped a need*: a source that `i` needed in the older release is not needed in the newer one, for whatever reason.
 - Section: the commonest of the binaries, first in the alphabet if tied. Maintainer: that of the first binary.
-- Checks 2 and 3 use 2,000 cases each. In check 2 popularity leaves out the removed link. In check 3 the first half is the first half of the items, the smaller if odd, and controls come from the same 2,000 pages.
+- Checks 1 and 2 use up to 2,000 cases each. In check 1 popularity leaves out the removed link. In check 2 the first half is the first half of the items, the smaller if odd, and controls come from the same 2,000 pages.
 - `bge-m3`, revision `73a15ad29ab604f3bdc31601849a9defe86d563f`, 1,024 numbers; the cosine is rounded to 6 decimals.
 - Random draws: ChaCha20, seeded with SHA-256 of `later-links-1|20261231|<step>|<purpose>`; step `rehearsal` or `run`.
 
@@ -104,9 +104,10 @@ OLD=<Packages>,<Translation-en>   NEW=<Packages>,<Translation-en>   OUT=<folder>
 later-links cases   --old $OLD --new $NEW --step run --out $OUT
 python3 -I second-reader/second_reader.py cases <old Packages> <old Translation-en> <new Packages> $OUT
 later-links vectors --old $OLD --questions $OUT/questions.jsonl --file $OUT/vectors.bin --model <address>
-later-links score   --old $OLD --vectors $OUT/vectors.bin --questions $OUT/questions.jsonl --out $OUT
-later-links checks  --dir $OUT --step run     # checks 1 to 3; shows nothing else
-later-links report  --dir $OUT --step run     # once, only if they pass
-python3 -I second-reader/second_reader.py scores <old Packages> <old Translation-en> $OUT
+later-links score   --old $OLD --vectors $OUT/vectors.bin --questions $OUT/questions.jsonl --part checks --out $OUT
+later-links checks  --dir $OUT --step run     # checks 1 and 2; shows nothing else
+later-links score   --old $OLD --vectors $OUT/vectors.bin --questions $OUT/questions.jsonl --part main --out $OUT
+python3 -I second-reader/second_reader.py scores <old Packages> <old Translation-en> $OUT checks|main
+later-links report  --dir $OUT --step run     # once, only if all agree
 ```
-`questions.jsonl` does not say which member is the true link; `key.jsonl` does, and `score` does not take it. For check 4, `score` runs in a folder that holds neither the newer release nor the key.
+`questions.jsonl` does not say which member is the true link; `key.jsonl` does, and `score` does not take it. For check 3, `score` runs in a folder that holds neither the newer release nor the key.

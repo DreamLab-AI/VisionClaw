@@ -41,6 +41,8 @@ pub struct Release {
     pub soft: Vec<Vec<usize>>,
     /// Pages linked in any way, in either direction.
     pub near: Vec<Vec<usize>>,
+    /// Pages named in a relation field as an alternative that is not the first.
+    pub alternatives: Vec<Vec<usize>>,
     /// Commonest section of the binaries, first by name if tied.
     pub section: Vec<String>,
     /// Maintainer of the first binary.
@@ -242,6 +244,7 @@ impl Release {
         let mut needs = vec![Vec::new(); count];
         let mut soft = vec![Vec::new(); count];
         let mut asked = vec![BTreeSet::new(); count];
+        let mut alternatives = vec![Vec::new(); count];
         let mut maintainer: Vec<Option<String>> = vec![None; count];
         let mut sections = vec![BTreeMap::<String, usize>::new(); count];
         let mut own_names: Vec<BTreeSet<String>> =
@@ -264,6 +267,10 @@ impl Release {
                 ("Enhances", false),
             ] {
                 for entry in record.get(key).iter().flat_map(|v| v.split(',')) {
+                    for later in entry.split('|').skip(1) {
+                        let target = leads.get(package_of(later.trim()));
+                        alternatives[page].extend(target.filter(|&&t| t != page).copied());
+                    }
                     let first = package_of(entry.split('|').next().unwrap_or_default().trim());
                     if hard && !first.is_empty() {
                         asked[page].insert(first.to_owned());
@@ -281,6 +288,7 @@ impl Release {
             .map(|p| [&needs[p][..], &needed_by[p], &soft[p], &soft_by[p]].concat())
             .collect();
         reversed(&mut near);
+        reversed(&mut alternatives);
 
         let units: Vec<Vec<String>> = texts.par_iter().map(|t| units(t)).collect();
         let tokens: Vec<Vec<String>> = units
@@ -316,6 +324,7 @@ impl Release {
             needed_by,
             soft,
             near,
+            alternatives,
             units,
             tokens,
             title_tokens,

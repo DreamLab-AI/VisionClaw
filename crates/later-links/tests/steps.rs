@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use later_links::cases::{Answer, Cases, Question, Set, CONTROLS};
+use later_links::cases::{Answer, Cases, Question, Set, CONTROLS, FEWEST};
 use later_links::meaning::{Model, Vectors};
 use later_links::release::Release;
 use later_links::report::{Label, Results};
@@ -188,7 +188,7 @@ fn vectors(old: &Release) -> Vectors {
     vectors
 }
 
-/// Check 2 rests on this: a known need leaves no trace in the scores.
+/// Check 1 rests on this: a known need leaves no trace in the scores.
 #[test]
 fn a_removed_link_scores_as_if_it_had_never_been() {
     let with = plain();
@@ -230,7 +230,7 @@ fn invented(better: impl Fn(Set, usize, usize) -> f64, dropped: impl Fn(usize) -
     let (mut questions, mut answers, mut scored) = (vec![], vec![], vec![]);
     for set in [
         Set::Main,
-        Set::Section,
+        Set::Archive,
         Set::Soft,
         Set::KnownNeed,
         Set::Halves,
@@ -243,7 +243,7 @@ fn invented(better: impl Fn(Set, usize, usize) -> f64, dropped: impl Fn(usize) -
                         let x = (id * 7_919 + k * 104_729 + m * 1_299_709 + salt) as u64;
                         (x.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / 16_777_216.0
                     };
-                    let checked = !matches!(set, Set::Main | Set::Section | Set::Soft);
+                    let checked = !matches!(set, Set::Main | Set::Archive | Set::Soft);
                     let p = if checked { 0.9 } else { better(set, id, k) };
                     if m == 0 && chance(1) < p {
                         2.0
@@ -292,7 +292,7 @@ impl Outcome {
         let list = |page: &&String| later_links::score::Listed {
             page: (*page).clone(),
             allowed: 100,
-            first: vec![vec!["m0".to_owned()]; 6],
+            first: vec![vec!["m0".to_owned()]; 7],
         };
         pages.iter().map(list).collect()
     }
@@ -300,10 +300,9 @@ impl Outcome {
 
 #[test]
 fn planted_gains_get_their_labels_and_marks() {
-    // SN is better throughout, footing not within a section, TS only where a need was dropped, KW is no better.
-    let better = |set: Set, id: usize, method: usize| match method {
+    // SN is better throughout,  TS only where a need was dropped, KW is no better.
+    let better = |_: Set, id: usize, method: usize| match method {
         1 => 0.8,
-        5 if set != Set::Section => 0.8,
         3 if id.is_multiple_of(2) => 0.9,
         _ => 0.0,
     };
@@ -313,7 +312,7 @@ fn planted_gains_get_their_labels_and_marks() {
     let checks = results.checks().unwrap();
     assert!(checks.pass(), "{}", checks.markdown());
     let report = results.report(&made.lists()).unwrap();
-    let [sn, kw, ts, em, footing] = &report.primary[..] else {
+    let [sn, kw, ts, em, _] = &report.primary[..] else {
         panic!("five methods")
     };
     assert_eq!(
@@ -324,9 +323,6 @@ fn planted_gains_get_their_labels_and_marks() {
         (ts.label, ts.may_rest_on_migrations),
         (Label::Predicts, true)
     );
-    assert_eq!(footing.label, Label::Predicts);
-    let section = |p: &later_links::report::Primary| p.may_only_know_the_section;
-    assert_eq!((section(sn), section(footing)), (false, true));
     assert_ne!(kw.label, Label::Predicts);
     assert_ne!(em.label, Label::Predicts);
     assert_eq!(report.meaning, "worse");
@@ -377,4 +373,79 @@ fn shared_ends_widen_the_interval() {
         report.main.gain[0].interval.width()
     };
     assert!(width(true) > 2.0 * width(false));
+}
+
+/// The controls of a main case are of the section and popularity of the true link; the
+/// case is dropped if there are too few.
+#[test]
+fn main_controls_match_the_true_link() {
+    let run = |others: usize| {
+        let (mut old, mut new) = (plain(), plain());
+        for list in [&mut old, &mut new] {
+            // Section t: the target and `others` more, as unpopular as it.
+            for package in list.iter_mut().skip(70 - others).take(others + 1) {
+                package.2 = "Section: t\n".into();
+            }
+        }
+        set(&mut new, 40, &format!("Depends: {}", name(70)));
+        let old = release(&old);
+        let cases = Cases::new(&old, &release(&new), &seeds());
+        let main = cases.questions.iter().find(|q| q.set == Set::Main).cloned();
+        (old, main)
+    };
+    let (old, main) = run(FEWEST);
+    let main = main.expect("just enough controls");
+    assert_eq!(main.members.len(), FEWEST + 1);
+    let page = |n: &String| old.page(n).unwrap();
+    assert!(main.members.iter().all(|m| old.section[page(m)] == "t"));
+    assert_eq!(run(FEWEST - 1).1, None);
+}
+
+#[test]
+fn a_later_alternative_is_no_new_link() {
+    let counts = became(|old, _| {
+        set(old, 40, &format!("Depends: {} | {}", name(3), name(70)));
+    });
+    assert_eq!(counts, only("dropped: already an alternative"));
+}
+
+/// Planted fault of the review: 95% intervals under the name of 99.17%.
+#[test]
+fn the_family_has_the_wider_intervals() {
+    let mut made = invented(|_, _, m| f64::from(u8::from(m == 1)) / 2.0, |_| false);
+    made.answers
+        .iter_mut()
+        .for_each(|a| a.same_maintainer = false);
+    let seeds = seeds();
+    let results = Results::new(&made.questions, &made.scored, &made.answers, &seeds);
+    let report = results.report(&made.lists()).unwrap();
+    // The same cases on the same draws, at 95%.
+    let same = report
+        .secondary
+        .iter()
+        .find(|c| c.what == "Different maintainers");
+    let ratio = report.main.gain[0].interval.width() / same.unwrap().gain[0].interval.width();
+    assert!(
+        (1.25..1.45).contains(&ratio),
+        "2.64 / 1.96 = 1.35, not {ratio}"
+    );
+}
+
+/// Planted fault of the review: the packages that need are not drawn.
+#[test]
+fn both_ends_widen_the_interval() {
+    let width = |share: usize| {
+        let mut made = invented(
+            |_, id, m| f64::from(u8::from(m == 1 && id % 8 < 4)),
+            |_| false,
+        );
+        for (q, a) in made.questions.iter_mut().zip(&made.answers) {
+            q.page = format!("q{}", if share == 0 { a.id } else { a.id % share });
+        }
+        let seeds = seeds();
+        let results = Results::new(&made.questions, &made.scored, &made.answers, &seeds);
+        let report = results.report(&made.lists()).unwrap();
+        report.main.gain[0].interval.width()
+    };
+    assert!(width(8) > 2.0 * width(0));
 }

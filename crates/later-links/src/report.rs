@@ -14,11 +14,7 @@ use crate::seeds::Seeds;
 
 /// The smallest useful gain.
 pub const USEFUL: f64 = 0.05;
-/// How often check 1 swaps the true link.
-const SWAPS: usize = 1_000;
-/// How far check 1 may be from chance.
-const CHANCE: f64 = 0.005;
-/// What checks 2 and 3 must exceed.
+/// What checks 1 and 2 must exceed.
 const FOUND: f64 = 0.55;
 const NL: usize = 0;
 const TS: usize = 3;
@@ -29,7 +25,7 @@ const EM: usize = 4;
 struct Case {
     page: usize,
     truth: usize,
-    a: [f64; 6],
+    a: [f64; 7],
 }
 
 /// A value with its interval.
@@ -91,8 +87,6 @@ pub struct Primary {
     pub label: Label,
     /// The mark *may rest on migrations*.
     pub may_rest_on_migrations: bool,
-    /// The mark *may only know the section*.
-    pub may_only_know_the_section: bool,
 }
 
 /// One check.
@@ -131,13 +125,15 @@ pub struct Report {
     pub secondary: Vec<Compared>,
     /// Share of the new needs among the first ten, by method, with an interval.
     pub listed: Vec<Estimate>,
+    /// Number of all qualifying new needs.
+    pub new_needs: usize,
     /// Mean number of packages that could be suggested.
     pub allowed: f64,
 }
 
 /// The chance that member `at` scores above another, ties half, by method.
-fn above(scores: &[[f64; 6]], at: usize) -> [f64; 6] {
-    let mut a = [0.0; 6];
+fn above(scores: &[[f64; 7]], at: usize) -> [f64; 7] {
+    let mut a = [0.0; 7];
     for (m, a) in a.iter_mut().enumerate() {
         let mine = scores[at][m];
         for (_, other) in scores.iter().enumerate().filter(|(n, _)| *n != at) {
@@ -276,13 +272,13 @@ impl<'a> Results<'a> {
 
     fn compare(&self, what: &str, cases: &[Case], level: Level) -> Result<Compared, Error> {
         let ends: Vec<(usize, usize)> = cases.iter().map(|c| (c.page, c.truth)).collect();
-        // A of six methods, five gains, and EM − TS, on the same draws.
-        let values: Vec<[f64; 12]> = cases
+        // Every A, the gains over NL, and EM − TS, on the same draws.
+        let values: Vec<[f64; 14]> = cases
             .iter()
             .map(|c| {
                 std::array::from_fn(|k| match k {
-                    0..=5 => c.a[k],
-                    6..=10 => c.a[k - 5] - c.a[NL],
+                    0..=6 => c.a[k],
+                    7..=12 => c.a[k - 6] - c.a[NL],
                     _ => c.a[EM] - c.a[TS],
                 })
             })
@@ -294,45 +290,21 @@ impl<'a> Results<'a> {
             what: what.to_owned(),
             cases: cases.len(),
             ends: [distinct(|c| c.page), distinct(|c| c.truth)],
-            a: all[..6].to_vec(),
-            gain: all[6..11].to_vec(),
-            meaning_over_text: all[11],
+            a: all[..7].to_vec(),
+            gain: all[7..13].to_vec(),
+            meaning_over_text: all[13],
         })
     }
 
-    /// Checks 1 to 3. They tell nothing of the main result: check 1 forgets which member
-    /// was the true link.
+    /// Checks 1 and 2. They need no score of a new link.
     ///
     /// # Errors
     /// If an interval cannot be made.
     pub fn checks(&self) -> Result<Checks, Error> {
-        let main: Vec<&Scored> = self.scored.iter().filter(|s| s.set == Set::Main).collect();
-        let sums: Vec<[f64; 6]> = (0..SWAPS)
-            .into_par_iter()
-            .map(|r| {
-                let mut rng = self.seeds.indexed("swaps", r as u64);
-                let mut sum = [0.0; 6];
-                for s in &main {
-                    let at = rng.gen_range(0..s.members.len() as u32) as usize;
-                    sum.iter_mut()
-                        .zip(above(&s.scores, at))
-                        .for_each(|(s, a)| *s += a);
-                }
-                sum.map(|s| s / main.len() as f64)
-            })
-            .collect();
         let mut checks = Vec::new();
-        for (m, method) in METHODS.iter().enumerate() {
-            let mean = sums.iter().map(|s| s[m]).sum::<f64>() / SWAPS as f64;
-            checks.push(Check {
-                what: format!("1. Nothing to find: {method}, A within {CHANCE} of 0.5"),
-                measured: format!("{mean:.4}"),
-                passes: (mean - 0.5).abs() <= CHANCE,
-            });
-        }
         for (set, name, methods) in [
-            (Set::KnownNeed, "2. A known need", &[1, 5][..]),
-            (Set::Halves, "3. The other half", &[2, 3, 4]),
+            (Set::KnownNeed, "1. A known need", &[1, 5][..]),
+            (Set::Halves, "2. The other half", &[2, 3, 4]),
         ] {
             let cases = self.cases(set, |_| true);
             let found = self.compare(name, &cases, Level::SECONDARY)?;
@@ -361,8 +333,6 @@ impl<'a> Results<'a> {
         let main = self.compare("New needs", &all, family)?;
         let steady = self.cases(Set::Main, |a| !a.dropped_a_need);
         let steady = self.compare("Packages that dropped no need", &steady, family)?;
-        let section = self.cases(Set::Section, |_| true);
-        let section = self.compare("Controls from the same section", &section, family)?;
         let primary: Vec<Primary> = (0..5)
             .map(|g| {
                 let label = Label::of(main.gain[g].interval);
@@ -373,7 +343,6 @@ impl<'a> Results<'a> {
                     method: METHODS[g + 1],
                     label,
                     may_rest_on_migrations: marked(&steady),
-                    may_only_know_the_section: marked(&section),
                 }
             })
             .collect();
@@ -393,8 +362,12 @@ impl<'a> Results<'a> {
         most.sort_unstable_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(y.1)));
         most.truncate(10);
         let most: BTreeSet<&str> = most.into_iter().map(|(_, b)| b).collect();
-        let mut secondary = vec![steady, section];
+        let mut secondary = vec![steady];
         for (what, cases) in [
+            (
+                "Controls from the whole archive",
+                self.cases(Set::Archive, |_| true),
+            ),
             (
                 "Different maintainers",
                 self.cases(Set::Main, |a| !a.same_maintainer),
@@ -413,21 +386,23 @@ impl<'a> Results<'a> {
             }
         }
         let by_page: HashMap<&str, &Listed> = lists.iter().map(|l| (l.page.as_str(), l)).collect();
-        let hits: Vec<[f64; 6]> = self
+        let hits: Vec<[f64; 7]> = self
             .questions
             .iter()
-            .filter(|q| q.set == Set::Main)
+            .filter(|q| q.set == Set::Archive)
             .map(|q| {
-                let truth = &self.answers[&(Set::Main, q.id)].truth;
+                let truth = &self.answers[&(Set::Archive, q.id)].truth;
                 let list = by_page[q.page.as_str()];
                 std::array::from_fn(|m| f64::from(u8::from(list.first[m].contains(truth))))
             })
             .collect();
-        let ends: Vec<(usize, usize)> = all.iter().map(|c| (c.page, c.truth)).collect();
+        let every = self.cases(Set::Archive, |_| true);
+        let ends: Vec<(usize, usize)> = every.iter().map(|c| (c.page, c.truth)).collect();
         Ok(Report {
             primary,
             meaning,
             secondary,
+            new_needs: hits.len(),
             listed: self.bootstrap(&ends, &hits, Level::SECONDARY)?.to_vec(),
             allowed: lists.iter().map(|l| l.allowed as f64).sum::<f64>() / lists.len() as f64,
             main,
@@ -463,7 +438,7 @@ impl Report {
         let m = &self.main;
         let _ = writeln!(
             out,
-            "{} new needs of {} packages for {} others. A of NL, popularity alone: {:.3}. Intervals 99.17%.\n",
+            "{} new needs of {} packages for {} others. Controls from the same section, equally popular. A of NL, popularity alone: {:.3}. Intervals 99.17%.\n",
             m.cases, m.ends[0], m.ends[1], m.a[NL].value
         );
         out.push_str(
@@ -475,11 +450,10 @@ impl Report {
                 Label::NoUsefulGain => "no useful gain",
                 Label::Undecided => "undecided",
             };
-            let mark = match (p.may_rest_on_migrations, p.may_only_know_the_section) {
-                (false, false) => "none",
-                (true, false) => "may rest on migrations",
-                (false, true) => "may only know the section",
-                (true, true) => "may rest on migrations; may only know the section",
+            let mark = if p.may_rest_on_migrations {
+                "may rest on migrations"
+            } else {
+                "none"
             };
             let _ = writeln!(
                 out,
@@ -495,7 +469,7 @@ impl Report {
             estimate(&m.meaning_over_text),
             self.meaning
         );
-        out.push_str("Gains over popularity. The first two rows have 99.17% intervals and decide the marks; the others 95%.\n\n| Cases | Number | A of NL | SN | KW | TS | EM | footing | EM − TS |\n|---|---|---|---|---|---|---|---|---|\n");
+        out.push_str("Gains over popularity. The first row has 99.17% intervals and decides the mark; the others 95%. *Sections* is the baseline that knows sections alone.\n\n| Cases | Number | A of NL | SN | KW | TS | EM | footing | sections | EM − TS |\n|---|---|---|---|---|---|---|---|---|---|\n");
         for c in &self.secondary {
             let gains: Vec<String> = c.gain.iter().map(estimate).collect();
             let _ = writeln!(
@@ -510,8 +484,8 @@ impl Report {
         }
         let _ = writeln!(
             out,
-            "\nShare of the new needs in the first ten of all packages that could be suggested, {:.0} on average, 95%:\n\n| Method | In the first ten |\n|---|---|",
-            self.allowed
+            "\nShare of all {} qualifying new needs in the first ten of all packages that could be suggested, {:.0} on average, 95%:\n\n| Method | In the first ten |\n|---|---|",
+            self.new_needs, self.allowed
         );
         for (method, e) in METHODS.iter().zip(&self.listed) {
             let [v, l, u] = [e.value, e.interval.lower, e.interval.upper].map(|x| 100.0 * x);
