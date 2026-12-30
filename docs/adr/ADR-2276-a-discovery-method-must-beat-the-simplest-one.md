@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: a3291d6750918f1d3bec737119b485e3c6b3673b
+verified_commit: f265f3931af44542715347f1440855d88d79b56a
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -141,3 +141,6 @@ Read again at `a3291d675` on 30 December 2026: the rules of the screen by langua
 their last commit, and were pushed once; six hours later the screen was frozen (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-freeze.json`).
 No list of this screen had been made when the rules were pushed. The screen then ran once and is complete. Both models passed the gates; SN, KW and
 TS have the label "clears the minimum gain (models only)", without the mark. This orders what may be worth a review by people and nothing else. Nothing of this counts toward points 3, 5 or 8, and no person has judged anything.
+
+Read again at `f265f3931` on 30 December 2026, after the screen was complete: the draft of rules for people gained one dated sentence, that the
+screen's report has published sizes and overlaps of lists of 100. The draft is still not registered, and this record is not amended.
