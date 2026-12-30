@@ -1,0 +1,25 @@
+     0  NL scores differ
+     0  SN scores differ
+     0  KW scores differ
+     0  TS scores differ
+     0  EM scores differ
+     0  footing scores differ
+     0  sections scores differ
+     0  maintainers scores differ
+     0  A of NL differs (known_need)
+     0  A of SN differs (known_need)
+     0  A of KW differs (known_need)
+     0  A of TS differs (known_need)
+     0  A of EM differs (known_need)
+     0  A of footing differs (known_need)
+     0  A of sections differs (known_need)
+     0  A of maintainers differs (known_need)
+     0  A of NL differs (halves)
+     0  A of SN differs (halves)
+     0  A of KW differs (halves)
+     0  A of TS differs (halves)
+     0  A of EM differs (halves)
+     0  A of footing differs (halves)
+     0  A of sections differs (halves)
+     0  A of maintainers differs (halves)
+AGREES

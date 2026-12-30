@@ -1,0 +1,19 @@
+{
+  "cases": 2262,
+  "dropped from Main: too few controls": 465,
+  "dropped from Soft: too few controls": 147,
+  "dropped: already an alternative": 12,
+  "dropped: already implied": 4416,
+  "dropped: another version": 602,
+  "dropped: names nest": 26,
+  "dropped: only moved to another source": 116,
+  "dropped: the text names it": 35,
+  "new needs between packages of both releases": 7469,
+  "packages in the newer release": 34169,
+  "packages in the older release": 30733,
+  "questions: Archive": 2262,
+  "questions: Halves": 2000,
+  "questions: KnownNeed": 2000,
+  "questions: Main": 1797,
+  "questions: Soft": 957
+}
