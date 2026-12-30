@@ -127,8 +127,8 @@ fn seen(mut options: Options) -> Result<ExitCode, Failure> {
         crates_dir().join("coanalysis/results/coanalysis-1/report.json")
     };
     options.end()?;
-    let report = std::fs::read_to_string(&report)
-        .map_err(|e| format!("{}: {e}", report.display()))?;
+    let report =
+        std::fs::read_to_string(&report).map_err(|e| format!("{}: {e}", report.display()))?;
     let seen = Seen::of_the_recovery(&recovery, &report, extra.as_deref())?;
     seen.save(&out)?;
     println!(
