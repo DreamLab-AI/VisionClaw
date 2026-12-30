@@ -97,9 +97,12 @@ export const BREATHE_MIN_ALPHA = 0.05;
  * trough, where the line has lost `depth` of its strength, but never what keeps
  * it visible. Written once for the shader and the tests, as `fadeAlphaWith`.
  */
-export function breatheAlphaWith<N, B>(o: ScalarOps<N, B>, alpha: N, depth: N, swell: N): N {
+export function breatheAlphaWith<N, B>(o: ScalarOps<N, B>, alpha: N, depth: N, swell: N, density: N = o.lit(1)): N {
   const floor = o.select(o.gt(alpha, o.lit(BREATHE_MIN_ALPHA)), o.lit(BREATHE_MIN_ALPHA), alpha);
-  return o.max(o.mul(alpha, o.sub(o.lit(1), o.mul(o.clamp01(depth), swell))), floor);
+  // Interpolate to the bounded trough. Clamping each frame would hold
+  // moderately faint edges at their minimum for much of the cycle.
+  const trough = o.max(o.mul(alpha, o.sub(o.lit(1), o.clamp01(depth))), floor);
+  return o.mul(density, o.add(alpha, o.mul(o.sub(trough, alpha), swell)));
 }
 
 /** Weight at which an edge reaches `maxWidthPx` (the tube mapping's 2× cap, squared). */

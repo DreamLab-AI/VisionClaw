@@ -57,6 +57,7 @@ export interface OverviewEdgeUniforms {
   uFadeFar: { value: number };
   uMinOpacity: { value: number };
   uOpacity: { value: number };
+  uDensityScale: { value: number };
   uTime: { value: number };
   uBreathePeriod: { value: number };
   uBreatheDepth: { value: number };
@@ -79,13 +80,14 @@ export function createOverviewEdgeUniforms(v: OverviewEdgeUniformValues): Overvi
     uFadeFar: { value: v.fadeFarPx },
     uMinOpacity: { value: v.minOpacity },
     uOpacity: { value: v.opacity },
+    uDensityScale: { value: 1 },
     // Slow breathe, matching the XR ribbons (edge_flow_common.gdshaderinc): the
-    // whole edge network swells and fades on a 36 s cosine, dipping by
+    // whole edge network swells and fades on a one-minute cosine, dipping by
     // breatheDepth at the trough. Time is fed by OverviewEdgeLines each frame.
     // breatheAlphaWith keeps the faintest lines visible through the trough.
     // Not reduced-motion gated: it is a brightness change, nothing travels.
     uTime: { value: 0 },
-    uBreathePeriod: { value: 36 },
+    uBreathePeriod: { value: 60 },
     uBreatheDepth: { value: 0.8 },
     uGreyOpacity: { value: v.greyoutOpacity },
     uDashed: { value: v.dashed },
@@ -142,9 +144,10 @@ export async function createTslOverviewEdgeMaterial(
     fadeFar: uniform(150).onRenderUpdate(() => uniforms.uFadeFar.value),
     minOpacity: uniform(0.25).onRenderUpdate(() => uniforms.uMinOpacity.value),
     opacity: uniform(1).onRenderUpdate(() => uniforms.uOpacity.value),
+    densityScale: uniform(1).onRenderUpdate(() => uniforms.uDensityScale.value),
     time: uniform(0).onRenderUpdate(() => uniforms.uTime.value),
-    breathePeriod: uniform(36).onRenderUpdate(() => uniforms.uBreathePeriod.value),
-    breatheDepth: uniform(0.8).onRenderUpdate(() => uniforms.uBreatheDepth.value),
+    breathePeriod: uniform(uniforms.uBreathePeriod.value).onRenderUpdate(() => uniforms.uBreathePeriod.value),
+    breatheDepth: uniform(uniforms.uBreatheDepth.value).onRenderUpdate(() => uniforms.uBreatheDepth.value),
     grey: uniform(0.1).onRenderUpdate(() => uniforms.uGreyOpacity.value),
     dashed: uniform(0).onRenderUpdate(() => uniforms.uDashed.value),
     dash: uniform(1).onRenderUpdate(() => uniforms.uDash.value),
@@ -207,7 +210,8 @@ export async function createTslOverviewEdgeMaterial(
       const alpha = fade.mul(u.opacity).toVar();
       // swell = 0.5 - 0.5*cos(2*pi*t/period): 0 at the peak, 1 at the trough.
       const swell = float(0.5).sub(float(0.5).mul(cos(float(6.28318531).mul(u.time).div(max(u.breathePeriod, 0.001)))));
-      alpha.assign(breatheAlphaWith(tslScalarOps(T), alpha, u.breatheDepth, swell));
+      // Apply density after the envelope so a crowded view can still breathe.
+      alpha.assign(breatheAlphaWith(tslScalarOps(T), alpha, u.breatheDepth, swell, u.densityScale));
       If(greyed, () => { alpha.assign(min(alpha, u.grey)); });
       If(emph, () => { alpha.assign(1); });
       // Last: the user switched this relation off, so a hovered end does not bring it back.

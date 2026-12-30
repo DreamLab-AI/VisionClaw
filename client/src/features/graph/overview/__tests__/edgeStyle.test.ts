@@ -122,6 +122,13 @@ describe('breatheAlphaWith', () => {
     expect(at(0.6, 0)).toBeCloseTo(0.6, 9);
     expect(at(0.6, 1)).toBeCloseTo(0.12, 9);
   });
+  it('keeps moving in dense views and reaches the floor only at the trough', () => {
+    const dense = (swell: number) => breatheAlphaWith(numberOps, 0.1, 0.8, swell, 0.2);
+    expect(dense(0)).toBeCloseTo(0.02);
+    expect(dense(0.5)).toBeCloseTo(0.015);
+    expect(dense(1)).toBeCloseTo(0.01);
+    expect(dense(0.9)).toBeGreaterThan(dense(1));
+  });
   it('never takes a line below the floor, nor raises one that starts below it', () => {
     for (const swell of [0, 0.25, 0.5, 0.75, 1]) {
       expect(at(0.1, swell)).toBeGreaterThanOrEqual(BREATHE_MIN_ALPHA);

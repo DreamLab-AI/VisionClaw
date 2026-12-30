@@ -12,9 +12,6 @@ const FOCUS_WORLD_DIAMETER: float = 0.18
 const HOVER_COLOR := Color(0.4, 0.9, 0.94, 0.88)
 const GRAB_COLOR := Color(1.0, 0.72, 0.32, 0.95)
 
-## The most of its brightness and its alpha a link loses as it breathes.
-const BREATHE_DEPTH := 0.25
-
 var _scene: Node3D
 var _focus: MeshInstance3D
 var _focus_material: ShaderMaterial
@@ -26,6 +23,7 @@ var _over_room: bool = false
 var _node_materials: Array[Material] = []
 var _node_meshes: Array[MultiMeshInstance3D] = []
 var _edge_material: ShaderMaterial
+var _edge_breathe_depth: float
 var _halo_mesh: MultiMeshInstance3D      # NodesHaloMulti (camera-facing halo quads)
 var _halo_material: ShaderMaterial
 var _eye_candy: Node3D                   # EyeCandy: the budgeted visual extras (eye_candy.gd)
@@ -50,6 +48,7 @@ func _ready() -> void:
     var edge_mesh: MultiMeshInstance3D = _scene.get_node_or_null("GraphRoot/EdgesMulti")
     if edge_mesh != null and edge_mesh.material_override is ShaderMaterial:
         _edge_material = edge_mesh.material_override.duplicate(true) as ShaderMaterial
+        _edge_breathe_depth = float(_edge_material.get_shader_parameter("breathe_depth"))
         edge_mesh.material_override = _edge_material
     var floor_mesh := PlaneMesh.new()
     floor_mesh.size = Vector2(200.0, 200.0)
@@ -205,14 +204,13 @@ func set_over_room(on: bool) -> void:
     (get_node("SpatialFloor") as MeshInstance3D).visible = not _low_cost and not on
     _apply_link_strength()
 
-# Links are faint by design against the dark sky; over a room they would be gone. They swell
-# and fade a little together, never so far that one looks like it is not there.
+# Links are faint by design against the dark sky; over a room they would be gone.
 func _apply_link_strength() -> void:
     if _edge_material == null:
         return
     var alpha: float = 0.09 if _low_cost else 0.16
     _edge_material.set_shader_parameter("base_alpha", 0.75 if _over_room else alpha)
-    _edge_material.set_shader_parameter("breathe_depth", 0.0 if _reduced_motion else BREATHE_DEPTH)
+    _edge_material.set_shader_parameter("breathe_depth", 0.0 if _reduced_motion else _edge_breathe_depth)
 
 func _on_visual_control(action: String) -> void:
     if action.begins_with("visual_motion:"):
