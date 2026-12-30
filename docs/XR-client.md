@@ -371,9 +371,9 @@ can't click a control behind them.
 Backend resolution is env-overridable (`graph_scene.gd:65-71`,
 `_connect_from_env` at 1123): `XR_BACKEND_WS` (default `ws://localhost:4000`) is
 the base; two well-known paths are appended — graph stream `/wss`, presence
-`/ws/presence`. On the working desktop path the client runs on HP-Desktop and
+`/ws/presence`. On the working desktop path the client runs on the test workstation (an HP, "the HP" below) and
 points at the LAN backend `ws://<backend-host>:4000` **directly** (on the HP, `ws://<backend-direct>:4000`, the backend's address on the direct link). nginx `:3001` now also upgrades `/ws/presence` (verified 2026-11-06), but it is the only route to Codescape, so the live launch sets `XR_CODESCAPE_WS=ws://<backend-direct>:3001` for Codescape alone. "localhost:4000" is reached
-over a reverse SSH tunnel from HP-Desktop to the backend host. The Rust
+over a reverse SSH tunnel from the test workstation to the backend host. The Rust
 `BinaryProtocolClient` owns the wire; GDScript only supplies URLs/credentials and
 pumps the inbox each frame (`graph_scene.gd:65-66`). The graph socket connects to
 the **plain URL** (no credential ever enters it) and authenticates with NIP-98 minted over that same URL — `connect_to_url(url, nostr_secret_hex)` takes no token
@@ -414,8 +414,8 @@ except a server that is busy or saw the answer too late, which is tried again li
 
 ### Deploy ceremony (desktop OpenXR)
 The verified way onto a headset today is not the APK — it is the Compatibility
-renderer on native X11 driving SteamVR (README line 81). HP-Desktop is reached
-via `ssh john@<render-host>` (the 25G rail; gap-close evidence line 14). Launch is a
+renderer on native X11 driving SteamVR (README line 81). The test workstation is reached
+via `ssh <user>@<render-host>` (the 25G rail; gap-close evidence line 14). Launch is a
 foreground process:
 ```
 XR_BACKEND_WS=ws://<backend-host>:4000 XR_NOSTR_SECRET=<hex> \

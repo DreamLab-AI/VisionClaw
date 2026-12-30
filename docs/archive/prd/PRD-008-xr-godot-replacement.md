@@ -619,7 +619,7 @@ stay out of scope (Quest 3 has no eye/face hardware). Per-item tiers and evidenc
 **First-ever working headset render of the Godot XR client** — both eyes, live
 interaction, live physics. The vehicle is an **HTC VIVE Pro on desktop OpenXR /
 SteamVR (not a Quest 3)**, the validation target ADR-136 accepted on 2026-08-20.
-Ran on HP-Desktop (`ssh john@<render-host>`), native X11 (XFCE session), SteamVR.
+Ran on the test workstation (`ssh <user>@<render-host>`), native X11 (XFCE session), SteamVR.
 
 **Working stack (the only combination that renders):**
 

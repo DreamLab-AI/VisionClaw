@@ -130,7 +130,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--engine',choices=['kyutai','nemotron35'],required=True)
     p.add_argument('--corpus',default='/tmp/stt-corpus')
-    p.add_argument('--url',default='http://172.21.0.7:8080')
+    p.add_argument('--url',default='http://localhost:8080')
     p.add_argument('--lookahead',type=int,default=3)
     p.add_argument('--limit',type=int,default=12)
     p.add_argument('--output',required=True)

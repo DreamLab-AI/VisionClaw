@@ -517,8 +517,9 @@ entails 23,300 pairs, so it cannot pass vacuously) and three `#[ignore]`d
 diagnostics. See ADR-2113 § Verification.
 A validation **error** refuses the build and writes nothing.
 
-`--with-rvdb` embeds via Xinference (`bge-small-en-v1.5`, 384 dimensions,
-`--embed-endpoint` or `VAULT_EMBED_ENDPOINT`). The embedder is locked: a vector
+`--with-rvdb` embeds via Xinference (`bge-small-en-v1.5`, 384 dimensions), by
+default at `http://localhost:9997/v1/embeddings`; `--embed-endpoint` or
+`VAULT_EMBED_ENDPOINT` names another. The embedder is locked: a vector
 of the wrong width is an error, not a quietly wrong answer. Loom's
 `build-concept-records` / `stage_corpus` remain the canonical Postgres write
 path; the `.rvdb` file is the portable form.

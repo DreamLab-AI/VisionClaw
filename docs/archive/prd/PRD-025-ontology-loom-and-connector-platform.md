@@ -101,7 +101,7 @@ This PRD closes both gaps with **one** architectural move: name the missing owne
 > sidecar*; the corpus snapshots it publishes are *Loom generations*.
 
 The **Loom is a first-class VisionFlow node** — a peer of VisionClaw, agentbox, and the
-published site — defined by a **role with a stable façade contract**, of which HP-Desktop is
+published site — defined by a **role with a stable façade contract**, of which the test workstation is
 the *reference deployment* and which is **host-portable**. It has two deliberately separable
 facets:
 
@@ -160,7 +160,7 @@ binding constraint — never the word "ALL"):
 |---|---|---|---|---|---|---|---|---|
 | 1 | `static-cloud` | narrativegoldmine.com artifacts (page JSON incl. `inferredSuperClasses`, scaffold-index v1, prose-index v1, `ontology.ttl` + `ontology-inferred.ttl`, NGG1 tiers) — a Loom-published generation | HTTPS GET, CORS-open | ms reads | batch-CI (per corpus push) | anonymous | any HTTP consumer, anywhere | ✅ (contract formalised by WS-A/WS-B) |
 | 2 | `live-lan` | VisionClaw HTTP (`discover` anon / `sparql` clamped power_user / `inferred` / `state-at`) + agentbox ontology-bridge MCP + in-process `@agentbox/ontology-retrieval` | HTTP JSON / MCP / in-process | fast-lan | live (`graphUpdated` push) | anon reads / NIP-98 power surfaces | in-container agents + LAN | ✅ |
-| 3 | `external-reasoner` (slow-llm) | HP-Desktop Loom deployment: distillation provider producing signed distilled summaries | pull-worker job queue (this PRD) | slow-llm, 10 s–10 min | Loom generation (sha-pinned) | strict NIP-98 + signed envelopes | **N=1 provider today (HP)** | ◐ (retrieval stack deployed; job layer = this PRD) |
+| 3 | `external-reasoner` (slow-llm) | Test workstation Loom deployment: distillation provider producing signed distilled summaries | pull-worker job queue (this PRD) | slow-llm, 10 s–10 min | Loom generation (sha-pinned) | strict NIP-98 + signed envelopes | **N=1 provider today (HP)** | ◐ (retrieval stack deployed; job layer = this PRD) |
 
 **"Platform" is earned, not declared.** Class 3 generalises to any second provider via the
 distillation backend seam, but the **platform claim is deferred until a second provider

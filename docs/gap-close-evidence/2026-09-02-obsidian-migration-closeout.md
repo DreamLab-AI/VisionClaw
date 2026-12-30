@@ -37,7 +37,7 @@ tests; `--check` clean on both corpora. Rust: workspace check clean, 1,125
 lib tests, one inherited failure. Client: `tsc` clean, vitest 68 files / 758.
 Pipeline: 58 pytest, `parse_corpus` public count 8,433 (the pre-split baseline).
 
-Headset (VIVE Pro on HP-Desktop): client resynced from `main`, gdext rebuilt
+Headset (VIVE Pro on the test workstation): client resynced from `main`, gdext rebuilt
 (218 tests), full suite restart; OpenXR FOCUSED at 90 fps, topology 2,467
 nodes / positions 13,165. Multi-client drag verified from the server side
 (3,268 drag updates on `Ethereum`, pinned 360 units from start). Recordings:
@@ -89,3 +89,5 @@ reference; hard positional clamp and connected-only AABB in the GPU kernel.
 `./agentbox.sh rebuild` on the host (bakes Rune, the new entrypoint and the
 agent-events fixes); optionally archive `jjohare/logseq`; open the host
 checkout's `visionGraph/knowledge` in desktop Obsidian.
+
+**Name removed.** The name of the machine with the headset was removed from this record later; "test workstation" stands in its place. Nothing else was changed.
