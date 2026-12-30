@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 196987e716e60e7fe2b5cd36fdaa2734560ff9ff
-verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
+verified_commit: e3d52ae2d8735182fec7e812aaba2ad8c9c8be7a
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
@@ -118,10 +118,14 @@ Read again at `7ed7f877a` on 29 December 2026: one sentence of the note in `PROT
 new sum differ, the old one held back every part that is not 0, and the total; an overflow did not always change the result, and never was
 less held back. The report, its labels and this record's reading of them are unchanged.
 
-**Rules of the blind review, 30 December 2026** (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`, read at `196987e71`). The rules for
-the blind review of missing links, kind (c), are written, with a kit in `crates/coanalysis/src/review/` that was tried on made-up
-data only. No list exists, and nobody has reviewed anything. Six decisions in the rules are the owner's, and nothing real can
-start without them. The review compares the five simple methods with each other and with random pairs, so no method can pass
-point 3 in it: it finds which one sets the bar. It needs a tie-break and takes the conservative one of point 8. Pairs that follow
-from recorded links by the rules of `PROTOCOL.md` 4.3 are left out beforehand and not reported as D2; reviewers can still judge a pair to be D2.
-D5 is not judged. PROTOCOL.md and the report of `coanalysis-1` are unchanged.
+**A screen by language models, and a draft for people, 30 December 2026** (both read at `e3d52ae2d`). The owner decided that an
+automatic review runs first, small and directional. It is **registered separately**, as `coanalysis-model-screen-1`
+(`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`): two models of one maker judge the first pairs of SN, KW, TS and NL, matched random
+pairs and recorded links. **It is not the review of point 3**, and it counts for neither point 5 nor point 8. No method,
+candidate or interface is promoted by it, whatever it shows. NM is not judged, a departure from point 2. Its kit was
+tried on made-up data only; no list of the corpus exists, and no model was asked about it.
+
+The rules for a review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a **draft and not registered**: nothing may
+be prepared under them. A review of their first text found faults that are now mended in the text; the kit for them must be built anew. They need the
+owner's decisions, and an amendment of point 3, which names a page bootstrap: on lists of 150 pairs that interval is about
+three times too wide in variance. **This record is not amended here.** PROTOCOL.md and the report of `coanalysis-1` are unchanged.
