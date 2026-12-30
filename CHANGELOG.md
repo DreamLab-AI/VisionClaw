@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: the backup tool names the runs it passes over
+
+- `visionclaw-backup backup` prints a warning for each folder of a run that it neither counts nor removes, with the reason: no
+  manifest, one that cannot be read, a missing or cut-off file, or a date later than the new run. The exit status does not change.
+  Look at each before you delete it: it can be a good backup, made at the same time or by `scripts/backup-sqlite.sh`.
+- **Never give `visionclaw-backup` and `scripts/backup-sqlite.sh` the same destination.** The script's rotation deletes the oldest
+  folders whose names begin with `20`, whatever they hold, and so the runs of the tool. Both guides now say so.
+- A run whose manifest names a file outside its own folder no longer counts as one to keep, and is not removed.
+
 ### 2026-12-29: the backup tool refuses an empty store and mixed sources
 
 - **An Oxigraph store or checkpoint without statements is refused** by `visionclaw-backup backup`: exit 1, nothing published, no
