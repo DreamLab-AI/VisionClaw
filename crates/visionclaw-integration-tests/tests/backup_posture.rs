@@ -694,3 +694,261 @@ fn the_secrets_backup_passes_its_own_test() {
         .expect("run test-backup-secrets.sh");
     assert!(out.status.success(), "{}", stderr(&out));
 }
+
+/// A folder in `root` with these files, each of one line.
+fn make_dir(root: &Path, name: &str, files: &[(&str, &str)]) {
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).expect("create folder");
+    for (file, text) in files {
+        std::fs::write(dir.join(file), format!("{text}\n")).expect("write file");
+    }
+}
+
+/// The file that this script writes at the end of a run.
+const OWN: &[(&str, &str)] = &[("MANIFEST.txt", "backup_utc=20200101T000000Z")];
+
+/// The names in `root`, sorted.
+fn names(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root)
+        .expect("backup root exists")
+        .map(|e| e.expect("entry").file_name().into_string().expect("UTF-8"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A `PATH` on which `date` always gives the same second.
+fn path_with_stopped_clock(scratch: &Path, stamp: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = scratch.join("bin");
+    std::fs::create_dir_all(&bin).expect("create bin");
+    let date = bin.join("date");
+    std::fs::write(&date, format!("#!/bin/sh\necho {stamp}\n")).expect("write date");
+    std::fs::set_permissions(&date, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").expect("PATH is set")
+    )
+}
+
+/// In a destination shared with `visionclaw-backup` the rotation removed the runs of that tool.
+#[test]
+fn rotation_removes_only_the_scripts_own_runs() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-shared");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    let others: [(&str, &[(&str, &str)]); 4] = [
+        ("20200101T000000Z", &[("manifest.json", "{}")]),
+        ("20200102T000000Z", &[]),
+        ("2020 holiday\nERROR: forged", &[("photo", "x")]),
+        // A file of the same name that this script did not write.
+        ("20200103T000000Z", &[("MANIFEST.txt", "Main-Class: x")]),
+    ];
+    for (name, files) in others {
+        make_dir(&backups, name, files);
+    }
+    for name in [
+        "20200201T000000Z",
+        "20200202T000000Z copy of\nmonday",
+        "20200203T000000Z",
+    ] {
+        make_dir(&backups, name, OWN);
+    }
+
+    let out = run_backup(&data, &backups, &[("KEEP", "2")]);
+    let log = stderr(&out);
+    assert!(out.status.success(), "{log}");
+    let left = names(&backups);
+    assert_eq!(left.len(), 6, "{left:?}");
+    for (name, _) in others {
+        assert!(left.iter().any(|n| n == name), "{name:?} is gone: {left:?}");
+    }
+    assert!(left.iter().any(|n| n == "20200203T000000Z"), "{left:?}");
+    assert_eq!(
+        log.matches("not counted, no MANIFEST.txt").count(),
+        4,
+        "{log}"
+    );
+    assert!(!log.lines().any(|l| l.starts_with("ERROR")), "{log}");
+}
+
+#[test]
+fn rotation_works_where_the_backup_root_is_a_link() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-link");
+    let data = scratch.path().join("data");
+    let real = scratch.path().join("real folder");
+    seed_data_dir(&data, &[]);
+    for name in ["20200201T000000Z", "20200202T000000Z"] {
+        make_dir(&real, name, OWN);
+    }
+    let link = scratch.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).expect("link");
+    let out = run_backup(&data, &link, &[("KEEP", "1")]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let left = names(&real);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(real.join(&left[0]).join("settings.sqlite3").is_file());
+}
+
+/// A failed run has no MANIFEST.txt, so the rotation would never remove its folder.
+#[test]
+fn a_failed_run_removes_its_own_folder_and_no_other() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-failed");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &["kpi.sqlite3"]);
+    // Fails after other databases were copied, at the restore check.
+    make_db(&data.join("kpi.sqlite3"), &["unrelated_table"]);
+    make_dir(&backups, "20200101T000000Z", &[("manifest.json", "{}")]);
+    make_dir(&backups, "20200201T000000Z", OWN);
+    let before = names(&backups);
+    let out = run_backup(&data, &backups, &[("KEEP", "1")]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(names(&backups), before);
+}
+
+/// The second run wrote into the folder of the first, and removed it when it failed.
+#[test]
+fn a_second_run_in_the_same_second_leaves_the_first_alone() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-second");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    let stamp = "20301230T000000Z";
+    let path = path_with_stopped_clock(scratch.path(), stamp);
+    // Without a MANIFEST.txt, as while the first run is at work.
+    make_dir(&backups, stamp, &[("settings.sqlite3", "of the first run")]);
+    let empty = scratch.path().join("empty");
+    std::fs::create_dir(&empty).expect("create folder");
+    for source in [&data, &empty] {
+        let out = run_backup(source, &backups, &[("PATH", &path)]);
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        assert!(stderr(&out).contains("same second"), "{}", stderr(&out));
+        let first = backups.join(stamp);
+        assert_eq!(names(&first), ["settings.sqlite3"]);
+        let text = std::fs::read_to_string(first.join("settings.sqlite3")).expect("read");
+        assert_eq!(text, "of the first run\n");
+    }
+}
+
+/// The folder that a failing run removes is the one it made, not one that took its place.
+#[test]
+fn a_failed_run_does_not_remove_a_folder_that_took_the_place_of_its_own() {
+    require_tools!();
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("rotation-replaced");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    let stamp = "20301230T000000Z";
+    let path = path_with_stopped_clock(scratch.path(), stamp);
+    // A `sqlite3` that puts another folder in the place of the run's, and fails.
+    let dest = backups.join(stamp);
+    let sqlite = scratch.path().join("bin/sqlite3");
+    std::fs::write(
+        &sqlite,
+        format!(
+            "#!/bin/sh\n[ -e '{0}/theirs' ] || {{ mv '{0}' '{0}.moved' && mkdir '{0}' && : > '{0}/theirs'; }}\nexit 1\n",
+            dest.display()
+        ),
+    )
+    .expect("write sqlite3");
+    std::fs::set_permissions(&sqlite, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let out = run_backup(&data, &backups, &[("PATH", &path)]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert_eq!(names(&dest), ["theirs"], "{}", stderr(&out));
+}
+
+/// Runs dated in the future, left by a wrong clock, took the places of the new one.
+#[test]
+fn runs_dated_later_do_not_push_out_the_new_one() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-later");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    for name in [
+        "20200101T000000Z",
+        "20200102T000000Z",
+        "20980101T000000Z",
+        "20990101T000000Z",
+    ] {
+        make_dir(&backups, name, OWN);
+    }
+    let out = run_backup(&data, &backups, &[("KEEP", "2")]);
+    let log = stderr(&out);
+    assert!(out.status.success(), "{log}");
+    let left = names(&backups);
+    assert_eq!(left.len(), 4, "{left:?}");
+    assert_eq!(left[0], "20200102T000000Z");
+    assert!(backups.join(&left[1]).join("settings.sqlite3").is_file());
+    assert_eq!(left[2..], ["20980101T000000Z", "20990101T000000Z"]);
+    assert_eq!(log.matches("dated later than this run").count(), 2, "{log}");
+}
+
+/// `KEEP=0` removed every run, also the one just made; 2 to the power of 64 is 0 to the shell.
+#[test]
+fn a_keep_that_is_no_number_from_1_is_refused_before_anything_is_written() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-keep");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    make_dir(&backups, "20200101T000000Z", OWN);
+    for keep in [
+        "0",
+        "-1",
+        "014",
+        "ten",
+        "2 ",
+        "2\nERROR: forged",
+        "18446744073709551616",
+    ] {
+        let out = run_backup(&data, &backups, &[("KEEP", keep)]);
+        let log = stderr(&out);
+        assert_eq!(out.status.code(), Some(1), "{keep:?}: {log}");
+        assert!(log.contains("KEEP must be a whole number"), "{log}");
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert_eq!(names(&backups), ["20200101T000000Z"], "{keep:?}");
+    }
+    // Empty is the default, as before.
+    for keep in ["", "999999999"] {
+        let _ = std::fs::remove_dir_all(&backups);
+        let out = run_backup(&data, &backups, &[("KEEP", keep)]);
+        assert!(out.status.success(), "{keep:?}: {}", stderr(&out));
+        only_backup_dir(&backups);
+    }
+}
+
+/// Reading a pipe that nobody writes to would never end.
+#[test]
+fn a_pipe_as_manifest_does_not_stop_the_rotation() {
+    require_tools!();
+    let scratch = Scratch::new("rotation-pipe");
+    let data = scratch.path().join("data");
+    let backups = scratch.path().join("backups");
+    seed_data_dir(&data, &[]);
+    make_dir(&backups, "20200101T000000Z", &[]);
+    let pipe = backups.join("20200101T000000Z/MANIFEST.txt");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.expect("run mkfifo").success());
+    let out = Command::new("timeout")
+        .args(["60", "bash"])
+        .arg(script())
+        .current_dir(repo_root())
+        .env("MODE", "host")
+        .env("DATA_DIR", &data)
+        .env("BACKUP_ROOT", &backups)
+        .env("KEEP", "1")
+        .output()
+        .expect("run backup-sqlite.sh");
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stderr(&out).contains("not counted, no MANIFEST.txt"));
+    assert_eq!(names(&backups).len(), 2);
+}

@@ -58,10 +58,23 @@ Keep the newest **`KEEP`** timestamped dirs (default **14**). Older dirs are
 pruned at the end of each successful run. With a daily schedule that is a
 two-week window. Raise `KEEP` for a longer retention tail.
 
-**Give `BACKUP_ROOT` a folder that nothing else writes to, and never the destination of `visionclaw-backup`.** The rotation
-takes every folder directly in it whose name begins with `20`, whatever it holds, and deletes the oldest. The runs of
-[`visionclaw-backup`](store-backup-restore.md) have such names, so in a shared folder this script deletes them, and with them
-the only copies of Oxigraph. Folders below one parent are safe, such as `/srv/backups/sqlite` and `/srv/backups/stores`.
+`KEEP` is a whole number from 1 to 999999999, without a leading zero. With anything else the script stops before it writes.
+It needs bash 4.4 or later.
+
+Only folders with this script's own `MANIFEST.txt` count and are removed. A run that fails removes its own folder. The log names
+each other folder whose name begins with `20`, at every run, and leaves it there. Look at each before you delete anything:
+
+- **Without that file:** one that another run is still writing, which counts when it is done. Or one of another tool, or one that
+  a killed run or an older version left unfinished: these stay until you delete them by hand.
+- **Dated later than the new run:** a good one made by another run at the same time, or one from a time when the clock was wrong.
+  It counts again once a newer run is made.
+
+Delete soon what you know to be of no use: such a folder can hold a copy of `candidates.sqlite3`, and with it verdicts that were erased since.
+
+**Give `BACKUP_ROOT` a folder that nothing else writes to, and never the destination of `visionclaw-backup`.** Versions of
+this script up to 2026-12-30 that lack `remove_unfinished` delete the oldest folders there whatever they hold: the runs of
+[`visionclaw-backup`](store-backup-restore.md) too, and with them the only copies of Oxigraph. One old checkout is enough for
+that. Folders below one parent are safe, such as `/srv/backups/sqlite` and `/srv/backups/stores`.
 
 **Physical-disk separation (already satisfied by the default).** The default
 `BACKUP_ROOT=./backups/sqlite` (never inside `./data`: the script refuses that) is not the same disk as the live data on the reference host: the checkout and
