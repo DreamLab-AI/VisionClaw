@@ -61,7 +61,7 @@ before these rules are pushed. The list stays private. The line below holds SHA-
 private, and the list. `screen freeze` refuses another list, or an empty line. So the list was chosen before the seed
 was known. No digest without the salt is published: it would let anybody test whether a guessed list is the true one.
 
-Seen-pairs digest: `to be filled in before the registering commit`
+Seen-pairs digest: `5ab2113dfc46c0d95977e1cf670cfaab7c044172edff035a2437e6db0ee90c2d`
 
 **What is missing from it.** A check of proposals on 19 November was never recorded as a list (deviation D3 of
 `PROTOCOL.md` says that it is unrecorded), so its pairs cannot be left out. Some may be judged here. The models know
