@@ -77,8 +77,10 @@ impl Problem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Next {
-    /// Some method is not labelled "fails".
+    /// Some method holds up.
     MayGoOn,
+    /// None holds up, and not all fail.
+    NothingShown,
     /// Every method fails.
     Stops,
     /// The review cannot be relied on.
@@ -89,6 +91,10 @@ impl Next {
     fn text(self) -> &'static str {
         match self {
             Self::MayGoOn => "work on missing links may go on.",
+            Self::NothingShown => {
+                "no method holds up, so work on missing links rests. Only the owner can take it up \
+                 again, with a dated entry that says why."
+            }
             Self::Stops => "every method fails, so work on missing links stops.",
             Self::NoAnswer => {
                 "the question is not answered. It is not asked again on this snapshot; the owner \
@@ -377,8 +383,10 @@ pub fn make(input: &Input<'_>) -> Result<Report, Error> {
         Next::NoAnswer
     } else if methods.iter().all(|m| m.label == Label::Fails) {
         Next::Stops
-    } else {
+    } else if methods.iter().any(|m| m.label == Label::HoldsUp) {
         Next::MayGoOn
+    } else {
+        Next::NothingShown
     };
     let c = &input.counts;
     let draw = vec![
@@ -720,6 +728,8 @@ mod tests {
         assert_eq!(made.problems, []);
         let made = report([0, 0, 0, 0, 40, 0, 36], Decisions::made_up(), 2);
         assert_eq!(made.next, Next::Stops);
+        let same = report([20, 20, 20, 20, 20, 0, 36], Decisions::made_up(), 2);
+        assert_eq!((same.problems.len(), same.next), (0, Next::NothingShown));
         assert!(made.markdown().contains(SYNTHETIC_LABEL));
     }
 
