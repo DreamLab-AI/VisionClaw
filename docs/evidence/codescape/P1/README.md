@@ -133,7 +133,7 @@ agent-action frame (plain target id, a `file` node, source equal to that actor).
   answers, one COOP/COEP/CORP header each, `crossOriginIsolated` is true so the client runs the
   shared-memory decode path, proxy trust resolved to the nginx alias, and the VisionClaw UI still
   serves at `/`. Screenshot `07-shared-port-3001-codescape-cuda-shared-mem.png`. The headset,
-  restarted in Codescape mode against `ws://10.10.10.2:3001`, joined the presence shim and rendered
+  restarted in Codescape mode against `ws://<backend-host>:3001`, joined the presence shim and rendered
   1,699 file nodes at 90 FPS with no `/ws/presence` retries.
 - **Activity-sink hook enablement.** The hook ships on the agentbox branch
   `feat/codescape-activity-sink` and its registration is projected at image boot, so enabling
@@ -148,3 +148,5 @@ agent-action frame (plain target id, a `file` node, source equal to that actor).
   authenticate envelope, and it rendered at 90 FPS. Gap found: Codescape has no `/ws/presence`
   route, so the client logs a 404 and schedules a reconnect every 2 s (`graph_scene.gd:2958`);
   P4 should add a presence shim or a response the client treats as "presence disabled".
+
+**Address removed.** The headset's backend address in this record was a private one. It was removed later; `<backend-host>` stands in its place. Nothing else was changed.

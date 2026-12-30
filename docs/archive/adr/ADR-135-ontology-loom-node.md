@@ -27,7 +27,7 @@ precedent only, not the mechanism here*.
 
 ## Outcome (2026-08-14 — Qwen3.8 cutover)
 
-The Loom node went live behind the stable façade (`http://192.168.2.132:8084/v1`). The
+The Loom node went live behind the stable façade (`http://<loom-host>:8084/v1`). The
 deployed model behind the façade cut over to **Qwen3.8-27B on 2026-08-14**, running as the
 `loom-model` container on :8085 (Muse/Gemma systemd units retired, GGUFs kept for rollback —
 see loom `docs/QWEN3.8-CONNECTION.md`). The façade contract held through the swap: consumers
@@ -56,7 +56,7 @@ thoroughly that VisionClaw ADR-050 (pod-backed-kgnode) needed an inverse-corpus-
 the graph could survive its own reload. A real-time render/physics engine is playing
 corpus-lifecycle-manager. That is the "clunky GitHub connector."
 
-The operator reframe (2026-08-11) is that HP-Desktop is not a peripheral connector: it is the
+The operator reframe (2026-08-11) is that the test workstation ("the HP" below) is not a peripheral connector: it is the
 **reference deployment of a first-class VisionFlow node, the Ontology Loom**. The Loom weaves
 the corpus into a reasoned ontology, holds it as the canonical source of truth, and serves that
 intelligence behind a **stable, model-swappable façade**. This is a DEV/TEST estate, so we build
@@ -78,7 +78,7 @@ authority; and add the deferred distillation job pattern as one Loom capability.
 
 ### D1 — The Loom is a node with a deployment-agnostic, model-swappable façade contract
 
-The Loom is a **role with a stable façade contract**; HP-Desktop is its reference deployment; the
+The Loom is a **role with a stable façade contract**; the test workstation is its reference deployment; the
 role is host-portable. The façade is the ONLY thing consumers bind to. It has two facets that
 separate cleanly: a lightweight **lifecycle+façade facet** (stdlib-portable; git creds + outbound
 internet) and a GPU **distillation facet** (the swappable model). Model identity is carried in

@@ -1,7 +1,7 @@
 # VIVE Pro Close-Out Session — Evidence Record (2026-08-20)
 
 **Scope ruling:** [ADR-136](../archive/adr/ADR-136-desktop-openxr-vive-validation-target.md) —
-desktop OpenXR (SteamVR, VIVE Pro, HP-Desktop) accepted as the close-out
+desktop OpenXR (SteamVR, VIVE Pro, test workstation) accepted as the close-out
 validation target for the PRD-008 §7.3 copresence layer; Quest 3 remains the
 sole ship target. Executed by a Fable-queen / Opus mesh (WS-A backend
 verification, WS-B HP bring-up, WS-C client fixes) under the
@@ -11,7 +11,7 @@ build-with-quality discipline: every claim below is command-receipted.
 
 | Fact | Evidence |
 |---|---|
-| HP-Desktop reachable | `ssh john@10.10.10.1` (BatchMode), CachyOS, kernel 7.1.5-1 |
+| Test workstation reachable | `ssh <user>@<render-host>` (BatchMode), CachyOS, kernel 7.1.5-1 |
 | GPU | 2× Quadro RTX 6000, driver 610.43.03; Xorg glxinfo: OpenGL 4.6, direct rendering |
 | VIVE Pro physically present | lsusb: HMD 0bb4:0309, audio 0bb4:030b, camera 0bb4:030c, BT hub 0bb4:0306, 2× Valve Watchman 28de:2101, LHR 28de:2300 |
 | Godot 4.3-stable installed | `~/godot43/Godot_v4.3-stable_linux.x86_64 --version` → `4.3.stable.official.77dcf97d8` |
@@ -65,7 +65,7 @@ session, not touched.
 - Dev stack brought up from agentbox via host Docker daemon
   (`HOST_PROJECT_ROOT=/mnt/mldata/githubs/AR-AI-Knowledge-Graph`).
 - `/wss` and `/ws/presence`: plain GET → 400, WebSocket upgrade → **101**,
-  both in-container and from the LAN at `ws://192.168.2.132:4000` (bogus-path
+  both in-container and from the LAN at `ws://<backend-host>:4000` (bogus-path
   404 control). nginx `:3001` does **not** proxy `/ws/presence` — clients must
   use `:4000` directly.
 - Dev build: `dev-auth` features + `ALLOW_INSECURE_DEFAULTS` → anonymous
@@ -105,7 +105,7 @@ Blocked on operator actions as of this writing:
       citing this record + ADR-136.
 
 HP session-state changes to revert/keep at close-out: SDDM autologin
-`User=john` added (backup at `/etc/sddm.conf.bak.wsb`); `~/godot43/`,
+`User=<user>` added (backup at `/etc/sddm.conf.bak.wsb`); `~/godot43/`,
 `~/visionclaw-xr/`, GUT 9.3 in `addons/gut/` (not committed upstream);
 gdext debug→release symlink in `rust/target/`.
 
@@ -150,3 +150,5 @@ res://scenes/XRBoot.tscn` with `XR_BACKEND_WS` / `XR_NOSTR_SECRET`.
 
 Branch is WIP: debug prints retained, uncommitted-tree defects from §3 carried
 forward.
+
+**Addresses and names removed.** The two addresses in this record were private ones. They were removed later; `<render-host>` (the test workstation) and `<backend-host>` stand in their place. The name of that machine and the login name on it were removed too; "test workstation" and `<user>` stand in their place. Nothing else was changed.

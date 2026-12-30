@@ -8,6 +8,7 @@ import { PinControls } from '../pins/PinControls';
 import { drawnPosition } from '../pins/pinStore';
 import { PathControls } from '../paths/PathControls';
 import { usePathStore } from '../paths/pathStore';
+import { FootingSection } from '../footing/FootingSection';
 import { DemoBadge } from '../../bots/components/DemoBadge';
 import { isDemoAgentDetail } from '../../bots/agentSelection';
 import { NodeAgentActivity } from '../../bots/components/NodeAgentActivity';
@@ -69,6 +70,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
   const showAttribution = useSettingsStore(
     s => s.settings?.provenance?.showAttribution ?? false
   );
+  const showFooting = useSettingsStore(s => s.settings?.provenance?.showFooting ?? false);
 
   const handleNodeSelected = useCallback((event: Event) => {
     const customEvent = event as CustomEvent<NodeSelectionDetail | null>;
@@ -296,6 +298,7 @@ export const NodeDetailPanel: React.FC<NodeDetailPanelProps> = ({ embedded = fal
         )}
 
         {!isAgent && <PageFacts detail={detail} />}
+        {showFooting && !isAgent && <FootingSection nodeId={detail.nodeId} label={detail.label} pageId={detail.metadataId} onOpen={handleNeighborClick} />}
         {!isAgent && <NodeAgentActivity nodeId={detail.nodeId} headingStyle={sectionHeadingStyle} />}
         {!isAgent && <NodeTools nodeId={detail.nodeId} label={detail.label} onOpen={handleNeighborClick} />}
 

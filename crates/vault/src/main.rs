@@ -417,7 +417,8 @@ struct BuildArgs {
     #[arg(
         long,
         default_value = build::rvdb::DEFAULT_ENDPOINT,
-        env = "VAULT_EMBED_ENDPOINT"
+        env = "VAULT_EMBED_ENDPOINT",
+        hide_env_values = true
     )]
     embed_endpoint: String,
     /// An expiry to stamp into `.generation.json`.
@@ -1663,5 +1664,16 @@ mod tests {
         }
         use clap::CommandFactory;
         assert_eq!(secrets(&Cli::command()), 4);
+    }
+
+    /// The address can carry a password or a key.
+    #[test]
+    fn help_does_not_print_the_embedders_address_of_the_environment() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        let build = cli.find_subcommand("build").unwrap();
+        let named = |arg: &&clap::Arg| arg.get_env() == Some("VAULT_EMBED_ENDPOINT".as_ref());
+        let endpoint = build.get_arguments().find(named).unwrap();
+        assert!(endpoint.is_hide_env_values_set());
     }
 }

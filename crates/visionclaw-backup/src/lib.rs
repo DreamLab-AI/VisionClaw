@@ -5,7 +5,8 @@
 //! per database taken with SQLite's online backup API, and a `manifest.json`
 //! listing every artefact with its SHA-256 and, but for [`UNCOUNTED_SQLITE`],
 //! its size. A run is built under a dot-prefixed `.partial` name and renamed
-//! only once complete, so an interrupted run never looks like a backup. An
+//! only once complete, so an interrupted run never looks like a backup;
+//! later runs name what it left and do not remove it. An
 //! Oxigraph store without a single statement is refused unless the caller asks
 //! for it, and a run without statements never counts as one to keep.
 //!
@@ -47,6 +48,7 @@
 pub mod checkpoint;
 mod manifest;
 mod oxigraph_dump;
+mod regular;
 mod run;
 mod sqlite_snapshot;
 
@@ -55,7 +57,7 @@ pub use manifest::{
 };
 pub use run::{
     backup, backup_at, latest_run, newer_without_manifest, restore, verify, BackupOutcome,
-    BackupRequest, OxigraphSource, SetBy, SkippedRun, EXCLUDED_SQLITE, OPTIONAL_SQLITE,
-    REQUIRED_SQLITE, UNCOUNTED_SQLITE,
+    BackupRequest, OxigraphSource, PreviousRun, SetBy, SkippedRun, EXCLUDED_SQLITE,
+    OPTIONAL_SQLITE, REQUIRED_SQLITE, SMALLEST_COMPARED, UNCOUNTED_SQLITE,
 };
 pub use sqlite_snapshot::sqlite_content_digest;

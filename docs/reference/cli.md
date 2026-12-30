@@ -348,6 +348,17 @@ Docker-in-Docker, and picks the Cargo feature set (`gpu,ontology`, plus
 ```
 Workspace commands bypass deployment configuration. For [member access](../../README.md#code-from-a-laptop), set `STRATUM_ORIGIN` and `STRATUM_KEY_FILE` in your shell. For [worker builds](../../stratum/README.md#prepare-a-workspace-release), pass the SDK and toolchain inputs separately. The old `restart-agent`, `rebuild-agent` and `--with-agent` paths have been retired.
 
+`STRATUM_EXTENSIONS_DIR` names your checkout of the Stratum extensions, which is not part of this repository. Without it the launcher looks in `stratum/` in the project root. A relative path counts from the project root. These read from it:
+
+| Used for | File in the checkout |
+|----------|----------------------|
+| `STRATUM_DECISIONS=local` or `openjev` | `providers/system-one/consumers.yaml` |
+| `STRATUM_SPEECH=tts`, `asr` or `both` | `providers/speech/compose.yaml` and `visionclaw.yaml` |
+| the sidecars `blender`, `qgis` and `comfy` | `providers/model-broker/sessions/start.sh` |
+| `workspace-stage` and `workspace-build` | `scripts/workspace.sh` |
+
+Set it in your shell or in `.env.<env>`, where it wins over the shell: a line with an empty value there wins too, and gives `stratum/`. The two workspace commands read only the shell. The `stratum-extensions` scene of Codescape does not follow it: `docker-compose.unified.yml` mounts `stratum/`.
+
 
 ### Commands
 

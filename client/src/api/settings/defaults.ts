@@ -121,6 +121,7 @@ export const DEFAULT_PROVENANCE_SETTINGS = {
   showAttribution: false,
   enableTimeline: false,
   diffMode: false,
+  showFooting: false,
 };
 
 export const DEFAULT_EMBEDDING_CLOUD = {

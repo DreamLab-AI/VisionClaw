@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 19027a6b46019addf48fe914c0a6079ede7779b9
+verified_commit: 11defe3cc85fd2a1471085c137733c4b4c083927
 verified_paths: [crates/vault-core/src/apply.rs, crates/vault-core/src/proposal.rs, crates/vault-core/src/page.rs, crates/vault-core/src/patch.rs, crates/vault/src/verify.rs, crates/vault/tests/apply_cli.rs, crates/vault/src/propose.rs, src/services/vault_verify.rs, crates/vault/src/nostr.rs, crates/vault/src/main.rs, src/services/vault_apply.rs, src/services/vault_files.rs, crates/vault-core/src/header_edit.rs, crates/vault/src/history.rs, src/adapters/sqlite_enrichment_repository/approval_rule.rs, src/actors/case_application.rs, src/services/acsp/forum_confirmation.rs, src/adapters/sqlite_enrichment_repository/lifecycle.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; a change to the forum's receipt endpoint (authority or stage ladder); a forum route that lists admins; grouped (multi-page) proposals becoming appliable; a demand that vault cases be applied by the server
@@ -222,6 +222,7 @@ Later on 2026-12-26: The method now reads the header value by value (`3efa06635`
 - **`d40acfde3`.** `src/adapters/sqlite_enrichment_repository/lifecycle.rs` gains a wait that keeps an approval, and a way to close a case so that its subject is proposed anew; `src/actors/case_application.rs` gains the call for the wait. Only the elevation actor calls either, so `vault apply` keeps its states, its claim and its confirmation directly before the write. `src/services/acsp/forum_confirmation.rs` changed in its stand-in for tests only. The difference in the wording of the reference, recorded on 2026-12-26, stands. The other clauses hold.
 - **`4add2aef4`, a decision in the log without its reasoning.** `case_application.rs` gains `log_decision`, which logs a decision without its reasoning. How a confirmed decision is claimed, applied, held or failed did not change.
 - **`19027a6b4`, expiry, and a re-posted request (read on 2026-12-28).** A new proposal carries no `stale_after` (the amendment in the decision). For an older one, a decision dated after it is not admitted (`NOT_ADMISSIBLE`), and a page written on such a decision is reported as decided after expiry by `vault apply` and `vault verify`; this settles whether `stale_after` is checked at apply, left open in the note of 2026-12-21. A case that follows a re-posted request now stores that request's proposal, so it is judged by what it is bound to; a request another key signed is not followed, with a test. The order of refuse, claim, admit, compute, confirm, write, record and receipt is unchanged. The clauses hold.
+- **`11defe3cc`, help text only (read on 2026-12-30).** `crates/vault/src/main.rs` alone changed among the cited files: `vault build --help` no longer prints what `VAULT_EMBED_ENDPOINT` holds. `vault apply`, `vault verify` and their options did not change. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

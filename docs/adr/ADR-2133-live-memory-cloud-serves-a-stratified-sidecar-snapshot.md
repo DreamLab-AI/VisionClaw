@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: 3a22be55e970c59f8874e5173e350c26f5bfaec0
 verified_paths: [crates/visionclaw-memory-cloud/src, src/services/memory_cloud_service.rs, src/handlers/memory_cloud_handler.rs, src/utils/auth.rs, tests/memory_cloud_live_test.rs, docker-compose.unified.yml, src/middleware/rate_limit.rs, tests/memory_cloud_auth_test.rs, client/src/features/visualisation/memoryCloud/api.ts, client/src/features/visualisation/memoryCloud/MemoryExplorerPanel.tsx, client/src/features/graph/components/GraphCanvas.tsx]
 owner: jjohare
 review_trigger: "a change of embedding model or dimension; an HNSW rebuild of idx_memory_embedding_hnsw; any request to expose personal-context; the System One rerank egress (ADR-2148) being widened"
@@ -252,6 +252,7 @@ Amendment 2026-11-20, re-verified at b188b0397 (`git diff c143ef890..b188b0397 -
 - **`7e3f4b48e`, no default agent host; the exclusion pin (read on 2026-12-28).** Compose's changes are to agent hosts, System One, `APP_ENV` and unused variables; the memory cloud's variables are unchanged. `src/utils/auth.rs` changes one string in a proxy test. A release build under a declared profile now also refuses to start if the exclusion list omits `personal-context` (ADR-2038), which adds to decision 4. The clauses hold; the reader role still cannot be shown from the source.
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** In `docker-compose.unified.yml` only comments changed; a YAML parser reads the same document before and after, and the memory cloud's variables are as they were. The env templates, which this record does not govern, now say "the sidecar's owner" without naming Agentbox, as the current-state note of 2026-12-21 has it. The clauses hold.
 - **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `auth.rs`: the 403 of a caller whose level is not enough is made in one function, with the same words, and one log line cuts the address of a candidate route down. The memory cloud's reader check did not change. Its rate limit is used by the candidate routes too, with a count of their own. The clauses hold; the reader role still cannot be shown from the source.
+- **`3a22be55e`, one comment (read on 2026-12-30).** `docker-compose.unified.yml` alone changed among the cited files: in a comment on `DISTILL_BACKEND_URL`, a private network address became `<lan-host>`. No setting changed. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

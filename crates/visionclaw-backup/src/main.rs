@@ -8,8 +8,22 @@ use std::process::ExitCode;
 use std::time::Duration;
 use visionclaw_backup::{
     backup, newer_without_manifest, restore, verify, BackupRequest, Manifest, OxigraphSource,
-    SetBy, SkippedRun, EXCLUDED_SQLITE,
+    SetBy, SkippedRun, EXCLUDED_SQLITE, MANIFEST_FILE,
 };
+
+/// The exit status of a backup that is published without an optional database that
+/// was there and could not be copied. 1 is any other failure and 2 the argument
+/// parser's; systemd gives names of its own to 3 to 7, which would mislead here.
+const EXIT_WITHOUT_OPTIONAL: u8 = 10;
+
+const EXIT_STATUS_HELP: &str = "\
+Exit status:
+  0   the backup is complete
+  1   it failed and nothing was published, or, if the last line says so, the
+      backup is there and only removing old runs failed
+  2   the command line is wrong
+  10  the backup is there, except for an optional database that cannot be read
+      or is damaged; the last line names it";
 
 /// Back up, verify and restore the VisionClaw Oxigraph store and SQLite databases.
 #[derive(Parser)]
@@ -22,6 +36,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Write a dated run (Oxigraph N-Quads, SQLite snapshots, manifest) and prune old runs.
+    #[command(after_help = EXIT_STATUS_HELP)]
     Backup {
         /// Folder that receives the dated runs (for example the NAS mount).
         #[arg(long, env = "VISIONCLAW_BACKUP_DEST")]
@@ -116,14 +131,17 @@ fn sources(args: &ArgMatches) -> Result<SetBy> {
     })
 }
 
-/// Names the later runs that were passed over because they have no manifest.
+/// Names the later runs that were passed over because they have no manifest file.
 fn warn_skipped(given: &Path, run: &Path) {
     if given != run {
         for skipped in newer_without_manifest(run).unwrap_or_default() {
-            eprintln!(
-                "WARNING: {} is newer, but it has no manifest and was passed over",
-                skipped.display()
-            );
+            let reason = if skipped.join(MANIFEST_FILE).exists() {
+                "its manifest is not a regular file"
+            } else {
+                "it has no manifest"
+            };
+            let skipped = one_line(&skipped.display().to_string());
+            eprintln!("WARNING: {skipped} is newer, but {reason} and was passed over");
         }
     }
 }
@@ -216,7 +234,7 @@ fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     }
 }
 
-fn run(cli: Cli, args: &ArgMatches) -> Result<()> {
+fn run(cli: Cli, args: &ArgMatches) -> Result<ExitCode> {
     match cli.command {
         Command::Backup {
             dest,
@@ -245,12 +263,33 @@ fn run(cli: Cli, args: &ArgMatches) -> Result<()> {
             })?;
             summarise("backed up to", &outcome.run_dir, &outcome.manifest);
             for old in &outcome.pruned {
-                println!("pruned {}", old.display());
+                println!("{}", one_line(&format!("pruned {}", old.display())));
             }
             if allow_empty {
                 println!("no old run removed (--allow-empty)");
             }
             warn_kept_aside(&outcome.skipped);
+            if let Some(previous) = outcome.dropped_from() {
+                let line = format!(
+                    "WARNING: this run holds {} statements, fewer than half of the {} in the run \
+                     before it, {}",
+                    outcome.manifest.statements().unwrap_or_default(),
+                    previous.statements,
+                    previous.run_dir.display()
+                );
+                eprintln!("{}", one_line(&line));
+            }
+            let (complete, dir) = (outcome.manifest.completeness(), outcome.run_dir.display());
+            if let Some(err) = outcome.prune_error {
+                let line = format!(
+                    "the new backup is {complete}, in {dir}, but removing old runs failed: {err}"
+                );
+                bail!("{}", one_line(&line));
+            }
+            if !outcome.manifest.failed_optional.is_empty() {
+                eprintln!("visionclaw-backup: the backup is {complete}, in {dir}");
+                return Ok(ExitCode::from(EXIT_WITHOUT_OPTIONAL));
+            }
         }
         Command::Verify { run } => {
             let (dir, manifest) = verify(&run)?;
@@ -264,7 +303,7 @@ fn run(cli: Cli, args: &ArgMatches) -> Result<()> {
             println!("into {}", target.display());
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
@@ -272,7 +311,7 @@ fn main() -> ExitCode {
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     let args = matches.subcommand().map_or(&matches, |(_, args)| args);
     match run(cli, args) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status,
         Err(err) => {
             eprintln!("visionclaw-backup: {err:#}");
             ExitCode::FAILURE

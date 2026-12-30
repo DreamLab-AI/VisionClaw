@@ -1,10 +1,12 @@
 ---
 title: Data Authority & Erasure
 doc_id: VC-DATA
-version: 0.3.4
+version: 0.3.6
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.3.6 (2026-12-30): `visionclaw-backup` names the folder that a killed run left, as it names the others that no rotation removes (ADR-2280, point 11). No invariant changed."
+  - "0.3.5 (2026-12-30): which backup folders no rotation removes, and that a copy of the candidates in them stays until somebody deletes them (ADR-2280, point 11). No invariant changed."
   - "0.3.4 (2026-12-29): agent memory is described without Agentbox, which was retired on 19 December 2026: who writes RuVector now, and that the paired erasure record cannot land. No owner, store or invariant changed."
   - "0.3.3 (2026-12-29): co-analysis: whoever has given verdicts may erase them without a role, no log has an address of the candidate routes, and what is done with a row that cannot be read (ADR-2280, ADR-2281). No invariant changed."
   - "0.3.2 (2026-12-29): co-analysis: which sync ends the wait after a start, and how an erasure leaves no copy in the file (ADR-2280). No invariant changed."
@@ -167,7 +169,7 @@ Text or facts of the page can remain elsewhere, and no sync removes them:
 | RuVector `ontology-classes` (off by default) | a class's condensed summary | deletion there |
 | Provenance graph | class typing and relations of public pages, no text | kept by design (ADR-2016) |
 | Enrichment proposals (`data/enrichment.sqlite3`) | what a proposal quoted | kept as the decision's record |
-| Checkpoints and backups | everything above and the graph store | their rotation |
+| Checkpoints and backups | everything above and the graph store | their rotation; unfinished folders, and runs dated later than the newest one, stay until somebody deletes them |
 | Bundle files of offline co-analysis runs | page names, passage places and digests, no text; kept outside the server and the repository | whoever made the file deletes it |
 
 **Candidates (ADR-2280).** At the end of a sync every candidate that names a page that is private, withdrawn or gone is
@@ -182,7 +184,7 @@ complete, non-empty corpus and finished this erasure, because the file may be an
 the file anew and empties its write-ahead log; what its duration and the file's size still tell is in ADR-2280, point 11. A person's verdicts are deleted on request: their own with their
 key alone, whatever their role is now, and another's by an administrator. The note that a verdict was removed says neither whose nor how
 many. No log has an address of the candidate routes, which would name a question after its erasure (`src/utils/log_path.rs`). A
-stored candidate that cannot be read is shown to nobody and stays until its page, its person or a newer run takes it. Backups keep both until they are rotated out; after a restore, repeat the persons' erasures. No log or manifest of
+stored candidate that cannot be read is shown to nobody and stays until its page, its person or a newer run takes it. Backups keep both until they are rotated out. No rotation removes a folder that a killed run left unfinished, one whose manifest is missing or cannot be read, or, for `visionclaw-backup`, one with a file that is missing or of the wrong size, or, while its date is ahead, a run dated later than the new one: they keep both until somebody deletes them by hand, and so does a copy that was set aside. Each run of `visionclaw-backup` names such folders in its destination, the first ten and how many more, but not a copy elsewhere. After a restore, repeat the persons' erasures. No log or manifest of
 a backup has the size or the row counts of this file.
 
 ### Linearisation of dual-writes

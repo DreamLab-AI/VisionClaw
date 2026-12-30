@@ -74,6 +74,43 @@ echo "optional private providers"
     [[ $(cat "$PROJECT_ROOT/calls") == $'blender\nqgis\ncomfy\nisaac-preflight' ]]
 ) && ok "independent private sessions, deselection leaves them alone" || bad "private session selection"
 
+echo "the extensions checkout"
+# extensions_used SETTING : prints the files the launcher takes from the checkout. `docker` is
+# a function that only prints, and the two programs of the checkout are stand-ins.
+extensions_used() (
+    export LAUNCH_SH_NO_MAIN=1
+    unset STRATUM_EXTENSIONS_DIR
+    source "$LAUNCH"
+    PROJECT_ROOT="$TMP/ext/project"
+    [[ "$1" == unset ]] || STRATUM_EXTENSIONS_DIR="$1"
+    COMPOSE_FILE=main.yml COMPOSE_PROFILES=dev
+    docker() { if [[ "$1" == compose ]]; then echo "$*"; fi; }
+    cd "$TMP"   # not the project root: a relative setting must not depend on it
+    STRATUM_DECISIONS=local docker_compose config
+    STRATUM_SPEECH=tts start_speech_engines
+    sidecar_apply_list qgis
+    start_optional_sessions
+    COMMAND=workspace-stage
+    main workspace-stage new
+)
+for dir in "$TMP/ext/project/stratum" "$TMP/ext/else where" "$TMP/ext/project/nested/ext"; do
+    mkdir -p "$dir/scripts" "$dir/providers/model-broker/sessions"
+    for program in scripts/workspace.sh providers/model-broker/sessions/start.sh; do
+        printf '%s\n' '#!/bin/bash' 'echo "$0 $*"' >"$dir/$program"
+        chmod +x "$dir/$program"
+    done
+done
+extensions_want() {
+    echo "compose -f main.yml -f $1/providers/system-one/consumers.yaml --profile dev config"
+    echo "compose -p stratum-speech -f $1/providers/speech/compose.yaml -f $1/providers/speech/visionclaw.yaml up -d --wait --no-recreate pocket-tts"
+    echo "$1/providers/model-broker/sessions/start.sh qgis"
+    echo "$1/scripts/workspace.sh workspace-stage new"
+}
+check "without the setting: stratum/ in the project" "$(extensions_used unset 2>&1)" "$(extensions_want "$TMP/ext/project/stratum")"
+check "an empty setting is no setting" "$(extensions_used "" 2>&1)" "$(extensions_want "$TMP/ext/project/stratum")"
+check "a path outside the project, with a space" "$(extensions_used "$TMP/ext/else where" 2>&1)" "$(extensions_want "$TMP/ext/else where")"
+check "a relative path counts from the project root" "$(extensions_used nested/ext 2>&1)" "$(extensions_want "$TMP/ext/project/nested/ext")"
+
 echo "profile changes on a running app"
 (
     export LAUNCH_SH_NO_MAIN=1

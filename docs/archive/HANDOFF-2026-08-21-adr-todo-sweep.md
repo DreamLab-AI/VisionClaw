@@ -141,7 +141,7 @@ standalone→integrated in P2-M* evidence files citing the close-out record + AD
   tmux tab 6 `./scripts/launch.sh`.
 - DO NOT curl `POST /api/canary/observe/CANARY-VC-M4-RAY` manually — one-shot latch
   falsely fires.
-- HP `192.168.2.48` is dead; HP is reachable only via `ssh john@10.10.10.1`.
+- HP's old LAN address is dead; HP is reachable only via `ssh <user>@<render-host>`.
 - Opus subagents 402 until OpenRouter credits topped up; use haiku tier meanwhile.
 - Memory discipline: RuVector MCP tools only (namespace `project-state`); CLI bypasses
   embeddings.

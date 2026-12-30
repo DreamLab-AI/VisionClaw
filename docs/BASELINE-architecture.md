@@ -1,7 +1,7 @@
 ---
 title: VisionClaw Current Architecture Baseline
 doc_id: VC-BASELINE
-version: 0.4.21
+version: 0.4.22
 status: draft-for-ratification
 verified_commit: 
 date: 2026-08-31
@@ -20,6 +20,7 @@ sources:
   - crates/visionclaw-protocol/src/lib.rs
   - src/utils/binary_protocol.rs
 changelog:
+  - "0.4.22 (2026-12-30): the node panel can answer what a page rests on, on request, off by default (ADR-2283, proposed). No invariant changed."
   - "0.4.21 (2026-12-29): three statements that named Agentbox as present are corrected: the leftover Cargo exclude, the payment proxy that will not be built, and unsigned pod writes. No invariant changed."
   - "0.4.20 (2026-12-29): the co-analysis section says what is built and what is not, with the result of run `coanalysis-1` (ADR-2275 to ADR-2282, proposed). No invariant changed."
   - "0.4.19 (2026-12-28): `candidates.sqlite3` added to the stores and `visionclaw-candidate` to the crates (ADR-2280, proposed; off by default). No invariant changed."
@@ -164,7 +165,7 @@ with `src/lib.rs` + `src/main.rs`. The workspace has 20 members
 nine; `vault-migrate`, once the tenth, was replaced by `vault-core` + `vault`. The empty
 orphan dir `graph-cognition-extract` never was a member and has been removed.
 `xr-client/rust` (Godot gdext, Quest APK cdylib) is workspace-**excluded** so a server build does not
-compile it. The `exclude` list still names `agentbox/crates/headroom-napi`, a path that is no longer in the tree.
+compile it.
 
 **Layer direction is machine-checked** (ADR-2005, 2026-10-31):
 `crates/visionclaw-integration-tests/tests/layer_direction.rs` reads
@@ -532,6 +533,14 @@ gated follow-on records.
 Run `coanalysis-1` (29 December 2026, `crates/coanalysis/results/coanalysis-1/report.md`) labels three simple methods
 "recovers": they found hidden recorded links again. That is not discovery, no list has been reviewed by people, and no
 method has passed ADR-2276.
+
+## Proposed: what a page rests on (ADR-2283)
+
+Built, desktop only, off by default (`provenance.showFooting`). On request the node panel lists what a page is recorded
+to need and up to three pages it may need as well, each with the pages that need it as the reason. The browser works
+this out from the graph it already holds: no route, no model, nothing sent or stored
+([ADR-2283](adr/ADR-2283-what-a-page-rests-on-is-answered-on-request-from-the-links-held.md)). Nobody has used it yet,
+and whether it helps is not shown.
 
 ## Invariants (must not silently change)
 

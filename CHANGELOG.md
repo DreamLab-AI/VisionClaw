@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-30: `vault build --with-rvdb` looks for the embedder on this machine
+
+- **The default endpoint is now `http://localhost:9997/v1/embeddings`.** It was an address on a private network. If you relied on it,
+  name your embedder with `--embed-endpoint` or `VAULT_EMBED_ENDPOINT`. Both work as before, and the error names them if the
+  request fails. That error and `vault build --help` no longer repeat the address, which can carry a password or a key.
+- The development nginx no longer serves `/browser/` and `/browser-test`, which led to a file browser that is not part of this
+  repository. `scripts/benchmark_stt_streaming.py` now defaults to `http://localhost:8080`.
+
+### 2026-12-30: the backup tool names unfinished folders
+
+- **`visionclaw-backup backup` names each `.<stamp>.partial` folder in the destination** in a `WARNING` line, in the same list as the
+  runs it passes over: "unfinished: left by a run that was stopped, or still being written". It neither removes nor counts them, and
+  the exit status stays the same. Look at such a folder first, and delete it only when no backup is running: it can hold a copy
+  of every store.
+
+### 2026-12-30: the launcher finds the Stratum extensions where you keep them
+
+- **`STRATUM_EXTENSIONS_DIR` names the checkout of the Stratum extensions** for `scripts/launch.sh`: local decisions and speech, the
+  sidecars Blender, QGIS and ComfyUI, and `workspace-stage` and `workspace-build`. Without it the launcher uses `stratum/` in this
+  repository, as before. See [the launcher reference](docs/reference/cli.md).
+
+### 2026-12-30: the backup tool no longer waits for a pipe
+
+- **`visionclaw-backup` could hang for ever on a named pipe in the place of one of its files.** With a pipe as `manifest.json` in an
+  old run, `backup` published the new run and then neither ended nor printed anything, since the version that names the runs
+  it passes over. `verify` and `restore` hung on a pipe among the files of a run, and `backup` and the server's checkpoint task on
+  one as a checkpoint's `checkpoint.json`.
+- Only regular files, and links to them, are read there now. `backup` names a run whose manifest is something else, or is larger
+  than 16 MiB, and neither counts nor removes it. `verify` and `restore` refuse such a run and give the reason. A checkpoint with
+  such a `checkpoint.json` is passed over, like one whose `checkpoint.json` cannot be read.
+- A pipe or folder named `manifest.json` in the destination itself now makes `verify --run <destination>` stop with the reason. It
+  was passed over before.
+
+### 2026-12-30: `scripts/backup-sqlite.sh` removes only its own runs
+
+- **The rotation counts and removes only folders with the script's own `MANIFEST.txt`.** Before, it removed the oldest folders whose
+  names begin with `20`, whatever they held. The others are named in the log and stay, among them unfinished folders of earlier
+  failed runs. Look at each, and delete only what you know to be of no use: it can be a run of `visionclaw-backup`.
+- **`KEEP` must be a whole number from 1 to 999999999, without a leading zero;** anything else ends the run before it writes.
+  `KEEP=0` removed every run, also the one just made.
+- A run dated later than the new one, after a wrong clock, does not count and is not removed. Before, such runs pushed out the new
+  one.
+- A run that fails removes the folder it made. A second run in the same second stops, and no longer writes into the first one's
+  folder. The rotation now also works where `BACKUP_ROOT` is a link. The script needs bash 4.4 or later.
+
+### 2026-12-30: the backup tool tells of a damaged optional database and of a sharp drop
+
+- **`visionclaw-backup backup` exits with 10 if an optional database (`liveness`, `candidates`) is there and cannot be copied.** It
+  was 0. The run is published and old runs are removed as before; the last line names the database and the run. **A systemd unit
+  that passed is now marked failed** until the database is put right, or `SuccessExitStatus=10` is set.
+- **A warning if a run holds fewer than half of the statements of the run before it,** with both numbers. The exit status does not
+  change. Runs of fewer than 1,000 statements are not compared with.
+- If old runs cannot be removed, the output of the new run and its warnings are printed before the error.
+
 ### 2026-12-30: the backup tool names the runs it passes over
 
 - `visionclaw-backup backup` prints a warning for each folder of a run that it neither counts nor removes, with the reason: no

@@ -17,6 +17,7 @@ import { SOURCE, showPathNodes, writeEmphasis } from '../explore/filterRegistry'
 import { heldSelection, releaseView, trackSelection } from '../state/heldView'
 import { exploreStore as sharedExploreStore, type ExploreStore } from '../explore/exploreStore'
 import { useNodePaths } from '../paths/useNodePaths'
+import { useFooting } from '../footing/useFooting'
 import { pathNodeIds, type NodePath } from '../paths/pathStore'
 import { buildEdgesByNode, buildNodeById, connectionsOf, idOfPage, neighbourIds, pageIdFrom, type GraphIndex } from '../utils/graphIndex'
 import { createSettleTrigger, fitPosePoints, FOCUS_LABEL_ROOM, neighbourhoodPoints, unoccludedRect } from '../utils/sceneFitBounds'
@@ -184,6 +185,7 @@ export function useGraphSelection(opts: GraphSelectionOptions): GraphSelectionRe
   const index = useMemo<GraphIndex>(() => ({ nodeById, edgesByNode }), [nodeById, edgesByNode])
 
   const path = useNodePaths(index, selectedNodeId)
+  useFooting(index, selectedNodeId)
   // The framing that still follows the panels: selecting opens the node's panel and moves the legend.
   const followRef = useRef<{ id: string; until: number; pollAt: number; panels: ReturnType<typeof createSettleTrigger> } | null>(null)
 

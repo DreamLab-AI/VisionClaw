@@ -54,7 +54,7 @@ The [estate status/evidence contract](../../../VisionFlow/docs/architecture/adr-
 **Looking for a feature that is gone?** [ADR-2238](ADR-2238-retired-code-is-deleted-and-indexed-by-commit.md)
 lists retired code by feature, for every domain, with what replaced it and the commit to mine.
 
-_202 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
+_203 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 
 | ID | Title | Domain | Date | Decision | Impl | Activation | Supersedes | Superseded by | Owner | Repo |
 |----|-------|--------|------|----------|------|------------|------------|---------------|-------|------|
@@ -260,3 +260,4 @@ _202 record(s). Regenerate with_ `node scripts/adr-index-gen.js docs/adr`.
 | [ADR-2280](ADR-2280-candidates-have-their-own-store-identifier-and-erasure.md) | Candidates have their own store, identifier and erasure | DATA-authority-erasure | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2281](ADR-2281-candidate-routes-are-for-editors-and-blind-until-a-verdict.md) | Candidate routes are for Editors, and blind until a verdict | IDENTITY-authority-chain | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
 | [ADR-2282](ADR-2282-a-candidate-is-shown-as-a-question-at-the-desk-and-in-the-headset.md) | A candidate is shown as a question, at the desk and in the headset | XR-client | 2026-12-28 | proposed | partial | inactive | — | — | jjohare | visionclaw |
+| [ADR-2283](ADR-2283-what-a-page-rests-on-is-answered-on-request-from-the-links-held.md) | What a page rests on is answered on request, from the links held in the browser | BASELINE-architecture | 2026-12-30 | proposed | complete | inactive | — | — | jjohare | visionclaw |

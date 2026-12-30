@@ -3,7 +3,7 @@
 use crate::manifest::{
     Artefact, ArtefactKind, CheckpointRecord, Manifest, Source, Sources, MANIFEST_FILE,
 };
-use crate::{checkpoint, oxigraph_dump, sqlite_snapshot};
+use crate::{checkpoint, oxigraph_dump, regular, sqlite_snapshot};
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -43,6 +43,8 @@ const OXIGRAPH_RESTORE_DIR: &str = "oxigraph";
 /// Run folder names are `YYYYMMDDTHHMMSSZ`.
 const STAMP_FORMAT: &str = "%Y%m%dT%H%M%SZ";
 const STAMP_LEN: usize = 16;
+/// Why a `.<stamp>.partial` folder is named. The tool cannot tell the two cases apart.
+const UNFINISHED: &str = "unfinished: left by a run that was stopped, or still being written";
 
 /// Where the Oxigraph part of a run comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,22 +109,55 @@ pub struct BackupOutcome {
     pub manifest: Manifest,
     /// Older runs removed by retention.
     pub pruned: Vec<PathBuf>,
-    /// Folders that retention neither counted nor removed, oldest first. Each may
-    /// still be a good backup: see [`SkippedRun::reason`].
+    /// Folders that retention neither counted nor removed, oldest first, unfinished
+    /// ones among them. Each may still be a good backup: see [`SkippedRun::reason`].
     pub skipped: Vec<SkippedRun>,
+    /// The newest older run that counts as one to keep, as it was before old runs
+    /// were removed: it may be among [`BackupOutcome::pruned`].
+    pub previous: Option<PreviousRun>,
+    /// Why removing old runs failed, if it did. The new run is published all the same.
+    pub prune_error: Option<String>,
+}
+
+impl BackupOutcome {
+    /// The run before this one, if this one holds fewer than half of its statements.
+    ///
+    /// Half is far more than a store loses in normal use between two runs, and a store
+    /// that was swapped, emptied or read in part falls below it. `None` where the
+    /// run before holds fewer than [`SMALLEST_COMPARED`] statements.
+    #[must_use]
+    pub fn dropped_from(&self) -> Option<&PreviousRun> {
+        let now = self.manifest.statements()?;
+        self.previous.as_ref().filter(|previous| {
+            previous.statements >= SMALLEST_COMPARED && now < previous.statements.div_ceil(2)
+        })
+    }
+}
+
+/// A run with fewer statements is not compared with the next one: a new or trial
+/// store changes by large shares of itself, and real ones hold millions.
+pub const SMALLEST_COMPARED: u64 = 1000;
+
+/// An older run that the new one is compared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviousRun {
+    /// The dated folder.
+    pub run_dir: PathBuf,
+    /// How many statements its manifest gives.
+    pub statements: u64,
 }
 
 /// A run that retention passed over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedRun {
-    /// The dated folder.
+    /// The dated folder, or the `.<stamp>.partial` one of an unfinished run.
     pub run_dir: PathBuf,
     /// Why it was passed over.
     pub reason: String,
 }
 
 fn sha256_file(path: &Path) -> Result<(u64, String)> {
-    let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut file = regular::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0_u8; 1 << 16];
     let mut total = 0_u64;
@@ -166,7 +201,9 @@ fn resolve_ahead(path: &Path) -> Result<PathBuf> {
 ///
 /// Fails when `keep` is zero, the destination lies inside the data directory,
 /// a required store is missing or cannot be backed up, the Oxigraph store holds
-/// no statements and `allow_empty` is not set, or any file operation fails.
+/// no statements and `allow_empty` is not set, or any file operation fails up to
+/// the publishing. A failure to remove old runs is in
+/// [`BackupOutcome::prune_error`], beside the run that was published.
 pub fn backup(request: &BackupRequest) -> Result<BackupOutcome> {
     backup_at(request, chrono::Utc::now())
 }
@@ -253,18 +290,18 @@ pub fn backup_at(
     } else {
         request.keep
     };
-    let (pruned, skipped) = prune(&dest_root, &run_dir, keep).with_context(|| {
-        format!(
-            "the new backup is complete, in {}, but removing old runs failed",
-            run_dir.display()
-        )
-    })?;
-    Ok(BackupOutcome {
+    let mut outcome = BackupOutcome {
         run_dir,
         manifest,
-        pruned,
-        skipped,
-    })
+        pruned: Vec::new(),
+        skipped: Vec::new(),
+        previous: None,
+        prune_error: None,
+    };
+    if let Err(err) = prune(&dest_root, keep, &mut outcome) {
+        outcome.prune_error = Some(format!("{err:#}"));
+    }
+    Ok(outcome)
 }
 
 fn write_run(
@@ -440,15 +477,39 @@ fn dump_oxigraph(
     Ok((artefact, record))
 }
 
+/// Whether `name` is the name of a run.
+fn is_stamp(name: &str) -> bool {
+    name.len() == STAMP_LEN && chrono::NaiveDateTime::parse_from_str(name, STAMP_FORMAT).is_ok()
+}
+
+/// The stamp in `name`, if that is what a run is called while it is written.
+fn partial_stamp(name: &str) -> Option<&str> {
+    name.strip_prefix('.')?
+        .strip_suffix(".partial")
+        .filter(|stamp| is_stamp(stamp))
+}
+
+/// Folders under `root` that are named like an unfinished run. A link to a folder is
+/// not one: the tool makes none.
+fn partial_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut unfinished = Vec::new();
+    for entry in fs::read_dir(root).with_context(|| format!("reading {}", root.display()))? {
+        let entry = entry?;
+        if partial_stamp(&entry.file_name().to_string_lossy()).is_some()
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            unfinished.push(entry.path());
+        }
+    }
+    Ok(unfinished)
+}
+
 /// Folders under `root` that are named like a run, oldest first.
 fn stamped_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     let mut runs = Vec::new();
     for entry in fs::read_dir(root).with_context(|| format!("reading {}", root.display()))? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let is_stamp = name.len() == STAMP_LEN
-            && chrono::NaiveDateTime::parse_from_str(&name, STAMP_FORMAT).is_ok();
-        if is_stamp && entry.path().is_dir() {
+        if is_stamp(&entry.file_name().to_string_lossy()) && entry.path().is_dir() {
             runs.push(entry.path());
         }
     }
@@ -464,8 +525,9 @@ fn list_runs(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(runs)
 }
 
-/// Folders beside `run` that are named like a later run and have no manifest. A
-/// command that was given the folder of all runs passed over them.
+/// Folders beside `run` that are named like a later run and have no manifest, or
+/// something other than a file in its place. A command that was given the folder of
+/// all runs passed over them.
 ///
 /// # Errors
 ///
@@ -483,7 +545,10 @@ pub fn newer_without_manifest(run: &Path) -> Result<Vec<PathBuf>> {
 
 /// Reads a run's manifest, of a version this tool knows.
 fn read_manifest(run: &Path) -> Result<Manifest> {
-    let manifest: Manifest = serde_json::from_slice(&fs::read(run.join(MANIFEST_FILE))?)
+    let path = run.join(MANIFEST_FILE);
+    let bytes =
+        regular::read_small(&path).with_context(|| format!("reading {}", path.display()))?;
+    let manifest: Manifest = serde_json::from_slice(&bytes)
         .with_context(|| format!("parsing manifest in {}", run.display()))?;
     if manifest.format != Manifest::FORMAT {
         bail!("unsupported manifest format {}", manifest.format);
@@ -526,37 +591,58 @@ fn countable(run: &Path, made: &Path) -> Result<u64> {
         .ok_or_else(|| anyhow!("its manifest lists no Oxigraph dump"))
 }
 
-/// Removes the runs older than the newest `keep` that hold statements, and
-/// returns them with those it passed over, each oldest first. A run without
+/// Removes the runs older than the newest `keep` that hold statements, and tells
+/// `outcome` which, which it passed over, each oldest first, and which run came
+/// before the new one, also if it then fails to remove one. A run without
 /// statements does not count towards `keep`, so it cannot push out one that has
 /// them. A run that is not whole, or whose manifest cannot be read or does not
 /// tell, does not count either and is never removed, but passed over. The same
-/// holds for a run dated later than `made`, the one just published: after a clock
+/// holds for a run dated later than the one just published: after a clock
 /// that was wrong, such runs would push out the new one and the good ones before
-/// it. A `.partial` folder, which another process may be writing, is not looked at.
-fn prune(root: &Path, made: &Path, keep: usize) -> Result<(Vec<PathBuf>, Vec<SkippedRun>)> {
+/// it. A `.<stamp>.partial` folder, which another process may be writing, is passed over
+/// too, without a look inside. The new run has none any more: it is published.
+fn prune(root: &Path, keep: usize, outcome: &mut BackupOutcome) -> Result<()> {
     let mut with_statements = 0;
     let mut doomed = Vec::new();
-    let mut skipped = Vec::new();
     for run in stamped_dirs(root)?.into_iter().rev() {
-        match countable(&run, made) {
+        let counted = countable(&run, &outcome.run_dir);
+        if let Ok(statements @ 1..) = counted {
+            if outcome.previous.is_none() && run != outcome.run_dir {
+                outcome.previous = Some(PreviousRun {
+                    run_dir: run.clone(),
+                    statements,
+                });
+            }
+        }
+        match counted {
             Ok(_) if with_statements >= keep => doomed.push(run),
             Ok(0) => {}
             Ok(_) => with_statements += 1,
             // Another process may have removed it since the folder was listed.
             Err(_) if matches!(run.try_exists(), Ok(false)) => {}
-            Err(reason) => skipped.push(SkippedRun {
+            Err(reason) => outcome.skipped.push(SkippedRun {
                 run_dir: run,
                 reason: format!("{reason:#}"),
             }),
         }
     }
-    doomed.reverse();
-    skipped.reverse();
-    for run in &doomed {
-        fs::remove_dir_all(run).with_context(|| format!("pruning {}", run.display()))?;
+    for run_dir in partial_dirs(root)? {
+        outcome.skipped.push(SkippedRun {
+            run_dir,
+            reason: UNFINISHED.to_owned(),
+        });
     }
-    Ok((doomed, skipped))
+    doomed.reverse();
+    outcome.skipped.sort_by_cached_key(|skipped| {
+        let name = skipped.run_dir.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
+        partial_stamp(&name).map(str::to_owned).unwrap_or(name)
+    });
+    for run in doomed {
+        fs::remove_dir_all(&run).with_context(|| format!("pruning {}", run.display()))?;
+        outcome.pruned.push(run);
+    }
+    Ok(())
 }
 
 /// The newest complete run under `root`.
@@ -571,7 +657,8 @@ pub fn latest_run(root: &Path) -> Result<PathBuf> {
 }
 
 fn resolve_run(path: &Path) -> Result<PathBuf> {
-    if path.join(MANIFEST_FILE).is_file() {
+    // A manifest that is something other than a file is for `read_manifest` to refuse.
+    if path.join(MANIFEST_FILE).exists() {
         Ok(path.to_path_buf())
     } else {
         latest_run(path)
@@ -604,7 +691,12 @@ pub fn verify(run: &Path) -> Result<(PathBuf, Manifest)> {
     for artefact in &manifest.artefacts {
         let path = artefact_path(&run, artefact)?;
         match sha256_file(&path) {
-            Err(_) => problems.push(format!("{}: missing", artefact.name)),
+            Err(err) => problems.push(match err.downcast_ref::<std::io::Error>() {
+                Some(err) if err.kind() != ErrorKind::NotFound => {
+                    format!("{}: {err}", artefact.name)
+                }
+                _ => format!("{}: missing", artefact.name),
+            }),
             Ok((bytes, _)) if artefact.bytes.is_some_and(|b| b != bytes) => {
                 problems.push(format!(
                     "{}: {bytes} bytes, manifest says {}",
@@ -690,7 +782,8 @@ fn restore_into(run: &Path, manifest: &Manifest, target: &Path) -> Result<()> {
                 content_sha256,
             } => {
                 let restored = target.join(&artefact.name);
-                fs::copy(&source, &restored)?;
+                regular::copy(&source, &restored)
+                    .with_context(|| format!("copying {}", source.display()))?;
                 sqlite_snapshot::check_restored(&restored, tables.as_ref(), content_sha256)?;
             }
         }

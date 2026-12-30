@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 6990f052c14f12f4d96bd59dbe00022bc95ac6f3
+verified_commit: 3cf4f3c1479e4631cad6fa036bf6d04593b52727
 verified_paths: [src/services/file_service.rs, src/services/corpus_source/mod.rs, src/services/corpus_source/local.rs, src/handlers/admin_sync_handler.rs, crates/vault-core/src/apply.rs, src/services/proposal_spine.rs, client/src/features/graph/components/NodeDetailPanel.tsx]
 owner: jjohare
 review_trigger: a second way to build the graph from the corpus, or a proposal that a sync refuse or hide pages by their approval state
@@ -135,5 +135,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`19027a6b4`, proposals carry no expiry (read on 2026-12-28).** `crates/vault-core/src/apply.rs` changes only the proposals that its example and tests build. The approval states and the one ingest path are unchanged. The clauses hold.
 - **`9bb6e66ef`, unreadable files in a listing (read on 2026-12-29).** `local.rs` reports a listing as incomplete when something is there and cannot be looked at. The sync is still the one way into the graph, the roster is read as before, and the approval states did not change. The clauses hold.
 - **`6990f052c`, reading off the calling thread (read on 2026-12-29).** `local.rs`: the roster and a page are read as before, on the blocking pool. The one way into the graph and the approval states did not change. The clauses hold.
+- **`3cf4f3c14`, what a page rests on (read on 2026-12-30).** `NodeDetailPanel.tsx` gains a section that is off by default (ADR-2283). The words for approval are unchanged, and the new section says nothing about approval. The clauses hold as before.
 
 **Earlier wording.** This entry replaced 10 sections on 2026-12-26; 4 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2267-one-ingest-path-and-approval-states-reported.md`; a pointer elsewhere in this record to a re-verification means that text.

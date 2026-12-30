@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: c55b2a868f66ec310fa4d4e2aeb90fadf461ffa9
+verified_commit: 80136be447c316b39b52009794eec32d08395e94
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -175,3 +175,16 @@ tests of this file and `tests/candidate_routes.rs` were run.
 Read again at `c55b2a868` on 30 December 2026: `candidate_passages.rs` gained a comment only, on a trap where its logging is off: a line of `tracing::` that is used for the
 first time there can stay silent for good, which a small program showed; one of `log::` does not. This code and the corpus sources use only `log::`. Nothing
 that this record decides changed. The unit tests of this file and `tests/candidate_routes.rs` were run.
+
+Read again at `e63fbeac3` on 30 December 2026: of the files in `verified_paths` only `scripts/backup-sqlite.sh` changed. `crates/visionclaw-backup` changed too: it now exits with 10 if an optional database is damaged, and names the runs it passes over; it still publishes the rest without that database. Point 12 holds: the file is an
+optional member, a damaged one does not stop the others, and no size or row count of it is written. Point 11, that backups keep
+old rows until they are rotated out, holds for every finished run that the rotation counts. It has a limit, which the guide
+names: a folder that a killed run or an older version of the script left unfinished, and a run dated later than the new one, are
+no longer removed by the rotation. The log names them at each run, and a copy of the candidates in them stays until someone deletes
+the folder. The same holds for `visionclaw-backup`, and did before this change: it does not remove a run whose manifest cannot be
+read, one with a file that is missing or of the wrong size, one dated later than the new run, nor the `.<stamp>.partial` folder of a killed run, which it does not name either. In return a run that fails now removes its folder, with any such copy, at once. The tests in `backup_posture.rs` were
+run, in host mode on made-up data.
+
+Read again at `80136be44` on 30 December 2026: no file in `verified_paths` changed. `visionclaw-backup` now names the `.<stamp>.partial` folder of a killed run at
+each later run that it publishes, in one list with the others that its rotation passes over, so "which it does not name either" above was true of
+`e63fbeac3` only. It still removes no such folder, and a copy of the candidates in it stays until someone deletes it. Points 11 and 12 hold as before.

@@ -37,6 +37,15 @@ const fields: RegistryField[] = [
     default: false,
     description: 'Compare two instants: marks subjects added (green) or retracted (red) between t1 and t2. The same control as the Diff checkbox on the timeline scrubber.',
   },
+  {
+    key: 'showFooting',
+    subgroup: 'Footing',
+    label: 'Offer "What Does This Rest On?"',
+    type: 'toggle',
+    path: 'provenance.showFooting',
+    default: false,
+    description: 'Experiment: a button on the node detail panel lists the pages this page is recorded to need, and up to three it may also need, with the reason. Worked out in the browser from the links shown. Answers are not sent or stored.',
+  },
 ];
 
 export const provenance: GroupData = {

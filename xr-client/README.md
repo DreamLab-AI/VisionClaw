@@ -150,7 +150,7 @@ The canonical, verified way to get the client onto a real headset today is
 SteamVR:
 
 ```bash
-# Prereqs on the render host (HP-Desktop, CachyOS):
+# Prereqs on the render host (the test workstation, CachyOS):
 #   - Godot 4.8-beta2, Compatibility renderer
 #   - SteamVR running, VIVE Pro tracked (lighthouses up)
 #   - NVIDIA 580 open driver (nvidia-580xx-open-dkms, PINNED — see constraints)
@@ -268,7 +268,7 @@ GDScript via `ClassName.create()`.
 
 First working **on-headset render** of the Godot XR client in project history —
 branch `xr-vive-runtime`. Stack: **Godot 4.6.1-stable Compatibility renderer +
-NVIDIA 580 open + native X11 + SteamVR** on HP-Desktop, VIVE Pro.
+NVIDIA 580 open + native X11 + SteamVR** on the test workstation, VIVE Pro.
 
 **What rendered / worked in the headset:**
 - **Both eyes** — stereo submission via the Compatibility renderer (the RD/Vulkan

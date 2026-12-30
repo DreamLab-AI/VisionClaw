@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 2092e3cfe26512411b16bf116094eae1c5d70052
+verified_commit: 3cf4f3c1479e4631cad6fa036bf6d04593b52727
 verified_paths: [client/src/features/graph/overview/edgeDensity.ts, client/src/features/graph/overview/nodePositionTexture.ts, client/src/features/graph/overview/OverviewNodes.tsx, client/src/features/graph/overview/haloPlan.ts, client/src/features/graph/overview/tubeSelect.ts, client/src/rendering/materials/OverviewEdgeMaterial.ts, client/src/features/graph/utils/sceneFitBounds.ts, client/src/features/graph/hooks/useCameraAutoFit.ts, client/src/features/graph/hooks/useGraphSelection.ts, client/src/features/graph/state/highlightMask.ts]
 relates: [ADR-2180, ADR-2181, ADR-2182, ADR-2183, ADR-2184, ADR-2186, ADR-2189]
 owner: jjohare
@@ -69,6 +69,10 @@ Point 6 also covers the Agents and shared-room panels: they are marked as coveri
 - 7: every corpus domain has its own colour on desktop and XR (`client/src/features/graph/utils/domainColors.ts:4-24`, `xr-client/rust/src/domain_palette.rs`)
 - 7: long legend lists fold behind a button showing the remaining colours and naming them (`client/src/features/graph/explore/GraphLegend.tsx`)
 - Consequence: added colours keep CIEDE2000 7.5 or more in normal, protan and deutan; tritan minimum 5.4 (supply chains and finance); robotics and infrastructure 4.5 in deutan (`domainColors.ts`, `colourScience.ts`)
+
+**Read since.** Only what had changed in the cited files was read, not every clause again.
+
+- **`3cf4f3c14`, what a page rests on (read on 2026-12-30).** `useGraphSelection.ts` gains one call, which answers a question asked in the node panel. Framing and greying are untouched. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
