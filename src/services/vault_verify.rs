@@ -51,6 +51,7 @@ use crate::services::signed_decision::{
     EXPIRED_CODE,
 };
 use crate::services::vault_apply::rfc3339;
+use crate::utils::log_filter::{origin, origins_only};
 
 /// What a stamp that is not backed by the signed events says to a reader.
 const REFUTED: &str = "the signed events do not back its stamp";
@@ -281,7 +282,7 @@ impl VaultVerifier {
                     None => nostr_sdk::Keys::generate(),
                 };
                 let relay = nostr_sdk::Client::new(keys.clone());
-                relay.add_relay(relay_url.as_str()).await.map_err(|e| format!("relay {relay_url}: {e}"))?;
+                relay.add_relay(relay_url.as_str()).await.map_err(|e| format!("relay {}: {}", origin(&relay_url), origins_only(&e.to_string())))?;
                 relay.connect().await;
                 relay.wait_for_connection(forum_confirmation::FORUM_REQUEST_TIMEOUT).await;
                 let http = forum_confirmation::forum_http_client()?;
@@ -289,7 +290,7 @@ impl VaultVerifier {
                 if let Err(why) = &forum.api {
                     return Err(why.clone());
                 }
-                let label = format!("the forum at {} and the relay {relay_url}", forum.api.as_deref().unwrap_or_default());
+                let label = format!("the forum at {} and the relay {}", origin(forum.api.as_deref().unwrap_or_default()), origin(&relay_url));
                 (Reader::Live { forum, relay }, label)
             }
         };

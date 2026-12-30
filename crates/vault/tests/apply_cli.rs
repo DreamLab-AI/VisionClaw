@@ -100,6 +100,8 @@ fn d_tag(e: &NostrEvent) -> Option<&str> {
 #[derive(Default)]
 struct Relay {
     events: Vec<NostrEvent>,
+    /// What every read is closed with, if any.
+    closes_reads: Option<String>,
 }
 
 fn filter_matches(f: &Value, e: &NostrEvent) -> bool {
@@ -153,6 +155,10 @@ fn relay_connection(stream: TcpStream, state: &Mutex<Relay>) {
         match v[0].as_str() {
             Some("REQ") => {
                 let sub = v[1].clone();
+                if let Some(why) = state.lock().unwrap().closes_reads.clone() {
+                    let _ = ws.send(Message::Text(json!(["CLOSED", sub, why]).to_string()));
+                    continue;
+                }
                 let filters: Vec<Value> = v.as_array().map(|a| a[2..].to_vec()).unwrap_or_default();
                 let events = state.lock().unwrap().events.clone();
                 for e in events
@@ -2169,6 +2175,103 @@ fn stopped_at(w: &World, case_id: &str, at: &str) {
         "{at}: not stopped: {}{}",
         run.stdout, run.stderr
     );
+}
+
+/// A case whose approval is recorded and that the forum then cannot confirm keeps the reason
+/// in the data folder: with the origin of the forum, and no more of its address.
+#[test]
+#[cfg(debug_assertions)]
+fn the_data_folder_keeps_only_the_origin_of_the_forum() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    w.decide(HUMAN, &request, "approve");
+    // Stopped after the approval is recorded and before the page is written.
+    stopped_at(&w, &case_id, "intent-noted");
+    let with_password = |url: &str| url.replace("://", "://made-up-user:made-up-pass@");
+    let relay = format!(
+        "{}/made-up-path?key=made-up-key",
+        with_password(&w.relay_url)
+    );
+    let elsewhere = serve_answer(
+        "302 Found",
+        "Location: https://made-up-user:made-up-pass@else.example/?key=made-up-key\r\n",
+        0,
+    );
+    let cases = [
+        (
+            "http://made-up-user:made-up-pass@127.0.0.1:9/made-up-path".to_owned(),
+            "GET http://127.0.0.1:9: ",
+        ),
+        (with_password(&elsewhere), "https://else.example"),
+        (
+            "http://made-up-user:made-up-pass@forum.example/made-up-path".to_owned(),
+            "http://forum.example",
+        ),
+    ];
+    for (forum, expected) in &cases {
+        let mut cmd = w.command();
+        cmd.args(["apply", &case_id])
+            .env("VAULT_RELAY_URL", &relay)
+            .env("FORUM_API_URL", forum)
+            .env("VAULT_APPLY_DATA_DIR", &w.data)
+            .env("VAULT_NOSTR_SECRET", PROPOSER);
+        let run = World::run(cmd);
+        assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
+        let mut kept = String::new();
+        for file in std::fs::read_dir(&w.data).unwrap().flatten() {
+            if file.file_type().unwrap().is_file() {
+                kept += &String::from_utf8_lossy(&std::fs::read(file.path()).unwrap());
+            }
+        }
+        assert!(kept.contains("forum_unconfirmed: ["), "no reason is kept");
+        for part in [
+            "made-up-user",
+            "made-up-pass",
+            "made-up-key",
+            "made-up-path",
+        ] {
+            assert!(!kept.contains(part), "{part} is in the data folder");
+        }
+        assert!(
+            kept.contains(expected),
+            "{expected} is not in the data folder"
+        );
+    }
+    assert_eq!(w.apply(&case_id, false, &[]).code, 0);
+}
+
+/// A relay that closes a read and repeats its path as it does. The page cannot be checked
+/// then, so `propose --whole-page` signs nothing, and what it prints names the setting.
+#[test]
+fn the_relays_words_do_not_get_into_a_signed_proposal() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    w.decide(HUMAN, &request, "approve");
+    assert_eq!(w.apply(&case_id, false, &[]).code, 0);
+    w.commit();
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, w.page().replace("0.55", "0.56")).unwrap();
+    w.relay.lock().unwrap().closes_reads = Some("blocked: not at /made-up-path".to_owned());
+    let before = w.relay.lock().unwrap().events.len();
+    let mut cmd = w.command();
+    cmd.args(["propose", "--whole-page", "--hypothesis", "h", "--diff"])
+        .arg(&staged)
+        .arg(PAGE)
+        .env("VAULT_RELAY_URL", format!("{}/made-up-path", w.relay_url))
+        .env("FORUM_API_URL", &w.forum_url)
+        .env("VAULT_NOSTR_SECRET", PROPOSER);
+    let said = World::run(cmd);
+    assert_ne!(said.code, 0, "{}{}", said.stdout, said.stderr);
+    assert!(
+        said.stderr
+            .contains("the relay closed the read: blocked: the words repeat"),
+        "{}",
+        said.stderr
+    );
+    for text in [&said.stdout, &said.stderr] {
+        assert!(!text.contains("made-up"), "{text}");
+    }
+    assert_eq!(w.relay.lock().unwrap().events.len(), before);
 }
 
 /// A run killed at each step from noting what it will write to its last

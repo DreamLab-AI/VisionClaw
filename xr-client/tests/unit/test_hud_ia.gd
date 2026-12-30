@@ -259,6 +259,10 @@ func test_the_scene_steps_persists_and_applies_the_headset_controls() -> void:
 	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
 	add_child(scene)
 	await get_tree().process_frame
+	XrPrefs.set_number("edge_budget_hmd", 80000)
+	scene._on_hud_control("edges_plus")
+	assert_eq(XrPrefs.get_number("edge_budget_desktop", -1), 40000.0)
+	assert_eq(XrPrefs.get_number("edge_budget_hmd", -1), 80000.0)
 	assert_eq(scene._label_budget, LabelBudget.DEFAULT_BUDGET)
 	scene._on_hud_control("label_budget_minus")
 	assert_eq(scene._label_budget, LabelBudget.DEFAULT_BUDGET - LabelBudget.BUDGET_STEP)
@@ -284,6 +288,9 @@ func test_the_scene_steps_persists_and_applies_the_headset_controls() -> void:
 	add_child(again)
 	await get_tree().process_frame
 	assert_eq(again._label_budget, LabelBudget.DEFAULT_BUDGET - LabelBudget.BUDGET_STEP)
+	assert_eq(again._edge_budget, 40000)
+	for source in again._sources.values():
+		assert_eq(source.edge_budget, 40000)
 	assert_eq(again._label_text_scale, 1.25)
 	assert_eq(int(again._selection.dwell_ms()), 800)
 	assert_false(again._haptics_on)
@@ -315,15 +322,19 @@ func test_edges_plus_minus_change_what_each_volume_asks_for() -> void:
 	add_child(scene)
 	await get_tree().process_frame
 	scene._on_hud_control("edges_minus")
-	assert_almost_eq(scene._edge_share, 0.7, 1e-6)
+	assert_eq(scene._edge_budget, 10000)
 	for vid: StringName in scene._sources:
-		assert_almost_eq(float(scene._sources[vid].edge_share), 0.7, 1e-6, "%s asks for 70 %%" % vid)
-	for _i in range(20):
-		scene._on_hud_control("edges_minus")
-	assert_almost_eq(scene._edge_share, scene.EDGE_SHARE_MIN, 1e-6, "floored")
-	for _i in range(20):
+		assert_eq(scene._sources[vid].edge_budget, 10000)
+	scene._on_hud_control("edges_plus")
+	assert_eq(scene._edge_budget, 20000)
+	for _i in range(4):
 		scene._on_hud_control("edges_plus")
-	assert_eq(scene._edge_share, 1.0, "capped at all of them")
+	assert_eq(scene._edge_budget, 0)
+	assert_eq(scene.hud.show_pages.edge_value.text, "All")
+	scene._on_hud_control("threshold_plus")
+	assert_eq(scene.hud.show_pages.threshold_value.text, "0.45")
+	scene._on_hud_control("hide_filtered")
+	assert_true(scene.hud.show_pages.hide_filtered.on)
 	scene.queue_free()
 	await get_tree().process_frame
 

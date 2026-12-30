@@ -13,6 +13,7 @@ class FakeClient:
 	extends RefCounted
 	var calls: Array = []
 	var pos: Dictionary = {}
+	var title := ""
 
 	func send_drag_start(id: int, p: Vector3) -> void:
 		calls.append(["start", id, p])
@@ -37,7 +38,7 @@ class FakeClient:
 		return pos.get(id, Vector3.ZERO)
 
 	func label_of(_id: int) -> String:
-		return ""
+		return title
 
 	func of_kind(kind: String) -> Array:
 		var out: Array = []
@@ -400,19 +401,20 @@ func _inc_text() -> String:
 	return FileAccess.get_file_as_string("res://materials/edge_flow_common.gdshaderinc")
 
 
-func test_breathe_is_36_seconds_and_never_hides_a_link() -> void:
+func test_breathe_is_60_seconds_and_never_hides_a_link() -> void:
 	var t := _inc_text()
-	assert_true(t.contains("uniform float breathe_period = 36.0;"), "36 s divides Godot's 3600 s TIME rollover")
-	assert_true(t.contains("uniform float breathe_depth = 0.25;"))
+	assert_true(t.contains("uniform float breathe_period = 60.0;"), "60 s divides Godot's 3600 s TIME rollover")
+	assert_true(t.contains("uniform float breathe_depth = 0.8;"))
 	var mat := load("res://materials/edge_flow.tres") as ShaderMaterial
-	assert_almost_eq(float(mat.get_shader_parameter("breathe_period")), 36.0, 1e-6)
-	assert_almost_eq(float(mat.get_shader_parameter("breathe_depth")), 0.25, 1e-6)
-	assert_eq(3600 % 36, 0)
+	assert_almost_eq(float(mat.get_shader_parameter("breathe_period")), 60.0, 1e-6)
+	assert_almost_eq(float(mat.get_shader_parameter("breathe_depth")), 0.8, 1e-6)
+	assert_eq(3600 % 60, 0)
 
 
-func test_breathe_scales_brightness_with_the_alpha_swell() -> void:
+func test_breathe_changes_alpha_once_across_solid_and_dashed_edges() -> void:
 	var t := _inc_text()
-	assert_true(t.contains("albedo *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;"), "albedo swells with the alpha")
+	assert_false(t.contains("albedo *="), "keep the tint steady")
+	assert_false(t.contains("if (!is_inferred && !is_subclass)"))
 	assert_true(t.contains("alpha *= 1.0 - clamp(breathe_depth, 0.0, 1.0) * swell;"))
 
 
@@ -425,7 +427,7 @@ func test_links_hold_still_under_reduced_motion_and_never_nearly_vanish() -> voi
 		space.set_visual_comfort(true, false)
 		assert_eq(float(link.get_shader_parameter("breathe_depth")), 0.0)
 		space.set_visual_comfort(false, false)
-		assert_almost_eq(float(link.get_shader_parameter("breathe_depth")), 0.25, 1e-6)
+		assert_almost_eq(float(link.get_shader_parameter("breathe_depth")), 0.8, 1e-6)
 	scene.queue_free()
 	await get_tree().process_frame
 
@@ -745,10 +747,13 @@ func test_an_off_axis_catch_does_not_snap_the_node() -> void:
 	await _free(scene)
 
 
-func test_the_shader_comment_states_the_true_trough() -> void:
-	var t := _inc_text()
-	assert_false(t.contains("dim to a fifth"), "the old claim: a fifth of peak is wrong under blend_mix")
-	assert_true(t.contains("(1 - 0.25)^2 = 56 %"), "albedo and alpha both fall, so the trough is their product")
+func test_breathe_has_a_visible_trough_and_returns_to_full_alpha() -> void:
+	var mat := load("res://materials/edge_flow.tres") as ShaderMaterial
+	var period := float(mat.get_shader_parameter("breathe_period"))
+	var depth := float(mat.get_shader_parameter("breathe_depth"))
+	for seconds: int in [0, 15, 30, 45, 60]:
+		var strength := 1.0 - depth * (0.5 - 0.5 * cos(TAU * seconds / period))
+		assert_almost_eq(strength, [1.0, 0.6, 0.2, 0.6, 1.0][seconds / 15], 1e-6)
 
 
 # --- reconnect and resume (audit D11, D2) ------------------------------------------
@@ -805,4 +810,45 @@ func test_taking_the_headset_off_ends_every_hold() -> void:
 	assert_eq(fake.of_kind("end").size(), 2, "and the server is told now")
 	scene._on_worn(true)
 	assert_eq(scene._held_ids(), [], "putting it on again takes nothing up")
+	await _free(scene)
+
+
+func test_pull_and_push_only_change_the_held_hands_depth_until_rest() -> void:
+	var scene: Node3D = await _make_scene()
+	_fake(scene)
+	assert_true(scene._begin_grab(0, &"ontology", 22, Vector3.ZERO))
+	scene._grab_dist[0] = 2.0
+	var other: float = scene._grab_dist[1]
+	scene._adjust_grab_depth(0, Vector2(0.0, -0.01), 0.1)
+	scene._adjust_grab_depth(0, Vector2(0.9, -0.3), 0.1)
+	assert_eq(scene._grab_dist[0], 2.0)
+	scene._adjust_grab_depth(0, Vector2.DOWN, 0.1)
+	assert_gt(scene._grab_dist[0], 2.0, "positive Y pushes away")
+	scene._adjust_grab_depth(0, Vector2.UP, 10.0)
+	assert_eq(scene._grab_dist[0], GraphScene.GRAB_MIN_M, "negative Y pulls toward the wand")
+	assert_eq(scene._grab_dist[1], other)
+	assert_false(scene._axis_for_grab(1, Vector2.UP))
+	scene._end_grab(0)
+	assert_true(scene._axis_for_grab(0, Vector2.UP), "still pressed so no flight")
+	assert_false(scene._axis_for_grab(0, Vector2.ZERO))
+	assert_false(scene._axis_for_grab(0, Vector2.UP))
+	await _free(scene)
+
+
+func test_orange_line_only_shows_an_attributed_ontology_match() -> void:
+	var scene: Node3D = await _make_scene()
+	var caption := "A phrase from another field\n— Source page"
+	scene._phrase_by_page = {"held-page": caption}
+	assert_eq(scene._trial_phrase(&"ontology", "Held Page"), caption)
+	assert_eq(scene._trial_phrase(&"knowledge", "Held Page"), "")
+	assert_eq(scene._trial_phrase(&"codescape", "Held Page"), "")
+	assert_eq(scene._trial_phrase(&"ontology", "Unknown"), "")
+	var client := _fake(scene)
+	client.title = "Held Page"
+	scene.select_volume_node(&"ontology", &"visionclaw", 22)
+	assert_eq(scene._selection_label.text, caption)
+	client.title = "Unknown"
+	scene.select_volume_node(&"ontology", &"visionclaw", 23)
+	assert_false(scene._selection_label.visible)
+	assert_eq(scene._selection_label.text, "")
 	await _free(scene)

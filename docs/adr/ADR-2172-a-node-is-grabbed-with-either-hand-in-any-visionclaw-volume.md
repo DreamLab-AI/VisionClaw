@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: a0cebbd7d54d8ffbdb24b1f9bfc5103b4c40512c
+verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -53,8 +53,9 @@ still node-only. This source check does not establish headset acceptance.
    - **F2, merge cost.** The unclaimed-press candidate merge ran a method call, a held check and a Dictionary write per node, 8 ms per hand per frame at 13k nodes. `_merge_grab_candidates` hoists the Content transform per volume, transforms the whole run with one native `Transform3D * PackedVector3Array`, drops held ids by `find` / `remove_at`, and resolves a node's volume afterwards from per-volume end offsets (`_grab_volume_of`).
    - **F4, F8, locks.** No grab starts while an arrangement ease is in flight (the first room entry eases with no dim). While any node is held a link press, the HUD Front action and a box grip on the holding volume move no volume.
    - **F6.** The double-click state is per hand, so interleaved presses do not defeat a double-click and a hand-off to the other hand grabs.
-   - **F7.** The hand-local catch offset (lateral x / y, depth) is stored at grab and applied by the drive, so a node caught up to 5 cm off the aim axis no longer snaps onto it. The breathe comment states the true trough: albedo and alpha are both scaled, so at depth 0.8 the trough is (1 - 0.8)^2 = 0.04 of peak (the owner approved that depth; decision 8 has since changed it).
-8. **The breathe is slight** (changed 2026-12-24). `breathe_period` 36 s (divides 3600 exactly), and the swell scales albedo as well as alpha, whole-edge, with nothing travelling. `breathe_depth` is 0.25, so a link keeps at least 56 % of its strength, and 0 under Reduced motion, which is the default. It was 0.8, on under reduced motion too: links fell to 4 % every 36 s, and to somebody studying the graph, or in a picture taken then, links that are there looked as if they were not. The far ribbons copy both values through `NodeLod.EDGE_FLOW_PARAMS`.
+   - **F7.** The hand-local catch offset (lateral x / y, depth) is stored at grab and applied by the drive, so a node caught up to 5 cm off the aim axis no longer snaps onto it.
+   - **Depth control (2026-12-30).** The holding wand's vertical primary axis changes depth, bounded by the existing minimum and room reach. Lateral offset and the other hand are independent. The same axis cannot fly until released. The shared drag still uses ADR-2263's movement and time thresholds. The orange selection label now shows an attributed phrase for a matching ontology page in the local trial. The ordinary title and HUD identify the node.
+8. **Edge opacity rises and falls over one minute** (updated 2026-12-30). All four relation styles move together on a cosine curve. The shader reduces alpha by up to 80% while keeping the tint steady. Modulating both once left only 4% of the original strength. Near cylinders and far ribbons share the period and depth through `NodeLod.EDGE_FLOW_PARAMS`. Sixty seconds divides Godot’s 3600-second clock rollover exactly. Reduced motion sets the depth to zero.
 
 ## Consequences
 - Both hands can rearrange nodes in the Ontology volume and in a room. Two simultaneous server pins stress the GPU force kernel in a way a single drag did not; this has not been run live.
@@ -65,7 +66,7 @@ still node-only. This source check does not establish headset acceptance.
 
 ## Verification
 - Evidence class `source+test`, headless only: `tests/unit/test_grab_client.gd` (28 tests) covers the gate, the per-hand state, release of one hand keeping the other, refusal of a node held by the other hand, drag frames per volume with each Content transform (including a scaled room), the Codescape refusal sending nothing, the portal refusal, release on entering a room, the two-hand gesture staying off, no pin recorded on release, the hunt echo for two nodes, no jump on grab with the real client and real packed slots (both volumes, both hands, and a scaled entered room), the labels and focus marker following the node's own volume, and the breathe parameters; and for the R15 fixes a probe-shaped test (a hand held 0.4 m beyond the +X face for 90 frames: the drag target stays bounded and the content scale stable), the exclusion set per volume, the merge's volume resolution and held-id filter, a 13k-candidate timing bench (loose bound 2.5 ms per hand; 8.1 ms before, 0.17 ms after on the HP), the ease lock, the link press with a node held, per-hand double-click, the off-axis catch and the true trough. `render_store::tests::hunt_grabs_*` and `binary_protocol::tests::render_aabb_ids_*` cover the Rust side. Updated existing tests: `test_volume_ux.gd`, `test_backend_switch.gd`, `test_node_lod.gd`, `test_backend_connection.gd` (a drag end records no pin), `test_connection_volume_source.gd`.
-- Not verified: the headset (reach, depth, comfort), a live server with two simultaneous pins, the shader on a real renderer, 90 Hz inside an entered room with grabs.
+- Not verified: the headset (reach, depth, comfort), a live server with two simultaneous pins, the effect on readability in the headset, 90 Hz inside an entered room with grabs.
 - `implementation_status` stays `partial` and `activation_status` `inactive` until a headset session.
 
 ## Note — 2026-12-24: when a grab reaches the server (ADR-2263)
@@ -100,8 +101,9 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - D7 F4: no grab starts while an arrangement ease is in flight (`graph_scene.gd`)
 - D7 F8: while a node is held, a link press and HUD Front move no volume, and a box grip does not move the holding volume (`graph_scene.gd:624`, `test_grab_client.gd:660`)
 - D7 F6: double-click state is per hand (`graph_scene.gd:1150-1151`, `test_grab_client.gd:698`)
-- D7 F7: the hand-local catch offset is stored at grab and applied by the drive; the breathe comment states the true trough (`graph_scene.gd:5102-5107`)
-- D8 as changed 2026-12-24: period 36 s, depth 0.25, albedo and alpha both scaled, 0 under Reduced motion (the default), copied to the ribbons through EDGE_FLOW_PARAMS (`spatial_environment.gd:14`, `node_lod.gd:20-23`)
+- D7 F7: the hand-local catch offset is stored at grab and applied by the drive (`graph_scene.gd:5102-5107`)
+- D7 (2026-12-30). `test_grab_client.gd` checks pull, push, neutral return, the other hand, phrase lookup and clearing a stale match.
+- D8 (2026-12-30). `test_instance_color_space.gd` samples the shared shader on OpenGL at 0, 15, 30, 45 and 60 seconds. With pulse and style dimming neutralised, the relative alpha is 1, 0.6, 0.2, 0.6 and 1. The tint remains steady.
 - 2026-11-05 note: a topology change releases grabs on that connection; links plus endpoint markers are capped at 512 instances (`graph_scene.gd`, `xr-client/rust/src/render_store_pack.rs:793`)
 - 2026-11-10 note: a socket swap releases grabs first, on the old socket (`graph_scene.gd`, `test_grab_client.gd:756`)
 - 2026-12-23 note: a grab starts only on the rising edge of a press; a nearer agent keeps the press; idle hover works in any drawn volume including Codescape (`graph_scene.gd`)

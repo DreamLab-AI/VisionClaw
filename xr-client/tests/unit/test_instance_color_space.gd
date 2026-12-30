@@ -103,3 +103,40 @@ func test_hull_shader_uses_the_same_colour_convention() -> void:
 	m.set_shader_parameter("max_alpha", 1.0)
 	for hex in HEXES:
 		_assert_matches(await _render_pixel(m, Color(hex)), hex, "cluster_hull")
+
+
+func test_edge_breathe_changes_alpha_only_for_all_four_styles() -> void:
+	if not _gl_available():
+		pending("needs a GL renderer (runs in CI under Xvfb)")
+		return
+	# Sample the production shading function at controlled times. Read alpha
+	# through red and the blue tint through green, without framebuffer blending.
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = """
+shader_type spatial;
+render_mode unshaded, fog_disabled;
+#include "res://materials/edge_flow_common.gdshaderinc"
+uniform float sample_time;
+uniform float sample_style;
+void fragment() {
+	vec3 tint;
+	float alpha;
+	edge_flow_shade(vec2(0.5, 0.75), sample_time, sample_style, 0.0, tint, alpha);
+	ALBEDO = vec3(alpha, tint.b, 0.0);
+}
+"""
+	for param in ["base_alpha", "pulse_gain", "untyped_dim", "inferred_dim", "subclass_dim",
+			"inferred_dash_freq", "subclass_dash_freq"]:
+		m.set_shader_parameter(param, 1.0)
+	m.set_shader_parameter("pulse_energy", 0.0)
+	for style in range(4):
+		m.set_shader_parameter("sample_style", float(style))
+		var peak := Color.BLACK
+		for step in range(5):
+			m.set_shader_parameter("sample_time", step * 15.0)
+			var px := await _render_pixel(m, Color.WHITE)
+			if step == 0:
+				peak = px
+			assert_almost_eq(px.r, [1.0, 0.6, 0.2, 0.6, 1.0][step], TOL, "style %d step %d" % [style, step])
+			assert_almost_eq(px.g, peak.g, TOL, "steady tint")

@@ -202,7 +202,7 @@ func _build_header() -> void:
 	header.add_child(_remedy_place)
 	_room_line = widgets.line("", "The room you are in and who else is there. More under Room")
 	header.add_child(_room_line)
-	_edges = widgets.label("", "This headset draws the strongest edges first and leaves the rest out. Show › Labels & size", HINT_FONTS[0])
+	_edges = widgets.label("", "Strongest edges first. Filtered endpoints can also reduce the count. Show › Labels & size", HINT_FONTS[0])
 	_edges.name = "EdgeBadge"
 	_edges.add_theme_color_override("font_color", XRTheme.AMBER)
 	_edges.visible = false
@@ -851,7 +851,8 @@ func set_rest_state(on: bool) -> void:
 func set_control_values(v: Dictionary) -> void:
 	layout_pages.set_values(v["spread"], v["shells"], v["gap"], v["physics"], v.get("shells_act", true))
 	layout_pages.set_motion(v.get("motion", -1.0))
-	show_pages.set_sizes(v["node_size"], v["edge_share"])
+	show_pages.set_sizes(v["node_size"], v["edge_budget"])
+	show_pages.set_filter_values(v["threshold"], v["hide_filtered"], v["drawn"])
 	settings_pages.details.text = v["details"]
 
 

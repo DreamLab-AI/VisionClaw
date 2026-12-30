@@ -307,7 +307,7 @@ impl ClockOffset {
     /// Fold in one round trip. Returns false when the sample was rejected.
     pub fn add_sample(&mut self, sent_local_ms: f64, server_ms: f64, recv_local_ms: f64) -> bool {
         let rtt = recv_local_ms - sent_local_ms;
-        if rtt.is_nan() || rtt < 0.0 || rtt > Self::MAX_RTT_MS || !server_ms.is_finite() {
+        if !(0.0..=Self::MAX_RTT_MS).contains(&rtt) || !server_ms.is_finite() {
             return false;
         }
         let offset = server_ms - (sent_local_ms + rtt / 2.0);

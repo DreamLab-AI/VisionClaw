@@ -1315,6 +1315,7 @@ pub struct BinaryProtocolClient {
     /// Hot-path render store: owns node targets/positions and packs the MultiMesh
     /// instance buffers so GDScript never loops per-instance (PRD-008 perf).
     store: crate::render_store::RenderStore,
+    hide_filtered: bool,
     /// Class code (0 knowledge, 1 ontology, 2 agent, 3 plain) of every node applied from a
     /// position frame since connect, for the per-volume class masks (XR phase-1 §2.4). The
     /// render store keeps the same map privately for its type filter; this copy keeps
@@ -1399,6 +1400,7 @@ impl BinaryProtocolClient {
             edge_weights: Vec::new(),
             edge_types: Vec::new(),
             store: crate::render_store::RenderStore::new(),
+            hide_filtered: false,
             node_class: std::collections::HashMap::new(),
             iri_ids: std::collections::HashMap::new(),
             code_refs: Vec::new(),
@@ -2416,13 +2418,20 @@ impl BinaryProtocolClient {
         self.store.drop_pack_slot(slot);
     }
 
+    /// Local draw-list policy. Keep the full topology available for restoring the view.
+    #[func]
+    fn set_hide_filtered(&mut self, hide: bool) {
+        self.hide_filtered = hide;
+    }
+
     /// Ids in the render store whose class code bit is set in `mask` (`1 << class_code`; XR
     /// phase-1 §1). A volume's content source calls this once per topology or fit recompute.
     #[func]
-    fn node_ids_for_mask(&self, mask: i64) -> PackedInt32Array {
-        let ids = ids_for_class_mask(self.store.all_ids(), mask, |id| {
-            self.node_class.get(&id).copied()
-        });
+    fn node_ids_for_mask(&mut self, mask: i64) -> PackedInt32Array {
+        if self.hide_filtered {
+            self.store.refresh_filter();
+        }
+        let ids = ids_for_class_mask(self.store.all_ids(), mask, |id| self.draw_class(id));
         PackedInt32Array::from(ids.as_slice())
     }
 
@@ -2491,13 +2500,16 @@ impl BinaryProtocolClient {
     /// Edge pairs inside one class mask, heaviest first, at most `max` pairs (see
     /// [`edges_for_class_mask`]).
     #[func]
-    fn edges_for_mask(&self, mask: i64, max: i64) -> PackedInt32Array {
+    fn edges_for_mask(&mut self, mask: i64, max: i64) -> PackedInt32Array {
+        if self.hide_filtered {
+            self.store.refresh_filter();
+        }
         let pairs = edges_for_class_mask(
             &self.edges_flat,
             &self.edge_weights,
             mask,
             max.max(0) as usize,
-            |id| self.node_class.get(&id).copied(),
+            |id| self.draw_class(id),
         );
         PackedInt32Array::from(pairs.as_slice())
     }
@@ -2733,6 +2745,14 @@ impl BinaryProtocolClient {
 
 #[cfg(not(test))]
 impl BinaryProtocolClient {
+    // Reject both endpoints before ranking, so hidden edges cannot consume the budget.
+    fn draw_class(&self, id: u32) -> Option<u8> {
+        if self.hide_filtered && self.store.is_filtered_out(id) {
+            return None;
+        }
+        self.node_class.get(&id).copied()
+    }
+
     /// One volume's candidates for a title, best first: its nodes of a class in `mask` within
     /// `radius` of `center`, the nearest [`crate::title_pick::CANDIDATES`] of them ranked. The
     /// class filter runs before that cap, so another volume's crowd cannot use it up.

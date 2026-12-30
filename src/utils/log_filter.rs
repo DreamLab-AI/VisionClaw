@@ -108,6 +108,62 @@ static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
 /// repeats it too. In any line, an address with an `@` is cut so: it stands after a user name or
 /// a password, and one in a path or a query cuts the address as well.
 fn without_addresses<'a>(line: Cow<'a, str>, forum: &[String]) -> Cow<'a, str> {
+    cut(line, forum, false)
+}
+
+/// `text` with [`origin`] in place of every address: for the words of a library, the forum or
+/// its relay that go into a reason, which is stored and shown.
+pub(crate) fn origins_only(text: &str) -> String {
+    cut(Cow::Borrowed(text), &FORUM, true).into_owned()
+}
+
+/// What a reason says where [`own_words`] has nothing to give.
+pub(crate) const WORDS_LEFT_OUT: &str = "the words repeat a configured address and are left out";
+
+/// The addresses of the forum's relay and its API that this server was given.
+pub(crate) fn forum_addresses() -> &'static [String] {
+    &FORUM
+}
+
+/// What another party said, for a reason: each address in it by its origin. `None` when it
+/// still repeats a part of one of `addresses`. Give it all that was said: a part that is cut
+/// is not recognised.
+pub(crate) fn own_words(addresses: &[impl AsRef<str>], said: &str) -> Option<String> {
+    let words = origins_only(said);
+    let read = |text: &str| {
+        let bytes = urlencoding::decode_binary(text.as_bytes()).into_owned();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let plain = read(&words.replace("\\/", "/"));
+    let repeated = addresses.iter().any(|address| {
+        let Ok(address) = Url::parse(address.as_ref()) else {
+            return false;
+        };
+        let values = address
+            .query()
+            .into_iter()
+            .flat_map(|query| query.split('&'));
+        let values = values.map(|pair| pair.split_once('=').map_or(pair, |(_, value)| value));
+        let secrets = values
+            .chain(address.password())
+            .filter(|part| part.len() >= 4);
+        let names = [address.username(), address.path().trim_matches('/')];
+        let names = names.into_iter().filter(|part| part.len() >= 8);
+        let mut parts = secrets.chain(names).map(read);
+        parts.any(|part| words.contains(&part) || plain.contains(&part))
+    });
+    (!repeated).then_some(words)
+}
+
+/// `text` as the log would show it: an address of the forum, or one with a user name or a
+/// password, is cut wherever it came from. Other addresses, such as the names of classes, stay
+/// in a text that has none of the forum's.
+pub(crate) fn without_forum(text: &str) -> String {
+    without_addresses(Cow::Borrowed(text), &FORUM).into_owned()
+}
+
+/// See [`without_addresses`]; `every` cuts each address, whatever else is in the line.
+fn cut<'a>(line: Cow<'a, str>, forum: &[String], every: bool) -> Cow<'a, str> {
     let place = |url: &Url| Some((url.host_str()?.to_owned(), url.port_or_known_default()));
     let mut line = line;
     // One that is an address up to its end is found below, whatever follows it in the line.
@@ -149,15 +205,15 @@ fn without_addresses<'a>(line: Cow<'a, str>, forum: &[String]) -> Cow<'a, str> {
         url.and_then(|url| place(&url))
             .is_some_and(|at| forum.contains(&at))
     });
-    let cut = ADDRESS.replace_all(&line, |found: &Captures<'_>| {
+    let shown = ADDRESS.replace_all(&line, |found: &Captures<'_>| {
         let (address, rest) = found[0].split_at(address(&found[0]));
-        if of_forum || address.contains('@') {
+        if every || of_forum || address.contains('@') {
             format!("{}{rest}", origin(address))
         } else {
             found[0].to_owned()
         }
     });
-    Cow::Owned(cut.into_owned())
+    Cow::Owned(shown.into_owned())
 }
 
 /// Where the log goes, without the addresses of the forum ([`origin`] stands for them) and
@@ -362,6 +418,46 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    /// Each part that can be told from other words, as given and with its escapes read.
+    #[test]
+    fn words_that_repeat_a_part_of_an_address_are_none() {
+        let address = "wss://made-up-user:p%40ss@relay.example/a-long-path?key=w%C3%B6rd";
+        for said in [
+            "blocked: not at /a-long-path",
+            "user made-up-user is unknown",
+            "bad password p@ss",
+            "bad password p%40ss",
+            "bad key w\u{f6}rd",
+            r"see https:\/\/made-up-user:x@else.example\/",
+            "see /login?next=https%3A%2F%2Felse.example%2Fa-long-path",
+        ] {
+            assert_eq!(
+                own_words(&["https://else.example", address], said),
+                None,
+                "{said}"
+            );
+            assert_eq!(
+                own_words(&["https://else.example"], said).as_deref(),
+                Some(said)
+            );
+        }
+        assert_eq!(
+            own_words(&[address], &format!("not at {address}")).as_deref(),
+            Some("not at wss://relay.example")
+        );
+    }
+
+    #[test]
+    fn a_reason_keeps_the_words_and_the_origin_of_each_address() {
+        assert_eq!(
+            origins_only(
+                "blocked: 'wss://user:pass@relay.example/x?key=k' is not wss://127.1:7/, see https://help.example/auth."
+            ),
+            "blocked: 'wss://relay.example' is not wss://127.0.0.1:7, see https://help.example."
+        );
+        assert_eq!(origins_only("timeout: 5 of 6"), "timeout: 5 of 6");
     }
 
     #[test]
