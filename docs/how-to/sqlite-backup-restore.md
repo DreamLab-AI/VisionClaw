@@ -58,6 +58,11 @@ Keep the newest **`KEEP`** timestamped dirs (default **14**). Older dirs are
 pruned at the end of each successful run. With a daily schedule that is a
 two-week window. Raise `KEEP` for a longer retention tail.
 
+**Give `BACKUP_ROOT` a folder that nothing else writes to, and never the destination of `visionclaw-backup`.** The rotation
+takes every folder directly in it whose name begins with `20`, whatever it holds, and deletes the oldest. The runs of
+[`visionclaw-backup`](store-backup-restore.md) have such names, so in a shared folder this script deletes them, and with them
+the only copies of Oxigraph. Folders below one parent are safe, such as `/srv/backups/sqlite` and `/srv/backups/stores`.
+
 **Physical-disk separation (already satisfied by the default).** The default
 `BACKUP_ROOT=./backups/sqlite` (never inside `./data`: the script refuses that) is not the same disk as the live data on the reference host: the checkout and
 the live `visionclaw-data` volume sit on different physical disks. So a default-configured backup already lands on a *different

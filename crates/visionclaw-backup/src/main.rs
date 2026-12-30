@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use visionclaw_backup::{
     backup, newer_without_manifest, restore, verify, BackupRequest, Manifest, OxigraphSource,
-    SetBy, EXCLUDED_SQLITE,
+    SetBy, SkippedRun, EXCLUDED_SQLITE,
 };
 
 /// Back up, verify and restore the VisionClaw Oxigraph store and SQLite databases.
@@ -128,6 +128,40 @@ fn warn_skipped(given: &Path, run: &Path) {
     }
 }
 
+/// `text` with its control characters escaped. A folder name or a manifest can
+/// hold a line break, and must not add a line of its own to a log.
+fn one_line(text: &str) -> String {
+    let mut line = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            line.extend(c.escape_default());
+        } else {
+            line.push(c);
+        }
+    }
+    line
+}
+
+/// Names the runs that were neither counted nor removed: the first ten, and how
+/// many more there are.
+fn warn_kept_aside(skipped: &[SkippedRun]) {
+    const NAMED: usize = 10;
+    for run in skipped.iter().take(NAMED) {
+        let line = format!(
+            "WARNING: {} was not counted and not removed: {}",
+            run.run_dir.display(),
+            run.reason
+        );
+        eprintln!("{}", one_line(&line));
+    }
+    if skipped.len() > NAMED {
+        eprintln!(
+            "WARNING: {} more runs were not counted and not removed",
+            skipped.len() - NAMED
+        );
+    }
+}
+
 fn summarise(verb: &str, run: &std::path::Path, manifest: &Manifest) {
     println!("{verb} {}", run.display());
     for artefact in &manifest.artefacts {
@@ -216,6 +250,7 @@ fn run(cli: Cli, args: &ArgMatches) -> Result<()> {
             if allow_empty {
                 println!("no old run removed (--allow-empty)");
             }
+            warn_kept_aside(&outcome.skipped);
         }
         Command::Verify { run } => {
             let (dir, manifest) = verify(&run)?;

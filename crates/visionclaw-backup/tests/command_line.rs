@@ -498,3 +498,111 @@ fn a_failure_to_remove_old_runs_says_that_the_new_one_is_complete() {
         site.run(&[], &["verify", "--run", &run]).passed(&[]);
     }
 }
+
+#[test]
+fn runs_that_are_passed_over_are_named_with_the_reason() {
+    let site = Site::new(5, 5);
+    for (day, statements) in [(1, 5), (2, 0), (3, 5), (4, 5), (5, 5)] {
+        site.run(&[], &TYPED).passed(&[]);
+        site.age_run(&format!("2020010{day}T000000Z"), Some(statements));
+    }
+    let nas = site.path("nas");
+    fs::write(nas.join("20200103T000000Z/manifest.json"), "{").expect("tear");
+    fs::remove_file(nas.join("20200104T000000Z/kpi.sqlite3")).expect("lose");
+    fs::write(nas.join("20200105T000000Z/oxigraph.nq"), "cut off").expect("cut off");
+    // No manifest, a later date, and what another process is writing just now.
+    for name in [
+        "20200106T000000Z",
+        "20990101T000000Z",
+        ".20200107T000000Z.partial",
+    ] {
+        fs::create_dir(nas.join(name)).expect("mkdir");
+    }
+    let reasons = [
+        "20200103T000000Z was not counted and not removed: manifest unreadable",
+        "20200104T000000Z was not counted and not removed: \"kpi.sqlite3\" is missing",
+        "20200105T000000Z was not counted and not removed: \"oxigraph.nq\" is not of the size",
+        "20200106T000000Z was not counted and not removed: no manifest.json",
+        "20990101T000000Z was not counted and not removed: dated later than the new run (another backup at the same time, or a wrong clock)",
+    ];
+    let before = site.runs().len();
+    let said = site.run(&[], &TYPED).passed(&reasons);
+    // Not the good run, the empty one, the new one or the partial folder.
+    assert_eq!(said.text.matches("WARNING").count(), 5, "{}", said.text);
+    assert_eq!(site.runs().len(), before + 1);
+
+    // With `--allow-empty` nothing is removed, and the same folders are named.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let said = site
+        .run(
+            &[],
+            &[&TYPED[..], &["--allow-empty", "--keep", "1"]].concat(),
+        )
+        .passed(&reasons);
+    assert_eq!(said.text.matches("WARNING").count(), 5, "{}", said.text);
+    assert_eq!(site.runs().len(), before + 2);
+}
+
+#[test]
+fn of_many_runs_passed_over_ten_are_named_and_the_rest_counted() {
+    let site = Site::new(5, 5);
+    for day in 10..22 {
+        fs::create_dir_all(site.path(&format!("nas/202001{day}T000000Z"))).expect("mkdir");
+    }
+    let said = site
+        .run(&[], &TYPED)
+        .passed(&["20200119T000000Z", "WARNING: 2 more runs"]);
+    assert_eq!(
+        said.text.matches("no manifest").count(),
+        10,
+        "{}",
+        said.text
+    );
+}
+
+#[test]
+fn a_run_that_names_a_file_outside_itself_does_not_count() {
+    let site = Site::new(5, 5);
+    for day in 1..=3 {
+        site.run(&[], &TYPED).passed(&[]);
+        site.age_run(&format!("2020010{day}T000000Z"), Some(5));
+    }
+    // Both name the dump of the first run, which is there and has the right size.
+    let outside = site.path("nas/20200101T000000Z/oxigraph.nq");
+    for (stamp, name) in [
+        ("20200102T000000Z", "../20200101T000000Z/oxigraph.nq"),
+        ("20200103T000000Z", outside.to_str().expect("UTF-8")),
+    ] {
+        let mut manifest = site.manifest(stamp);
+        for artefact in manifest["artefacts"].as_array_mut().expect("a list") {
+            if artefact["name"] == "oxigraph.nq" {
+                artefact["name"] = name.into();
+            }
+        }
+        let file = site.path("nas").join(stamp).join(MANIFEST_FILE);
+        fs::write(file, manifest.to_string()).expect("write");
+    }
+    let said = site.run(&[], &[&TYPED[..], &["--keep", "2"]].concat());
+    assert_eq!(site.runs().len(), 4, "{:?}", site.runs());
+    said.passed(&["not a plain file name"]);
+}
+
+#[test]
+fn a_folder_name_or_manifest_cannot_add_a_line_to_the_output() {
+    let site = Site::new(5, 5);
+    site.run(&[], &TYPED).passed(&[]);
+    site.age_run("20200101T000000Z", Some(5));
+    let mut manifest = site.manifest("20200101T000000Z");
+    manifest["artefacts"][0]["kind"] = "x\nWARNING: forged \u{1b}[31m".into();
+    let nas = site.path("nas");
+    let file = nas.join("20200101T000000Z").join(MANIFEST_FILE);
+    fs::write(file, manifest.to_string()).expect("write");
+    // The date parser takes white space before a number.
+    fs::create_dir(nas.join("2020\n101T000000Z")).expect("mkdir");
+    let said = site
+        .run(&[], &TYPED)
+        .passed(&["x\\nWARNING: forged \\u{1b}[31m", "2020\\n101T000000Z"]);
+    let lines = said.text.lines().filter(|l| l.starts_with("WARNING"));
+    assert_eq!(lines.count(), 2, "{}", said.text);
+    assert!(!said.text.contains('\u{1b}'), "{}", said.text);
+}
