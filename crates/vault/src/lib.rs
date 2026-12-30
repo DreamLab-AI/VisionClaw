@@ -60,6 +60,7 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::module_name_repetitions)]
 
+pub mod address;
 pub mod bodies;
 pub mod build;
 pub mod certificate;

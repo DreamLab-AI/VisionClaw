@@ -38,6 +38,8 @@ use nostr_bbs_core::keys::SecretKey;
 use nostr_bbs_core::ontology_governance::{ontology_governance_panel, PANEL_ONTOLOGY_GOVERNANCE};
 use vault_core::proposal::{Level, PatchProposal};
 
+use crate::address::{Addresses, RELAY};
+
 /// The panel a proposal is filed against: the `d` tag of its 31400, taken from
 /// the forum's profile rather than restated.
 pub const PANEL_IDENTIFIER: &str = PANEL_ONTOLOGY_GOVERNANCE;
@@ -275,16 +277,24 @@ fn parse_frame(text: &str) -> Frame {
 ///
 /// # Errors
 /// Any transport failure, a rejected `AUTH`, or an `OK` frame whose acceptance
-/// flag is `false`.
+/// flag is `false`. No error repeats an address: `relay_url` can carry a password,
+/// and the relay's own words can repeat it.
 pub fn publish(
     event: &NostrEvent,
     relay_url: &str,
     key: Option<&SecretKey>,
 ) -> anyhow::Result<String> {
-    use tungstenite::Message;
+    use tungstenite::{error::UrlError, Error, Message};
 
-    let (mut socket, _) = tungstenite::connect(relay_url)
-        .map_err(|e| anyhow::anyhow!("connecting to {relay_url}: {e}"))?;
+    let addresses = Addresses::new(Some(relay_url), None);
+    let (mut socket, _) = tungstenite::connect(relay_url).map_err(|e| {
+        let why = match e {
+            // Its text is the address, and no more than this is known of the reason.
+            Error::Url(UrlError::UnableToConnect(_)) => "no connection could be made".to_owned(),
+            e => addresses.hide_all(&e.to_string()),
+        };
+        anyhow::anyhow!("connecting to {RELAY}: {why}")
+    })?;
     let event_frame = serde_json::to_string(&serde_json::json!(["EVENT", event]))?;
     socket.send(Message::Text(event_frame.clone()))?;
 
@@ -305,7 +315,11 @@ pub fn publish(
                     accepted,
                     message,
                 } if Some(&id) == awaiting_auth.as_ref() => {
-                    anyhow::ensure!(accepted, "relay rejected NIP-42 AUTH: {message}");
+                    anyhow::ensure!(
+                        accepted,
+                        "relay rejected NIP-42 AUTH: {}",
+                        addresses.hide_all(&message)
+                    );
                     awaiting_auth = None;
                     retried = true;
                     socket.send(Message::Text(event_frame.clone()))?;
@@ -320,7 +334,8 @@ pub fn publish(
                     }
                     anyhow::ensure!(
                         message.starts_with("auth-required") && key.is_some() && !retried,
-                        "relay rejected the event: {message}"
+                        "relay rejected the event: {}",
+                        addresses.hide_all(&message)
                     );
                     needs_auth = true;
                 }
@@ -340,7 +355,7 @@ pub fn publish(
                 }
             }
         }
-        anyhow::bail!("relay {relay_url} never acknowledged the event")
+        anyhow::bail!("{RELAY} never acknowledged the event")
     })();
     let _ = socket.close(None);
     result

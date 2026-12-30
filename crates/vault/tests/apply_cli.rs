@@ -376,6 +376,113 @@ fn serve_forum(state: Arc<Mutex<Forum>>) -> String {
     origin
 }
 
+/// What a proposal says of a page is signed and published. A forum whose answer cannot be
+/// read makes the reason name the request, and so the forum's address.
+#[test]
+fn a_signed_proposal_holds_no_address() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    w.decide(HUMAN, &request, "approve");
+    assert_eq!(w.apply(&case_id, false, &[]).code, 0);
+    w.commit();
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, w.page().replace("0.55", "0.56")).unwrap();
+    // A page that is not the API's JSON, and an answer over the limit of 4 MiB.
+    for (length, expected) in [
+        (64, "not the decisions API's shape"),
+        (5 << 20, "more than the"),
+    ] {
+        let origin = serve_answer("200 OK", "Content-Type: text/html\r\n", length);
+        let mut reasons = std::collections::BTreeSet::new();
+        for host in ["127.0.0.1", "127.1"] {
+            let forum = origin
+                .replace("://", "://made-up-user:made-up-pass@")
+                .replace("127.0.0.1", host)
+                + "/made-up-path?key=made-up-key";
+            for (json, dry) in [(true, true), (false, true), (true, false), (false, false)] {
+                let before = w.relay.lock().unwrap().events.len();
+                let mut cmd = w.command();
+                if json {
+                    cmd.arg("--json");
+                }
+                cmd.args(["propose", "--whole-page", "--hypothesis", "h", "--diff"])
+                    .arg(&staged);
+                if dry {
+                    cmd.arg("--dry-run");
+                }
+                cmd.arg(PAGE)
+                    .env("VAULT_RELAY_URL", &w.relay_url)
+                    .env("FORUM_API_URL", &forum)
+                    .env("VAULT_NOSTR_SECRET", PROPOSER);
+                let said = World::run(cmd);
+                assert_eq!(said.code, 0, "{}{}", said.stdout, said.stderr);
+                let events = w.relay.lock().unwrap().events.split_off(before);
+                assert_eq!(events.len(), usize::from(!dry));
+                let mut texts = vec![said.stdout, said.stderr];
+                for event in &events {
+                    let told: vault_core::proposal::PatchProposal =
+                        serde_json::from_str(&event.content).unwrap();
+                    let check = told.page_check.unwrap();
+                    assert_eq!(check.verdict, "INVALID");
+                    assert!(check.reason.contains(expected), "{}", check.reason);
+                    assert!(
+                        check.reason.contains("<--forum-api or FORUM_API_URL>"),
+                        "{}",
+                        check.reason
+                    );
+                    texts.push(serde_json::to_string(event).unwrap());
+                    reasons.insert(check.reason);
+                }
+                for text in &texts {
+                    for part in ["made-up", "127.0.0.1", "127.1"] {
+                        let line = text.lines().find(|line| line.contains(part));
+                        assert!(line.is_none(), "{host}, dry {dry}: {part} in {line:?}");
+                    }
+                }
+            }
+        }
+        // A user, a password and a key that are words of the reason leave no gap in it.
+        let forum = origin.replace("://", "://forum:decisions@") + "/answer?key=could";
+        let mut cmd = w.command();
+        cmd.args(["--json", "propose", "--whole-page", "--hypothesis", "h"])
+            .arg("--diff")
+            .arg(&staged)
+            .args(["--dry-run", PAGE])
+            .env("VAULT_RELAY_URL", &w.relay_url)
+            .env("FORUM_API_URL", &forum)
+            .env("VAULT_NOSTR_SECRET", PROPOSER);
+        let said = World::run(cmd);
+        assert_eq!(said.code, 0, "{}{}", said.stdout, said.stderr);
+        let told: Value = serde_json::from_str(&said.stdout).unwrap();
+        let reason = told["proposal"]["page_check"]["reason"].as_str().unwrap();
+        reasons.insert(reason.to_owned());
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+    }
+}
+
+/// A forum that gives every caller one answer, with a body of `length` letters.
+fn serve_answer(status: &'static str, headers: &'static str, length: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let (mut request, mut part) = (Vec::new(), [0; 4096]);
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                match stream.read(&mut part) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&part[..n]),
+                }
+            }
+            let answer = format!(
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {length}\r\nConnection: close\r\n\r\n{}",
+                "x".repeat(length)
+            );
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    origin
+}
+
 fn forum_connection(mut stream: TcpStream, state: &Mutex<Forum>, origin: &str) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -1013,6 +1120,115 @@ fn the_libraries_warnings_and_the_api_only_note_are_shown() {
         "stderr: {}",
         run.stderr
     );
+}
+
+/// The addresses of the relay and the forum are in no line of `vault apply` and `vault
+/// verify`: not in a reason, the source of the events or the log, at any level.
+#[test]
+fn the_addresses_of_the_relay_and_the_forum_are_not_printed() {
+    let w = World::new();
+    let (case_id, request) = w.propose(AFTER);
+    assert_eq!(w.apply(&case_id, false, &[]).code, 2);
+    w.decide(HUMAN, &request, "approve");
+    let with_password = |url: &str| url.replace("://", "://made-up-user:made-up-pass@");
+    let relay = format!(
+        "{}/made-up-path?key=made-up-key",
+        with_password(&w.relay_url)
+    );
+    let forum = format!("{}/made-up-key", with_password(&w.forum_url));
+    let nobody = "http://made-up-user:made-up-pass@127.0.0.1:9";
+    let refused = "http://made-up-user:made-up-pass@made-up.example";
+    let run = |forum: &str, json: bool, args: &[&str]| {
+        let mut cmd = w.command();
+        if json {
+            cmd.arg("--json");
+        }
+        cmd.args(args)
+            .env("VAULT_RELAY_URL", &relay)
+            .env("FORUM_API_URL", forum)
+            .env("VAULT_APPLY_DATA_DIR", &w.data)
+            .env("VAULT_NOSTR_SECRET", PROPOSER)
+            .env(
+                "RUST_LOG",
+                "debug,nostr_relay_pool=trace,tungstenite=trace,reqwest=trace",
+            );
+        let said = World::run(cmd);
+        for text in [&said.stdout, &said.stderr] {
+            for part in ["made-up", "127.0.0.1"] {
+                let line = text.lines().find(|line| line.contains(part));
+                assert!(line.is_none(), "{args:?} prints {part}: {line:?}");
+            }
+        }
+        said
+    };
+    let apply = ["apply", case_id.as_str()];
+    for forum in [&forum, nobody, refused] {
+        for json in [false, true] {
+            let said = run(forum, json, &apply);
+            assert_eq!(said.code, 3, "{}{}", said.stdout, said.stderr);
+            assert!(said.stdout.contains("FORUM_API_URL"), "{}", said.stdout);
+        }
+    }
+    // A redirect that repeats the user and the key to another host, and an address that
+    // the URL library writes another way.
+    let elsewhere = serve_answer(
+        "302 Found",
+        "Location: https://made-up-user:made-up-pass@else.example/?key=made-up-key\r\n",
+        0,
+    );
+    let elsewhere = with_password(&elsewhere);
+    let query = serve_answer(
+        "302 Found",
+        "Location: https://else.example/login?next=made-up-key&user=made-up-user\r\n",
+        0,
+    );
+    let query = format!("{}/made-up-key", with_password(&query));
+    let short = with_password(&w.forum_url).replace("127.0.0.1", "127.1") + "/made-up-key";
+    for forum in [&elsewhere, &query, &short] {
+        for json in [false, true] {
+            assert_eq!(run(forum, json, &apply).code, 3);
+        }
+    }
+    // The page is applied, so that `verify` has a stamp to ask about.
+    assert_eq!(run(&w.forum_url, false, &apply).code, 0);
+    assert_eq!(run(nobody, true, &["verify"]).code, 3);
+    assert_eq!(run(refused, false, &["verify"]).code, 1);
+    let staged = w.repo.parent().unwrap().join("staged.md");
+    std::fs::write(&staged, w.page().replace("0.55", "0.56")).unwrap();
+    let whole = [
+        "propose",
+        "--whole-page",
+        "--diff",
+        staged.to_str().unwrap(),
+        PAGE,
+    ];
+    for forum in [&elsewhere, &query, &short] {
+        for json in [false, true] {
+            assert_eq!(run(forum, json, &["verify"]).code, 3);
+            let said = run(forum, json, &whole);
+            assert_eq!(said.code, 1, "{}{}", said.stdout, said.stderr);
+            assert!(
+                said.stderr.contains("nothing can be said of"),
+                "{}",
+                said.stderr
+            );
+        }
+    }
+    // A user name that is a word of the setting's name does not change the name. The forum
+    // here refuses a token that was signed for an address with a user.
+    let relay_as_user = w.forum_url.replace("://", "://relay:made-up-pass@");
+    for json in [false, true] {
+        let said = run(&relay_as_user, json, &["verify"]);
+        assert_eq!(said.code, 3, "{}{}", said.stdout, said.stderr);
+        let told = "GET <--forum-api or FORUM_API_URL> answered 401";
+        assert!(said.stdout.contains(told), "{}", said.stdout);
+    }
+    for json in [false, true] {
+        let said = run(&w.forum_url, json, &["verify"]);
+        assert_eq!(said.code, 0, "{}{}", said.stdout, said.stderr);
+        let source = "the forum at <--forum-api or FORUM_API_URL> and the relay <--relay or VAULT_RELAY_URL>";
+        assert!(said.stdout.contains(source), "{}", said.stdout);
+    }
 }
 
 /// Item 7: the command line end to end. Propose, decide with a human key,
