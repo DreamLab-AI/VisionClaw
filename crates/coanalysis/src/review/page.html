@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Review of proposed links</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1rem; color: #1b1b1b; background: #fff; }
+  .label { background: #7a1f00; color: #fff; padding: .5rem 1rem; font-weight: 600; margin: 0 0 1rem; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 44rem) { .pair { grid-template-columns: 1fr; } }
+  .side { border: 1px solid #8a8a8a; border-radius: 6px; padding: .75rem 1rem; }
+  .side h2 { margin: 0; font-size: 1.25rem; }
+  .side .domain { color: #555; margin: 0 0 .5rem; }
+  fieldset { border: 1px solid #8a8a8a; border-radius: 6px; margin: 1rem 0; }
+  fieldset label { display: block; padding: .3rem 0; }
+  input[type=text] { width: 100%; box-sizing: border-box; font: inherit; padding: .35rem; }
+  button { font: inherit; padding: .5rem 1rem; margin: .25rem .5rem .25rem 0; }
+  .message { font-weight: 600; min-height: 1.5rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<p class="label" id="label" hidden></p>
+<h1>Review of proposed links</h1>
+<noscript><p>This page needs JavaScript. It works without a network.</p></noscript>
+
+<details open>
+<summary>What to do</summary>
+<p>You will see two pages at a time, each with its title, its field and its first words. Some of these pairs should be
+linked in a knowledge graph and some should not. Judge each pair for itself. There is no right number of yes answers.</p>
+<ul>
+<li>Read both sides, choose one answer, and press <b>Save and go on</b>. Take about <span id="minutes"></span> minutes
+for a pair. If you cannot decide by then, say that you cannot tell.</li>
+<li id="sources-yes" hidden>You may look things up in books, papers and on the web. Say so when you did. If a source states
+the link, name it well enough for somebody else to find it.</li>
+<li id="sources-no" hidden>Do not look anything up. Use only what is shown and what you know.</li>
+<li>Do not look at the knowledge graph these pages come from, or at any site or tool that shows it. Do not ask a chatbot or
+other AI. Do not talk about the pairs with anybody until the review is over.</li>
+<li>Your first answer is the one that counts. You can record a change of mind later; the first answer stays.</li>
+<li>Your answers stay in this browser. Nothing is sent anywhere. <b>Save your answers to a file</b> at the end of each
+sitting, and hand in the last file.</li>
+</ul>
+</details>
+
+<p id="progress"></p>
+<p class="message" id="message" role="status"></p>
+
+<main id="item" hidden>
+<div class="pair">
+<section class="side"><h2 id="a-title"></h2><p class="domain" id="a-domain"></p><p id="a-text"></p></section>
+<section class="side"><h2 id="b-title"></h2><p class="domain" id="b-domain"></p><p id="b-text"></p></section>
+</div>
+<form id="form">
+<fieldset>
+<legend><b>Should a direct link between these two be recorded?</b> That is: is there a particular relation between them that
+you could state in one sentence, more than being in the same field?</legend>
+<div id="answers"></div>
+</fieldset>
+<p id="source-row"><label>The source, if one states the link<br><input type="text" id="source" maxlength="500"></label></p>
+<p id="consulted-row"><label><input type="checkbox" id="consulted"> I looked something up for this pair</label></p>
+<p><label>The relation in one sentence, or a remark (you may leave this empty)<br><input type="text" id="note" maxlength="500"></label></p>
+<button type="submit" id="save"></button>
+<button type="button" id="cancel" hidden>Leave it as it was</button>
+</form>
+</main>
+
+<hr>
+<button type="button" id="export">Save my answers to a file</button>
+<label>Go on from a saved file: <input type="file" id="import" accept=".json,application/json"></label>
+<details>
+<summary>Change my mind about an earlier pair</summary>
+<p><select id="earlier"></select> <button type="button" id="revise">Show it again</button></p>
+</details>
+
+{{PACK}}
+<script>
+"use strict";
+const whole = JSON.parse(document.getElementById("pack").textContent);
+const pack = whole.pack;
+const store = "review-" + whole.digest;
+const words = {
+  "known-elsewhere": "Yes, and a source outside this graph states it (already known elsewhere, missing here)",
+  "right-no-source": "Yes, in my judgement, but I have no source that states it",
+  "follows": "Only indirectly: it is true, but just because both have to do with some third thing",
+  "same-thing": "They are two names for the same thing",
+  "wrong": "No: there is no particular relation, or it would be false",
+  "cannot-tell": "I cannot tell"
+};
+const $ = id => document.getElementById(id);
+let state = { verdicts: [], revisions: [] };
+let current = null;
+let revising = false;
+let opened = 0;
+
+function remember() {
+  try { localStorage.setItem(store, JSON.stringify(state)); return true; }
+  catch (e) { return false; }
+}
+function say(text) { $("message").textContent = text; }
+function answered(number) { return state.verdicts.find(v => v.number === number); }
+
+function show(item, again) {
+  current = item;
+  revising = again;
+  opened = Date.now();
+  for (const side of ["a", "b"]) {
+    $(side + "-title").textContent = item[side].title;
+    $(side + "-domain").textContent = item[side].domain;
+    $(side + "-text").textContent = item[side].text + " \u2026";
+  }
+  $("form").reset();
+  $("save").textContent = again ? "Record my change of mind" : "Save and go on";
+  $("cancel").hidden = !again;
+  $("item").hidden = false;
+}
+
+function next() {
+  const left = pack.items.filter(i => !answered(i.number));
+  $("progress").textContent = state.verdicts.length + " of " + pack.items.length + " pairs answered.";
+  const earlier = $("earlier");
+  earlier.replaceChildren();
+  for (const v of state.verdicts) {
+    const item = pack.items.find(i => i.number === v.number);
+    const option = document.createElement("option");
+    option.value = String(v.number);
+    option.textContent = item.a.title + " / " + item.b.title;
+    earlier.append(option);
+  }
+  if (left.length > 0) { show(left[0], false); }
+  else {
+    current = null;
+    $("item").hidden = true;
+    say("All pairs are answered. Save your answers to a file and hand it in. Thank you.");
+  }
+}
+
+function start() {
+  if (pack.label) { $("label").textContent = pack.label; $("label").hidden = false; }
+  $("minutes").textContent = String(pack.minutes);
+  $(pack.outside_sources ? "sources-yes" : "sources-no").hidden = false;
+  $("source-row").hidden = !pack.outside_sources;
+  $("consulted-row").hidden = !pack.outside_sources;
+  for (const answer of pack.answers) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio"; radio.name = "answer"; radio.value = answer; radio.required = true;
+    label.append(radio, " " + words[answer]);
+    $("answers").append(label);
+  }
+  try {
+    const kept = localStorage.getItem(store);
+    if (kept) { state = JSON.parse(kept); }
+  } catch (e) { say("This browser does not keep answers. Save them to a file before you close the page."); }
+  next();
+}
+
+$("form").addEventListener("submit", event => {
+  event.preventDefault();
+  const answer = new FormData($("form")).get("answer");
+  const source = $("source").value.trim();
+  if (answer === "known-elsewhere" && source === "") {
+    say("Name the source, or choose the answer without one.");
+    $("source").focus();
+    return;
+  }
+  const verdict = {
+    number: current.number, answer: answer, source: source,
+    consulted: $("consulted").checked || source !== "", note: $("note").value.trim(),
+    seconds: Math.round((Date.now() - opened) / 1000), at: new Date().toISOString()
+  };
+  (revising ? state.revisions : state.verdicts).push(verdict);
+  say(remember() ? "Saved." : "Kept until you close the page. Save your answers to a file.");
+  next();
+  window.scrollTo(0, 0);
+});
+$("cancel").addEventListener("click", () => { say(""); next(); });
+$("revise").addEventListener("click", () => {
+  const item = pack.items.find(i => String(i.number) === $("earlier").value);
+  if (item) { say("Your first answer stays. This records a change of mind."); show(item, true); }
+});
+$("export").addEventListener("click", () => {
+  const filled = {
+    format: pack.format, pack: whole.digest, reviewer: pack.reviewer,
+    items: pack.items, verdicts: state.verdicts, revisions: state.revisions
+  };
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(filled)], { type: "application/json" }));
+  link.download = "answers-" + pack.reviewer + ".json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  say("Saved to " + link.download + ", in your downloads.");
+});
+$("import").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) { return; }
+  try {
+    const filled = JSON.parse(await file.text());
+    if (filled.pack !== whole.digest) { say("That file belongs to another pack."); return; }
+    const missing = kind => state[kind].some(v => !filled[kind].some(f => f.number === v.number && f.at === v.at));
+    if (missing("verdicts") || missing("revisions")) {
+      say("That file is older than the answers here, so it was not loaded."); return;
+    }
+    state = { verdicts: filled.verdicts, revisions: filled.revisions };
+    remember();
+    say("Loaded.");
+    next();
+  } catch (e) { say("That file could not be read."); }
+});
+start();
+</script>
+</body>
+</html>

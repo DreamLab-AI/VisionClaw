@@ -43,6 +43,9 @@
 //! [`bundle`] is apart from the run: it writes the candidate bundle that the
 //! server loads (ADR-2280), with a simple method or a rule for each kind.
 //!
+//! [`review`] is the kit of the blind review of missing links, under rules of its
+//! own (`PROTOCOL-BLIND-REVIEW.md`). It changes nothing of the registered run.
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
@@ -64,6 +67,7 @@ pub mod methods;
 pub mod names;
 pub mod report;
 pub mod residue;
+pub mod review;
 pub mod run;
 pub mod scores;
 pub mod seeds;

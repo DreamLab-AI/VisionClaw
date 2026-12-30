@@ -42,6 +42,8 @@ use serde::{Deserialize, Serialize};
 use super::freeze::{check_synthetic_tests, Freeze, FreezeError, FROZEN};
 use super::{time, QUESTION};
 
+pub mod review;
+
 /// The run log, from the root of the repository.
 pub const LOG_PATH: &str = "crates/coanalysis/results/RUNS.jsonl";
 /// The public results, from the root of the repository.

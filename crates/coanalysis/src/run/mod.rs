@@ -57,6 +57,7 @@ pub use freeze::{
     check_synthetic_tests, crates_dir, synthetic_tests_text, Freeze, FreezeError,
     REGISTERED_SNAPSHOT, TOOLCHAIN,
 };
+pub use ledger::review as review_log;
 pub use ledger::{
     Folder, Git, Ledger, LedgerError, LogLine, Remote, State, LOG_PATH, PUBLIC_BRANCH,
     PUBLIC_REMOTE, RESULTS_PATH, SYNTHETIC_TESTS_PATH,
