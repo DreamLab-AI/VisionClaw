@@ -107,6 +107,7 @@ ${YELLOW}Flags:${NC}
     ${GREEN}--with-workspace${NC}   Attach to your Stratum session after up or restart
     STRATUM_DECISIONS=local selects Laya. Use openjev for the separate OpenJev service. External routing is the default.
     STRATUM_SPEECH=external (default), tts, asr or both controls local speech startup.
+    STRATUM_EXTENSIONS_DIR=PATH names your Stratum extensions checkout. The default is stratum/ in this repository.
     ${GREEN}--sidecars=LIST${NC} Optional sidecars (codescape,blender,isaac-sim,qgis,loom,comfy or none); remembered
     ${GREEN}--no-prompt${NC}    Do not ask which sidecars; reuse last time's choice
 
@@ -442,6 +443,14 @@ detect_gpu() {
     fi
 }
 
+# The Stratum extensions checkout. Read when it is needed, because .env.<env> can set
+# it. A relative path counts from the project root, whatever folder the caller is in.
+extensions_dir() {
+    local dir="${STRATUM_EXTENSIONS_DIR:-stratum}"
+    [[ "$dir" == /* ]] || dir="$PROJECT_ROOT/$dir"
+    printf '%s\n' "$dir"
+}
+
 # Docker Compose wrapper: one --profile flag per entry in COMPOSE_PROFILES.
 docker_compose() {
     local profile profiles profile_args=() files=(-f "$COMPOSE_FILE")
@@ -453,7 +462,7 @@ docker_compose() {
                 STRATUM_ROUTE_MODEL=openjev
                 STRATUM_ROUTE_NETWORK=stratum-openjev_decisions
             fi
-            files+=(-f "$PROJECT_ROOT/stratum/providers/system-one/consumers.yaml") ;;
+            files+=(-f "$(extensions_dir)/providers/system-one/consumers.yaml") ;;
         *) error "STRATUM_DECISIONS must be external, local or openjev"; return 1 ;;
     esac
     IFS=',' read -ra profiles <<< "$COMPOSE_PROFILES"
@@ -829,7 +838,8 @@ is_container_running() {
 # Speech engines outlive individual app sessions. No implicit takeover of
 # containers owned by another project, even when the caller requests both.
 start_speech_engines() {
-    local root="$PROJECT_ROOT/stratum/providers/speech" name service owner
+    local root name service owner
+    root="$(extensions_dir)/providers/speech"
     local -a services
     case "${STRATUM_SPEECH:-external}" in
         external) info "Speech engines managed externally" ; return 0 ;;
@@ -1301,7 +1311,7 @@ start_optional_sessions() {
     local id
     for id in blender qgis comfy; do
         if [[ "${SIDECAR_ON[$id]:-0}" == 1 ]]; then
-            "$PROJECT_ROOT/stratum/providers/model-broker/sessions/start.sh" "$id" ||
+            "$(extensions_dir)/providers/model-broker/sessions/start.sh" "$id" ||
                 warning "  - $id unavailable. Check the private session configuration. Main stack unaffected."
         fi
     done
@@ -1326,7 +1336,7 @@ main() {
         workspace) shift; exec stratum attach "$@" ;;
         workspace-status) shift; exec stratum app capabilities "$@" ;;
         workspace-stage|workspace-build)
-            exec "$PROJECT_ROOT/stratum/scripts/workspace.sh" "$@" ;;
+            exec "$(extensions_dir)/scripts/workspace.sh" "$@" ;;
         restart-agent|rebuild-agent)
             error "Retired workstation command. Use workspace to attach or workspace-build to prepare a new image."
             return 64 ;;

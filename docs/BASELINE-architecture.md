@@ -165,7 +165,7 @@ with `src/lib.rs` + `src/main.rs`. The workspace has 20 members
 nine; `vault-migrate`, once the tenth, was replaced by `vault-core` + `vault`. The empty
 orphan dir `graph-cognition-extract` never was a member and has been removed.
 `xr-client/rust` (Godot gdext, Quest APK cdylib) is workspace-**excluded** so a server build does not
-compile it. The `exclude` list still names `agentbox/crates/headroom-napi`, a path that is no longer in the tree.
+compile it.
 
 **Layer direction is machine-checked** (ADR-2005, 2026-10-31):
 `crates/visionclaw-integration-tests/tests/layer_direction.rs` reads

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 3a22be55e970c59f8874e5173e350c26f5bfaec0
+verified_commit: 70cf0ba0abf46cfd9ced866a3980637f7f272b8f
 verified_paths: [scripts/dev-entrypoint.sh, docker-compose.unified.yml, scripts/rust-backend-wrapper.sh, scripts/lib/dev-inputs.sh, scripts/launch.sh]
 owner: jjohare
 review_trigger: a dev-loop turnaround that makes on-start compilation intolerable, or a move to pre-baked dev binaries by default
@@ -186,6 +186,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, a skipped rebuild and embedded files (read on 2026-12-28).** Both differences of 2026-12-26 are settled at `d6d1b78a8`: with `SKIP_RUST_REBUILD=true` the wrapper keeps `target/dev-runtime/visionclaw-server`, the last build's binary (`rust-backend-wrapper.sh:135`), and `scripts/lib/build-inputs.sh` now names `relations.yaml`, `*.shacl.ttl`, `*.rups` and `context-v1.jsonld`; the other `include_str!` of data files under `src/` and `crates/` found by search are in tests or are documentation. `launch.sh` gains two checks (a profile for production, a warning for a published development server) that touch neither publishing nor redeploy, and Compose changes no mount. `scripts/prod-entrypoint.sh` is deleted, so `production-startup.sh` is the only production start script and it does not compile. The clauses hold.
 - **`e1739aa67`, comments no longer name Agentbox (read on 2026-12-28).** In `docker-compose.unified.yml` only comments changed: the note above the System One block, and four that named Agentbox. A YAML parser reads the same document before and after; `docker compose config` was not run. The `.dev-inputs` mount and the start-time build are untouched. The clauses hold; the points under **Differs** stand.
 - **`3a22be55e`, one comment (read on 2026-12-30).** `docker-compose.unified.yml` alone changed among the cited files: in a comment on `DISTILL_BACKEND_URL`, a private network address became `<lan-host>`. No setting changed. The clauses hold as before.
+- **`2e2e68f98`, where the Stratum extensions are (read on 2026-12-30).** `scripts/launch.sh` alone changed among the cited files: `STRATUM_EXTENSIONS_DIR` can name the checkout that decisions, speech, three sidecars and the two workspace build commands read from; without it that is `stratum/`, as before. In the launcher publishing the root build files, redeploy and its refusals did not change, though their lines moved by up to 10. The clauses hold.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
