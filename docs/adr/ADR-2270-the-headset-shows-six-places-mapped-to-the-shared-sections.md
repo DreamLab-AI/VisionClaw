@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
+verified_commit: 3cf4f3c1479e4631cad6fa036bf6d04593b52727
 verified_paths: [xr-client/scripts/hud_ia.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_widgets.gd, xr-client/scripts/hud_state_button.gd, xr-client/scripts/node_menu.gd, xr-client/scripts/radial_menu.gd, xr-client/scripts/back_history.gd, xr-client/scripts/voice_card.gd, xr-client/data/ia.json]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first person to use the panel in a headset; a section added to or taken from ia.json; a control that finds no place
@@ -100,6 +100,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`d77d26b63`, a settled layout rests (read 2026-12-29).** `ia.json`: the new switch, in both copies; `hud.gd`: shows the state of the new switch. The clauses hold as before.
 - **`22ba0b208`, the Questions page of co-analysis (read on 2026-12-29).** `hud.gd` gains the Questions page under Find, which is there only where the server offers it (ADR-2282, proposed). `hud_ia.gd` lists it as the fourth page of Find, in the section Explore; the six places are the same, and without the feature Find shows the three pages it had. The words of the verdicts are the desktop's, from one source. No spoken command opens the page or gives a verdict, which adds to the third difference listed earlier. The other clauses hold, with the differences listed earlier.
 - **`b8a8bb866`, merge of main `a62c5a5bd` (read on 2026-12-29).** Both sets of changes read together. In `hud.gd` main adds `set_rest_state`, which shows a switch on Layout › Arrange; ours builds a page under Find, configures it with the card and hides its tab where the server has none. Main's new entry in `ia.json` belongs to Layout; the Questions page is listed in `hud_ia.gd` and not in `ia.json`. Six places still. Nothing new for the clauses.
+- **`3cf4f3c14`, what a page rests on (read on 2026-12-30).** `ia.json` gains one switch of the desktop's browser, in the section Agents. No script of the headset changed; places and pages are the same. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

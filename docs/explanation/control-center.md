@@ -10,7 +10,7 @@ description: Why the VisionClaw settings UI is a glass DOM overlay with progress
 The VisionClaw client used to dock a 360px tabbed panel (`IntegratedControlPanel`,
 nine tabs: graph, physics, effects, analytics, quality, system, xr, ai, developer)
 permanently against the graph canvas. It carried 168 settings fields (grown to
-**244 fields** in the current `registry/settings-manifest.json`) plus the
+**245 fields** in the current `registry/settings-manifest.json`) plus the
 Solid Pod and Ontology panels, but gave every field equal visual weight regardless
 of how often it was touched, and its `buttonKey` tab-shortcut badges were dead —
 nothing bound the keys they displayed.
@@ -236,7 +236,7 @@ sent to the backend — a UI preference, not a settings path.
 ## Hydration model
 
 `coreSlice.ensureLoaded()` existed before the rebuild but nothing called it, so
-most of the 244 manifest fields outside `ESSENTIAL_PATHS` read `undefined` on a
+most of the 245 manifest fields outside `ESSENTIAL_PATHS` read `undefined` on a
 cold `localStorage`. The rebuild wires it at every entry point instead of
 fetching everything at boot:
 
