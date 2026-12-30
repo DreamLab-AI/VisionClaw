@@ -33,7 +33,7 @@ export interface Suggestion {
 export interface Footing {
   known: string[];
   suggested: Suggestion[];
-  /** 'no': nothing held says which links are needs. 'partly': some links of this page do not. */
+  /** 'no': there are links that may be needs, and none says so. 'partly': some links of this page do not. */
   told: 'yes' | 'partly' | 'no';
 }
 
@@ -47,8 +47,8 @@ interface Links {
   popularTop: number;
   /** Whether any link says its exact relation: a graph sent over the socket comes without. */
   told: boolean;
-  /** Pages with a "dependency" link that does not say whether it is a need. */
-  unclear: Set<string>;
+  /** Per page, the ends of its "dependency" links that nothing says are needs or not. */
+  unclear: Map<string, Set<string>>;
 }
 
 const prepared = new WeakMap<GraphIndex['edgesByNode'], Links>();
@@ -60,7 +60,9 @@ function linksOf(index: GraphIndex): Links {
   const near = new Map<string, Set<string>>();
   const needs = new Map<string, Set<string>>();
   const neededBy = new Map<string, number>();
-  const unclear = new Set<string>();
+  const unclear = new Map<string, Set<string>>();
+  /** "source target" of the links that say their relation: an expansion can add the same link again without. */
+  const said = new Set<string>();
   let told = false;
   const add = (to: Map<string, Set<string>>, a: string, b: string) => {
     const s = to.get(a);
@@ -78,11 +80,16 @@ function linksOf(index: GraphIndex): Links {
       add(near, target, source);
       if (typeof owlPropertyIri === 'string' && owlPropertyIri) {
         told = true;
+        said.add(`${source} ${target}`);
         if (NEEDS.test(owlPropertyIri)) add(needs, source, target);
-      } else if (UNCLEAR.has(e.edgeType ?? '')) unclear.add(source);
+      } else if (UNCLEAR.has(e.edgeType ?? '')) add(unclear, source, target);
     }
   }
   for (const all of needs.values()) for (const id of all) neededBy.set(id, (neededBy.get(id) ?? 0) + 1);
+  for (const [source, targets] of unclear) {
+    for (const target of targets) if (said.has(`${source} ${target}`)) targets.delete(target);
+    if (targets.size === 0) unclear.delete(source);
+  }
   const links = { near, needs, neededBy, popularTop: topMean([...neededBy.values()].map(Math.log1p)), told, unclear };
   prepared.set(index.edgesByNode, links);
   return links;
@@ -98,7 +105,7 @@ function topMean(values: Iterable<number>): number {
 export function footingOf(index: GraphIndex, id: string): Footing | null {
   if (!index.nodeById.has(id)) return null;
   const { near, needs, neededBy, popularTop, told, unclear } = linksOf(index);
-  if (!told && near.has(id)) return { known: [], suggested: [], told: 'no' };
+  if (!told && unclear.size > 0 && near.has(id)) return { known: [], suggested: [], told: 'no' };
   const mine = near.get(id) ?? NONE;
   const known = [...(needs.get(id) ?? NONE)];
 

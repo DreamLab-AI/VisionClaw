@@ -11,7 +11,7 @@ import { useGraphSelection } from '../../hooks/useGraphSelection';
 import { NodeDetailPanel } from '../../components/NodeDetailPanel';
 import { useSettingsStore } from '../../../../store/settingsStore';
 import { footingOf } from '../footing';
-import { checksText, forgetFooting, useFootingStore } from '../footingStore';
+import { answerFooting, checksText, forgetFooting, useFootingStore } from '../footingStore';
 
 const NS = 'https://example.org/ns/v1#';
 type Link = [from: string, to: string, relation?: string, provenance?: string];
@@ -88,6 +88,13 @@ describe('what a page rests on', () => {
     delete (mixed.edges.find((e) => e.source === 'a' && e.target === 'k') as { owlPropertyIri?: string }).owlPropertyIri;
     expect(footingOf(indexOf(mixed), 'a')).toMatchObject({ known: [], told: 'partly' });
     expect(footingOf(indexOf(mixed), 'b')).toMatchObject({ told: 'yes' });
+  });
+
+  it('is not put in doubt by a second copy of a link that says less, nor by a graph of plain links', () => {
+    const g = graphOf(LINKS);
+    const copy = { id: 'a-k-dependency', source: 'a', target: 'k', edgeType: 'dependency' };
+    expect(footingOf(indexOf({ ...g, edges: [copy, ...g.edges] } as GraphData), 'a')).toMatchObject({ known: ['k'], told: 'yes' });
+    expect(footing([['a', 'x'], ['a', 'y']])).toEqual({ known: [], suggested: [], told: 'yes' });
   });
 
   it('has nothing to say about a page nothing is linked to', () => {
@@ -179,7 +186,7 @@ describe('asking in the node panel', () => {
     expect(answers().getAllByRole('button', { pressed: true }).map((b) => b.textContent)).toEqual(['Matters']);
   });
 
-  it('does not say "nothing is recorded" of a graph that came over the socket', async () => {
+  it('does not say that a page needs nothing in a graph that came over the socket', async () => {
     const { graphDataManager } = await import('../../managers/graphDataManager');
     const { handleTextMessage } = await import('../../../../store/websocket/textMessageHandler');
     const offered = vi.spyOn(graphDataManager, 'offerServerGraphLoad').mockResolvedValue(undefined as never);
@@ -198,7 +205,11 @@ describe('asking in the node panel', () => {
     pick('1');
     ask();
     expect(screen.getByRole('region', { name: 'What this rests on' })).toHaveTextContent('Cannot say');
-    expect(screen.queryByText('Nothing is recorded.')).toBeNull();
+    expect(screen.queryByText('None in the graph held here.')).toBeNull();
+    // Answers given before stay within reach, and the advice to reload says what it costs.
+    act(() => answerFooting({ page: 'page-z', label: 'Page z' }, { page: 'page-n', label: 'Page n' }, 'matters'));
+    expect(screen.getByRole('button', { name: 'Copy my checks' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'What this rests on' })).toHaveTextContent('copy them first');
   });
 
   it('is closed by switching it off, and stays closed when it is switched on again', () => {

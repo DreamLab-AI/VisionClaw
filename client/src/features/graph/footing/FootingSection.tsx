@@ -39,18 +39,18 @@ export const FootingSection: React.FC<Props> = ({ nodeId, label, pageId, onOpen 
   return (
     <section aria-label="What this rests on" style={{ marginBottom: 14, fontSize: 12 }}>
       <button type="button" style={button} aria-expanded={open} onClick={() => askFooting(open ? null : nodeId)}>What does this rest on?</button>
-      {open && footing?.told === 'no' && <p role="status" style={note}>Cannot say: the links held here do not tell which of them are needs. Reloading the page usually brings that back.</p>}
+      {open && footing?.told === 'no' && <p role="status" style={note}>Cannot say: the links held here do not tell which of them are needs. Reloading the page usually brings that back{answered ? ', but clears your answers: copy them first' : ''}.</p>}
       {open && footing && footing.told !== 'no' && (
         <>
           {footing.told === 'partly' && <p style={note}>Some links of this page do not tell whether they are needs, so this may be incomplete.</p>}
           <h4 style={heading}>Recorded as needed</h4>
-          {footing.known.length === 0 ? <p style={note}>{footing.told === 'partly' ? 'None that the links held here tell.' : 'Nothing is recorded.'}</p> : (
+          {footing.known.length === 0 ? <p style={note}>None in the graph held here.</p> : (
             <ul aria-label="Recorded as needed" style={list}>
               {footing.known.map((n) => <li key={n.id}><button type="button" style={link} onClick={() => onOpen(n.id)}>{n.label}</button></li>)}
             </ul>
           )}
           <h4 style={heading}>May also need</h4>
-          {footing.suggested.length === 0 ? <p style={note}>Nothing to suggest: no page near this one has a recorded need that is new here.</p> : (
+          {footing.suggested.length === 0 ? <p style={note}>Nothing to suggest from the links held here.</p> : (
             <>
               <label style={{ ...note, display: 'block', margin: '0 0 8px' }}>
                 What are you relying on this page for? (optional)
@@ -74,9 +74,9 @@ export const FootingSection: React.FC<Props> = ({ nodeId, label, pageId, onOpen 
               <p style={note}>Suggested because linked or similar pages need it. The graph does not say that this page does, and some will not apply. Your answers stay in this browser tab until you reload or sign out.</p>
             </>
           )}
-          {answered && <div style={{ marginTop: 8 }}><button type="button" style={button} onClick={copy}>Copy my checks</button> <span role="status" style={{ color: '#b4b4b4' }}>{copied}</span></div>}
         </>
       )}
+      {open && footing && answered && <div style={{ marginTop: 8 }}><button type="button" style={button} onClick={copy}>Copy my checks</button> <span role="status" style={{ color: '#b4b4b4' }}>{copied}</span></div>}
     </section>
   );
 };
