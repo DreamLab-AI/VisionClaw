@@ -32,6 +32,34 @@ pub const RULES: &str = "crates/coanalysis/PROTOCOL-MODEL-SCREEN.md";
 /// The one branch whose log and rules count.
 pub const BRANCH: &str = "coanalysis/blind-review";
 
+/// What belongs to one registered question: its rules, its branch and its public files,
+/// from the root of the repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Registration {
+    /// The rules.
+    pub rules: &'static str,
+    /// The one branch whose log and rules count.
+    pub branch: &'static str,
+    /// The folder of the public files.
+    pub results: &'static str,
+    /// The log.
+    pub log: &'static str,
+    /// The freeze.
+    pub freeze: &'static str,
+    /// The table of synthetic tests.
+    pub tests: &'static str,
+}
+
+/// The screen by language models.
+pub const SCREEN: Registration = Registration {
+    rules: RULES,
+    branch: BRANCH,
+    results: RESULTS,
+    log: LOG,
+    freeze: FREEZE,
+    tests: TESTS,
+};
+
 /// Sources outside the frozen ones of the recovery test that the screen uses, from
 /// the root of the repository.
 pub const SHARED: [&str; 2] = [
@@ -101,7 +129,7 @@ pub struct Registered {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Line {
-    /// The fixed string `coanalysis-model-screen-1`.
+    /// The name of the question, such as `coanalysis-model-screen-1`.
     pub question: String,
     /// The digest of the snapshot.
     pub snapshot: String,
@@ -165,52 +193,72 @@ enum Place {
     Git(Box<Git>),
 }
 
-/// The log of the screen.
+/// The log of one registered question.
 #[derive(Debug)]
-pub struct Log(Place);
+pub struct Log {
+    place: Place,
+    of: &'static Registration,
+}
 
 impl Log {
-    /// A throwaway log under `root`.
+    /// A throwaway log of the screen under `root`.
     #[must_use]
     pub fn rehearsal(root: &Path) -> Self {
-        Self(Place::Folder(root.to_path_buf()))
+        Self::rehearsal_of(&SCREEN, root)
     }
 
-    /// The log on [`BRANCH`] of the public repository, in the checkout that holds
-    /// `inside`. Its remote `origin` must be that repository at GitHub.
+    /// A throwaway log of any registered question under `root`.
+    #[must_use]
+    pub fn rehearsal_of(of: &'static Registration, root: &Path) -> Self {
+        Self {
+            place: Place::Folder(root.to_path_buf()),
+            of,
+        }
+    }
+
+    /// The log of the screen on [`BRANCH`] of the public repository, in the checkout that
+    /// holds `inside`. Its remote `origin` must be that repository at GitHub.
     ///
     /// # Errors
     /// If the checkout, its branch or the address is another.
     pub fn git(inside: &Path) -> Result<Self, LedgerError> {
-        Self::git_at(inside, &ADDRESSES)
+        Self::git_of(&SCREEN, inside)
     }
 
-    fn git_at(inside: &Path, addresses: &[&str]) -> Result<Self, LedgerError> {
-        let git = Git::open(inside, REMOTE, "", BRANCH)?;
-        // As git will use them, with every rewriting of addresses done.
-        for which in [
-            &["remote", "get-url", REMOTE][..],
-            &["remote", "get-url", "--push", REMOTE],
-        ] {
-            let found = git.run(which)?;
-            if !addresses.contains(&found.trim_end_matches(".git")) {
-                let why = format!("{REMOTE} is not the public repository at GitHub");
-                return Err(LedgerError::Repository(why));
-            }
+    /// The same for any registered question, on its own branch.
+    ///
+    /// # Errors
+    /// As [`Log::git`].
+    pub fn git_of(of: &'static Registration, inside: &Path) -> Result<Self, LedgerError> {
+        Self::git_at(of, inside, &ADDRESSES)
+    }
+
+    fn git_at(
+        of: &'static Registration,
+        inside: &Path,
+        addresses: &[&str],
+    ) -> Result<Self, LedgerError> {
+        let git = Git::open(inside, REMOTE, "", of.branch)?;
+        if !is_at(&git, addresses)? {
+            let why = format!("{REMOTE} is not the public repository at GitHub");
+            return Err(LedgerError::Repository(why));
         }
-        Ok(Self(Place::Git(Box::new(git))))
+        Ok(Self {
+            place: Place::Git(Box::new(git)),
+            of,
+        })
     }
 
     /// Whether it is the public one.
     #[must_use]
     pub fn is_public(&self) -> bool {
-        matches!(self.0, Place::Git(_))
+        matches!(self.place, Place::Git(_))
     }
 
     /// The root under which the public files lie here.
     #[must_use]
     pub fn root(&self) -> &Path {
-        match &self.0 {
+        match &self.place {
             Place::Folder(root) => root,
             Place::Git(git) => &git.root,
         }
@@ -221,7 +269,7 @@ impl Log {
     /// # Errors
     /// If the remote or the file cannot be read.
     pub fn published(&mut self, path: &str) -> Result<Option<String>, LedgerError> {
-        match &mut self.0 {
+        match &mut self.place {
             Place::Folder(root) => {
                 let path = root.join(path);
                 if !path.exists() {
@@ -244,16 +292,16 @@ impl Log {
     /// not those of the remote, a merge set them back, the branch was ever rewritten or
     /// deleted, or the commit was not the tip of the push that brought it.
     pub fn registered(&mut self) -> Result<Option<Registered>, LedgerError> {
-        let Place::Git(git) = &mut self.0 else {
+        let Place::Git(git) = &mut self.place else {
             return Ok(None);
         };
-        let commit = registering(git)?;
-        let answer = pushes(BRANCH).map_err(|e| {
+        let commit = registering(git, self.of.rules)?;
+        let answer = pushes(self.of.branch).map_err(|e| {
             LedgerError::Repository(format!("GitHub does not say when it was pushed: {e}"))
         })?;
         let pushed = first_push(&answer, &commit, |after| git.is_ancestor(&commit, after))
             .map_err(|why| LedgerError::Repository(why.into()))?;
-        let commits = registering_commits(git, &answer)?;
+        let commits = registering_commits(git, self.of.rules, &answer)?;
         Ok(Some(Registered {
             commit,
             pushed,
@@ -266,7 +314,7 @@ impl Log {
     /// # Errors
     /// If they cannot be read.
     pub fn lines(&mut self) -> Result<Vec<Line>, LedgerError> {
-        parse(&self.published(LOG)?.unwrap_or_default())
+        parse(&self.published(self.of.log)?.unwrap_or_default())
     }
 
     /// See that the remote holds a line that says the same as `line`. If not, write
@@ -279,7 +327,7 @@ impl Log {
         if self.lines()?.iter().any(|l| l.says(line)) {
             return Ok(true);
         }
-        let path = self.root().join(LOG);
+        let path = self.root().join(self.of.log);
         let here = if path.exists() {
             parse(&std::fs::read_to_string(&path).map_err(io(&path))?)?
         } else {
@@ -292,10 +340,10 @@ impl Log {
         Ok(!self.is_public())
     }
 
-    /// Commit `line`, with `files` (name and text) put into [`RESULTS`], push it, and
-    /// return once the remote shows it. Nothing is done if it shows it already. The
-    /// commit is made on the tip of the remote branch, which the checkout must hold; the
-    /// push is never forced.
+    /// Commit `line`, with `files` (name and text) put into the folder of the public
+    /// files, push it, and return once the remote shows it. Nothing is done if it shows
+    /// it already. The commit is made on the tip of the remote branch, which the checkout
+    /// must hold; the push is never forced.
     ///
     /// # Errors
     /// If the checkout is not as the remote, or the push does not land. The line may be
@@ -305,15 +353,21 @@ impl Log {
             return Ok(());
         }
         let text = serde_json::to_string(line).expect("a line of strings") + "\n";
-        let git = match &mut self.0 {
+        let Registration {
+            branch,
+            results,
+            log: log_path,
+            ..
+        } = *self.of;
+        let git = match &mut self.place {
             Place::Folder(root) => {
                 for (name, content) in files {
-                    let path = root.join(RESULTS).join(name);
+                    let path = root.join(results).join(name);
                     let dir = path.parent().expect("a file in a folder");
                     std::fs::create_dir_all(dir).map_err(io(dir))?;
                     std::fs::write(&path, content).map_err(io(&path))?;
                 }
-                return append(&root.join(LOG), &text);
+                return append(&root.join(log_path), &text);
             }
             Place::Git(git) => git,
         };
@@ -324,8 +378,8 @@ impl Log {
                 "the checkout is not at the tip of the remote branch: pull or push first",
             );
         }
-        let path = git.root.join(LOG);
-        let published = git.file_at("HEAD", LOG)?.unwrap_or_default();
+        let path = git.root.join(log_path);
+        let published = git.file_at("HEAD", log_path)?.unwrap_or_default();
         if std::fs::read_to_string(&path).unwrap_or_default() != published {
             return refuse("the log here holds what is not on the remote branch");
         }
@@ -333,10 +387,10 @@ impl Log {
         let index = scratch.path().join("index");
         let index = Some(index.as_path());
         git.with(&["read-tree", &git.tip], index, None)?;
-        let log = (LOG.to_owned(), published + &text);
+        let log = (log_path.to_owned(), published + &text);
         let files = files
             .iter()
-            .map(|(name, content)| (format!("{RESULTS}/{name}"), content.clone()))
+            .map(|(name, content)| (format!("{results}/{name}"), content.clone()))
             .chain([log]);
         for (path, content) in files {
             let blob = git.with(&["hash-object", "-w", "--stdin"], None, Some(&content))?;
@@ -350,7 +404,7 @@ impl Log {
         let tree = git.with(&["write-tree"], index, None)?;
         let message = format!("{}: {}", line.question, line.state.name());
         let commit = git.run(&["commit-tree", tree.trim(), "-p", &git.tip, "-m", &message])?;
-        let target = format!("{commit}:refs/heads/{BRANCH}");
+        let target = format!("{commit}:refs/heads/{branch}");
         let sent = git.run(&["push", "--quiet", REMOTE, &target]);
         // Whatever the answer, what the remote shows decides.
         git.fetch()?;
@@ -368,11 +422,26 @@ impl Log {
     }
 }
 
+/// Whether the remote [`REMOTE`] has one of these addresses, `.git` aside, as git will use
+/// them with every rewriting of addresses done.
+pub(super) fn is_at(git: &Git, addresses: &[&str]) -> Result<bool, LedgerError> {
+    for which in [
+        &["remote", "get-url", REMOTE][..],
+        &["remote", "get-url", "--push", REMOTE],
+    ] {
+        let found = git.run(which)?;
+        if !addresses.contains(&found.trim_end_matches(".git")) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The paths of the rules and of the code, from the root of the checkout, where git is
 /// run.
-fn registered_paths() -> Vec<String> {
+fn registered_paths(rules: &str) -> Vec<String> {
     let frozen = FROZEN.map(|path| format!("crates/{path}"));
-    std::iter::once(RULES.to_owned())
+    std::iter::once(rules.to_owned())
         .chain(frozen)
         .chain(SHARED.map(str::to_owned))
         .collect()
@@ -387,11 +456,11 @@ fn last_change(git: &Git, tip: &str, paths: &[String]) -> Result<String, LedgerE
 
 /// How many commits were ever the registering one after a push: each could have given a
 /// seed.
-fn registering_commits(git: &Git, pushes: &[Push]) -> Result<usize, LedgerError> {
-    let paths = registered_paths();
+fn registering_commits(git: &Git, rules: &str, pushes: &[Push]) -> Result<usize, LedgerError> {
+    let paths = registered_paths(rules);
     let mut found = std::collections::BTreeSet::new();
     for push in pushes {
-        if git.file_at(&push.after, RULES)?.is_some() {
+        if git.file_at(&push.after, rules)?.is_some() {
             found.insert(last_change(git, &push.after, &paths)?);
         }
     }
@@ -399,13 +468,13 @@ fn registering_commits(git: &Git, pushes: &[Push]) -> Result<usize, LedgerError>
 }
 
 /// The last commit on the remote branch that touches the rules or the code.
-fn registering(git: &mut Git) -> Result<String, LedgerError> {
+fn registering(git: &mut Git, rules: &str) -> Result<String, LedgerError> {
     git.fetch()?;
-    if git.file_at(&git.tip, RULES)?.is_none() {
-        let why = format!("{RULES} is not on the remote branch");
+    if git.file_at(&git.tip, rules)?.is_none() {
+        let why = format!("{rules} is not on the remote branch");
         return Err(LedgerError::Repository(why));
     }
-    let owned = registered_paths();
+    let owned = registered_paths(rules);
     let paths: Vec<&str> = owned.iter().map(String::as_str).collect();
     let mut difference = vec!["diff", "--name-only", &git.tip, "--"];
     difference.extend(&paths);
@@ -512,11 +581,11 @@ pub fn may_list(log: &[Line], freeze: &str) -> Result<(), LedgerError> {
         .any(|l| l.state == State::Listing && l.freeze != freeze && !failed(&l.freeze));
     let failures = log.iter().filter(|l| l.state == State::ChecksFailed);
     let rule = if any(State::Complete) {
-        "the screen is complete"
+        "its report is complete"
     } else if any(State::Void) {
-        "the screen was given up; it is not repeated"
+        "it was given up, and is not repeated"
     } else if any(State::Scoring) {
-        "the screen is being scored"
+        "scoring has begun"
     } else if any(State::Asking) {
         "models have been asked"
     } else if failed(freeze) {
@@ -570,6 +639,29 @@ pub fn may_go_on(
     Err(LedgerError::Forbidden(rule))
 }
 
+/// Whether a test that asks nobody may be scored: its `listing` line stands last, or its
+/// own `scoring` line does, for the same draw. The second is a run that stopped on the
+/// way, and with the same code and seed it can only give the same result again.
+///
+/// # Errors
+/// [`LedgerError::Forbidden`] with the rule.
+pub fn may_score(log: &[Line], freeze: &str, draw: &str) -> Result<(), LedgerError> {
+    let rule = match log.last() {
+        Some(l) if l.state == State::Complete => "its report is complete",
+        Some(l) if l.state == State::Void => "it was given up, and is not repeated",
+        Some(l) if ![State::Listing, State::Scoring].contains(&l.state) => {
+            "nothing may be scored now"
+        }
+        Some(l) if l.freeze != freeze => "it began under another freeze",
+        Some(l) if l.state == State::Scoring && l.list.as_deref() != Some(draw) => {
+            "scoring began with another draw"
+        }
+        Some(_) => return Ok(()),
+        None => "the log is empty",
+    };
+    Err(LedgerError::Forbidden(rule))
+}
+
 #[cfg(test)]
 mod tests {
     use super::State::{Asking, ChecksFailed, Complete, Listing, Scoring, Void};
@@ -609,6 +701,23 @@ mod tests {
         let mut elsewhere = log(&[(Complete, "old")]);
         elsewhere[0].snapshot = "another".into();
         assert!(may_list(&elsewhere, "now").is_err());
+    }
+
+    #[test]
+    fn a_test_that_asks_nobody_is_scored_once_for_one_draw() {
+        let may = |lines: &[(State, &str)], draw| may_score(&log(lines), "now", draw).is_ok();
+        assert!(may(&[(Listing, "now")], "list"));
+        let begun = [(Listing, "now"), (Scoring, "now")];
+        assert!(may(&begun, "list"), "a run that stopped goes on");
+        assert!(!may(&begun, "another"));
+        assert!(!may(&[(Listing, "old")], "list"));
+        for state in [ChecksFailed, Asking, Complete, Void] {
+            assert!(
+                !may(&[(Listing, "now"), (state, "now")], "list"),
+                "{state:?}"
+            );
+        }
+        assert!(!may(&[], "list"));
     }
 
     #[test]
@@ -664,6 +773,10 @@ mod tests {
         (here, address)
     }
 
+    fn opened(here: &Path, address: &str) -> Log {
+        Log::git_at(&SCREEN, here, &[address]).unwrap()
+    }
+
     fn commit(here: &Path, path: &str, text: &str) -> String {
         std::fs::write(here.join(path), text).unwrap();
         git(here, &["add", "."]);
@@ -697,7 +810,7 @@ mod tests {
     fn a_line_counts_only_once_it_is_on_the_remote() {
         let dir = tempfile::tempdir().unwrap();
         let (here, address) = checkout(dir.path());
-        let mut log = Log::git_at(&here, &[&address]).unwrap();
+        let mut log = opened(&here, &address);
         assert!(log.is_public());
         let line = Line::new("q", "snap", "freeze", Listing);
         assert!(!log.on_remote(&line).unwrap());
@@ -712,20 +825,20 @@ mod tests {
     fn a_change_of_rules_or_code_registers_anew_and_a_result_does_not() {
         let dir = tempfile::tempdir().unwrap();
         let (here, address) = checkout(dir.path());
-        let Log(Place::Git(mut remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+        let Place::Git(mut remote) = opened(&here, &address).place else {
             unreachable!()
         };
-        let first = registering(&mut remote).unwrap();
+        let first = registering(&mut remote, RULES).unwrap();
         let code = commit(&here, "crates/coanalysis/src/a.rs", "code");
         assert_ne!(first, code);
-        assert_eq!(registering(&mut remote).unwrap(), code);
+        assert_eq!(registering(&mut remote, RULES).unwrap(), code);
         commit(&here, "other", "something else");
-        assert_eq!(registering(&mut remote).unwrap(), code);
+        assert_eq!(registering(&mut remote, RULES).unwrap(), code);
         std::fs::write(here.join(RULES), "changed here only").unwrap();
-        assert!(registering(&mut remote).is_err());
+        assert!(registering(&mut remote, RULES).is_err());
         git(&here, &["checkout", "--", "."]);
         std::fs::write(here.join("crates/coanalysis/src/b.rs"), "new").unwrap();
-        assert!(registering(&mut remote).is_err());
+        assert!(registering(&mut remote, RULES).is_err());
     }
 
     /// A reviewer's attack: five commits of the rules, each pushed, and then a merge with
@@ -735,7 +848,7 @@ mod tests {
         for old_first in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let (here, address) = checkout(dir.path());
-            let Log(Place::Git(mut remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+            let Place::Git(mut remote) = opened(&here, &address).place else {
                 unreachable!()
             };
             let commits = [1, 2, 3, 4, 5].map(|n| commit(&here, RULES, &format!("rules {n}")));
@@ -751,11 +864,11 @@ mod tests {
             );
             git(&here, &["reset", "--quiet", "--hard", &merge]);
             git(&here, &["push", "--quiet", REMOTE, BRANCH]);
-            let why = registering(&mut remote).unwrap_err().to_string();
+            let why = registering(&mut remote, RULES).unwrap_err().to_string();
             assert!(why.contains("a merge set the rules"), "{old_first}: {why}");
             // A new commit registers anew.
             let anew = commit(&here, RULES, "rules 6");
-            assert_eq!(registering(&mut remote).unwrap(), anew);
+            assert_eq!(registering(&mut remote, RULES).unwrap(), anew);
         }
     }
 
@@ -763,7 +876,7 @@ mod tests {
     fn an_innocent_merge_is_accepted() {
         let dir = tempfile::tempdir().unwrap();
         let (here, address) = checkout(dir.path());
-        let Log(Place::Git(mut remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+        let Place::Git(mut remote) = opened(&here, &address).place else {
             unreachable!()
         };
         git(&here, &["checkout", "--quiet", "-b", "main"]);
@@ -781,7 +894,7 @@ mod tests {
             git(&here, &["rev-parse", "HEAD"])
         };
         merge("one");
-        assert_eq!(registering(&mut remote).unwrap(), rules);
+        assert_eq!(registering(&mut remote, RULES).unwrap(), rules);
         // One that brings new code is itself the registering commit.
         git(&here, &["checkout", "--quiet", "main"]);
         std::fs::write(here.join("crates/coanalysis/src/a.rs"), "code").unwrap();
@@ -789,7 +902,7 @@ mod tests {
         git(&here, &["commit", "--quiet", "-m", "code"]);
         git(&here, &["checkout", "--quiet", BRANCH]);
         let merged = merge("two");
-        assert_eq!(registering(&mut remote).unwrap(), merged);
+        assert_eq!(registering(&mut remote, RULES).unwrap(), merged);
     }
 
     #[test]
@@ -802,13 +915,13 @@ mod tests {
             commit(&here, "other", "something else"),
             commit(&here, RULES, "rules anew"),
         ];
-        let Log(Place::Git(remote)) = Log::git_at(&here, &[&address]).unwrap() else {
+        let Place::Git(remote) = opened(&here, &address).place else {
             unreachable!()
         };
         let mut pushes = vec![push(&first, "2026-12-30T08:00:00Z")];
-        assert_eq!(registering_commits(&remote, &pushes).unwrap(), 1);
+        assert_eq!(registering_commits(&remote, RULES, &pushes).unwrap(), 1);
         pushes.extend(changes.iter().map(|c| push(c, "2026-12-30T09:00:00Z")));
-        assert_eq!(registering_commits(&remote, &pushes).unwrap(), 3);
+        assert_eq!(registering_commits(&remote, RULES, &pushes).unwrap(), 3);
     }
 
     /// If the branch must have another name, the code and the rules change together.
@@ -878,7 +991,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (here, address) = checkout(dir.path());
         std::fs::create_dir_all(here.join(RESULTS)).unwrap();
-        let mut log = Log::git_at(&here, &[&address]).unwrap();
+        let mut log = opened(&here, &address);
         let line = Line::new("q", "snap", "freeze", Scoring);
         log.publish(&line, &[]).unwrap();
         assert!(log.on_remote(&line).unwrap());

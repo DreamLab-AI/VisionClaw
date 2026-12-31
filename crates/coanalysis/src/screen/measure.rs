@@ -50,6 +50,22 @@ pub fn count(items: &[Judged], arm: Arm) -> (usize, usize) {
     (of().filter(|item| item.yes).count(), of().count())
 }
 
+/// The variance of a sum of contributions of pairs, those of one page going together:
+/// `Σ_p S_p² − Σ_i u_i²`, with `S_p` the sum over the pairs that hold page `p`, and
+/// never below `Σ_i u_i²`, that of unrelated pairs.
+pub(crate) fn clustered(contributions: &[([u32; 2], f64)]) -> f64 {
+    let mut by_page: BTreeMap<u32, f64> = BTreeMap::new();
+    let mut alone = 0.0;
+    for &(pages, u) in contributions {
+        alone += u * u;
+        for page in pages {
+            *by_page.entry(page).or_default() += u;
+        }
+    }
+    let together = by_page.values().map(|sum| sum * sum).sum::<f64>() - alone;
+    together.max(alone)
+}
+
 /// The gain of `arm` over `other`.
 ///
 /// Its variance is `Σ_p S_p² − Σ_i u_i²`, where `u_i` is the contribution of pair
@@ -63,8 +79,8 @@ pub fn gain(items: &[Judged], arm: Arm, other: Arm) -> Gain {
         ((yes + 1) as f64 / (all + 2) as f64, all.max(1) as f64)
     };
     let ((p, n), (q, m)) = (share(arm), share(other));
-    let mut by_page: BTreeMap<u32, f64> = BTreeMap::new();
-    let (mut alone, mut binomial) = (0.0, 0.0);
+    let mut binomial = 0.0;
+    let mut contributions = Vec::new();
     for item in items {
         let y = f64::from(u8::from(item.yes));
         let (one, two) = (item.arms.has(arm), item.arms.has(other));
@@ -84,13 +100,9 @@ pub fn gain(items: &[Judged], arm: Arm, other: Arm) -> Gain {
             }
             (false, false) => continue,
         };
-        alone += u * u;
-        for page in item.pages {
-            *by_page.entry(page).or_default() += u;
-        }
+        contributions.push((item.pages, u));
     }
-    let clustered = by_page.values().map(|sum| sum * sum).sum::<f64>() - alone;
-    let error = clustered.max(alone).max(binomial).sqrt();
+    let error = clustered(&contributions).max(binomial).sqrt();
     let value = p - q;
     Gain {
         value,

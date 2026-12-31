@@ -11,7 +11,7 @@ use drand_core::HttpClient;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{Error, QUESTION};
+use super::Error;
 use crate::hex;
 
 /// The chain "quicknet", by the hash that names it.
@@ -143,13 +143,13 @@ fn agreed(found: &[Beacon]) -> Result<Beacon, Error> {
 }
 
 /// The master seed: the first 8 bytes, big-endian, of the SHA-256 of
-/// `coanalysis-model-screen-1|<registering commit>|<code>|<round>|<value>`. There is
-/// no other way to set it.
+/// `<question>|<registering commit>|<code>|<round>|<value>`. There is no other way to
+/// set it.
 #[must_use]
-pub fn master(commit: &str, code: &str, beacon: &Beacon) -> u64 {
+pub fn master(question: &str, commit: &str, code: &str, beacon: &Beacon) -> u64 {
     use sha2::{Digest, Sha256};
     let text = format!(
-        "{QUESTION}|{commit}|{code}|{}|{}",
+        "{question}|{commit}|{code}|{}|{}",
         beacon.round, beacon.randomness
     );
     let digest = Sha256::digest(text);
@@ -159,6 +159,7 @@ pub fn master(commit: &str, code: &str, beacon: &Beacon) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::QUESTION;
 
     /// Round 1,000 as every relay gives it.
     fn round() -> Beacon {
@@ -228,13 +229,13 @@ mod tests {
 
     #[test]
     fn the_seed_follows_from_the_commit_the_code_and_the_round() {
-        let seed = master("c", "d", &round());
+        let seed = master(QUESTION, "c", "d", &round());
         // printf 'coanalysis-model-screen-1|c|d|1000|fe29…4fdd' | sha256sum
         assert_eq!(seed, 0x52e2_37c1_51f8_2511);
-        assert_ne!(seed, master("d", "d", &round()));
-        assert_ne!(seed, master("c", "c", &round()));
+        assert_ne!(seed, master(QUESTION, "d", "d", &round()));
+        assert_ne!(seed, master(QUESTION, "c", "c", &round()));
         let mut later = round();
         later.round += 1;
-        assert_ne!(seed, master("c", "d", &later));
+        assert_ne!(seed, master(QUESTION, "c", "d", &later));
     }
 }
