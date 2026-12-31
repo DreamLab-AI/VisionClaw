@@ -592,6 +592,7 @@ func test_the_scene_tells_which_page_is_selected() -> void:
 	var real: Node = scene.hud.candidates
 	var page := FakePage.new()
 	scene._vc_conn.client = FakeStore.new()
+	scene._cs_conn.client = FakeStore.new()  # it would give a name to its nodes if it were asked
 	scene.hud.candidates = page
 	scene.select_volume_node(&"knowledge", &"visionclaw", 7)
 	scene.select_volume_node(&"ontology", &"visionclaw", 8)
