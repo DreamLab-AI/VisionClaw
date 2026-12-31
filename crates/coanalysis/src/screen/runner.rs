@@ -30,11 +30,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::calls::{digest, file, Answer, Model, Request};
-use super::flow::{parsed, pretty, read, write};
-use super::Error;
+use super::flow::{is_private, parsed, pretty, read, write};
+use super::{own, Error};
 
 /// The folder in which every call runs: always the same, always empty, outside every
-/// repository. Its path is part of what a model sees.
+/// repository, and of this user alone. Its path is part of what a model sees, so it stays
+/// although others can guess it.
 pub const FOLDER: &str = "/tmp/reading-room";
 /// Tries of one call. The request never changes, and only a failure to get any answer
 /// leads to another try.
@@ -43,6 +44,8 @@ pub const TRIES: u32 = 3;
 const MOST_FAILURES: u32 = 5;
 /// Longest time of one try. Frozen, because a yes takes a model longer than a no.
 pub const TIMEOUT: Duration = Duration::from_secs(300);
+/// Time after which a folder that is not as it must be is looked at once more.
+const SHORT_WAIT: Duration = Duration::from_millis(200);
 /// A call may take in one token for so many bytes of its request beyond the context.
 const BYTES_PER_TOKEN: usize = 2;
 /// What the outcome of a call that was given more than its request begins with.
@@ -358,6 +361,24 @@ pub fn probe_request() -> Request {
     }
 }
 
+/// What came of a call, before it is judged.
+#[derive(Debug)]
+struct Printed {
+    /// All that the program printed, or why there is nothing.
+    stream: Result<String, Trouble>,
+    /// What was wrong with the folder after the call, if anything was.
+    changed: Option<String>,
+}
+
+/// What a call is worth that ran in a folder which was changed meanwhile: a good answer
+/// does not count. A breach stays a breach, a limit a limit, and no answer no answer.
+fn unless_changed(heard: Result<Heard, Trouble>, changed: Option<&str>) -> Result<Heard, Trouble> {
+    match (heard, changed) {
+        (Ok(_), Some(why)) => Err(Trouble::Refused(why.to_owned())),
+        (heard, _) => heard,
+    }
+}
+
 /// How the program is started.
 #[derive(Debug, Clone)]
 pub struct Program {
@@ -369,11 +390,12 @@ pub struct Program {
 }
 
 impl Program {
-    /// Make the empty folder of the calls and see that it is one.
-    fn folder() -> Result<&'static Path, Error> {
-        let folder = Path::new(FOLDER);
+    /// See that `folder` is a folder of this user alone, empty and in no project.
+    fn check(folder: &Path) -> Result<(), Error> {
         let io = |e| Error::Io(folder.to_path_buf(), e);
-        std::fs::create_dir_all(folder).map_err(io)?;
+        let user = own::user().map_err(io)?;
+        own::check(folder, user).map_err(io)?;
+        own::check_parent(folder, user).map_err(io)?;
         if std::fs::read_dir(folder).map_err(io)?.next().is_some() {
             return Err(Error::Refused("the folder of the calls is not empty"));
         }
@@ -385,12 +407,44 @@ impl Program {
         if folder.ancestors().any(project) {
             return Err(Error::Refused("the folder of the calls is in a project"));
         }
-        Ok(folder)
+        Ok(())
     }
 
-    /// Make one call and return all that the program printed.
-    fn call(&self, model: &str, request: &Request) -> Result<Result<String, Trouble>, Error> {
-        let folder = Self::folder()?;
+    /// [`Self::check`], and if that fails once more after `wait`. All calls that run at a
+    /// time share the folder, and a file that the program of one has there for a moment
+    /// must neither end the run nor cost another call its honest answer.
+    fn check_twice(folder: &Path, wait: impl FnOnce()) -> Result<(), Error> {
+        Self::check(folder).or_else(|_| {
+            wait();
+            Self::check(folder)
+        })
+    }
+
+    /// Make one call in `folder`, made if it is missing. Nothing is asked unless it is as
+    /// it must be. How it is after the call is told beside what was printed, which has to
+    /// be judged first: see [`unless_changed`].
+    ///
+    /// The folder is checked and then entered by its path. That is safe only because
+    /// [`Self::check`] also sees that nobody else can replace it.
+    fn call_in(&self, folder: &Path, model: &str, request: &Request) -> Result<Printed, Error> {
+        let wait = || std::thread::sleep(SHORT_WAIT);
+        own::make(folder).map_err(|e| Error::Io(folder.to_path_buf(), e))?;
+        Self::check_twice(folder, wait)?;
+        let stream = self.ask(folder, model, request)?;
+        let changed = Self::check_twice(folder, wait).err();
+        Ok(Printed {
+            stream,
+            changed: changed.map(|e| format!("after the call, {e}")),
+        })
+    }
+
+    /// Start the program in `folder` and return all that it printed.
+    fn ask(
+        &self,
+        folder: &Path,
+        model: &str,
+        request: &Request,
+    ) -> Result<Result<String, Trouble>, Error> {
         let mut command = Command::new(&self.path);
         command
             .current_dir(folder)
@@ -450,14 +504,14 @@ impl Program {
     /// see that the call is as frozen. A program that was updated or set up otherwise is
     /// thus found while nothing of the screen has been asked. Returns why the run cannot
     /// begin for now, if it cannot.
-    fn try_out(&self, context: &Context) -> Result<Option<String>, Error> {
+    fn try_out(&self, room: &Path, context: &Context) -> Result<Option<String>, Error> {
         let (request, model) = (probe_request(), Model::Sonnet.id());
-        let heard = self
-            .call(model, &request)?
+        let Printed { stream, changed } = self.call_in(room, model, &request)?;
+        let heard = stream
             .and_then(|stream| read_stream(&stream, model))
-            .and_then(|heard| is_as_frozen(&heard, &request, context));
-        match heard {
-            Ok(()) => Ok(None),
+            .and_then(|heard| is_as_frozen(&heard, &request, context).map(|()| heard));
+        match unless_changed(heard, changed.as_deref()) {
+            Ok(_) => Ok(None),
             Err(trouble @ Trouble::Breach(_)) => Err(Error::Model(format!(
                 "nothing was asked, because a made-up question was not given the frozen context: {}",
                 trouble.text()
@@ -475,9 +529,10 @@ impl Program {
         let request = probe_request();
         let mut all: Vec<(Model, Heard)> = Vec::new();
         for model in Model::ALL {
-            let heard = self
-                .call(model.id(), &request)?
-                .and_then(|stream| read_stream(&stream, model.id()))
+            let Printed { stream, changed } =
+                self.call_in(Path::new(FOLDER), model.id(), &request)?;
+            let heard = stream.and_then(|stream| read_stream(&stream, model.id()));
+            let heard = unless_changed(heard, changed.as_deref())
                 .map_err(|trouble| Error::Model(trouble.text()))?;
             all.push((model, heard));
         }
@@ -623,8 +678,14 @@ struct State {
 ///
 /// # Errors
 /// [`Error::Refused`] if the folder's frozen context is not of this program, or
-/// [`Error::Io`].
+/// [`Error::Io`], also if others than this user may look into the folder.
 pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> {
+    run_in(Path::new(FOLDER), folder, program, jobs)
+}
+
+/// [`run`], with the program started in `room`.
+fn run_in(room: &Path, folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> {
+    is_private(folder)?;
     let context: Context = parsed(&folder.join("context.json"))?;
     if !context.is_of_this_program() {
         return Err(Error::Refused("the frozen context is not of this program"));
@@ -653,7 +714,7 @@ pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> 
     if waiting.is_empty() {
         return Ok(Ran::default());
     }
-    if let Some(why) = program.try_out(&context)? {
+    if let Some(why) = program.try_out(room, &context)? {
         return Ok(Ran {
             left: waiting.len(),
             stopped: Some(why),
@@ -681,7 +742,7 @@ pub fn run(folder: &Path, program: &Program, jobs: usize) -> Result<Ran, Error> 
                     state.waiting.pop_front()
                 };
                 let Some((model, name)) = next else { return };
-                let done = one_call(folder, program, &context, model, &name, &state);
+                let done = one_call(room, folder, program, &context, model, &name, &state);
                 if let Err(e) = done {
                     state.lock().expect("no panic").error = Some(e);
                 }
@@ -723,6 +784,7 @@ impl State {
 
 /// Make one call, with its tries, and keep what came of it.
 fn one_call(
+    room: &Path,
     folder: &Path,
     program: &Program,
     context: &Context,
@@ -735,7 +797,7 @@ fn one_call(
         serde_json::from_str(&text).map_err(|_| Error::Input("a request cannot be read"))?;
     for attempt in 1..=TRIES {
         let (time, began) = (crate::run::now(), Instant::now());
-        let stream = program.call(model.id(), &request)?;
+        let Printed { stream, changed } = program.call_in(room, model.id(), &request)?;
         let heard = stream.and_then(|stream| {
             // Kept beside the log: it may hold whatever the program prints.
             let path = stream_file(folder, model, name, attempt);
@@ -747,6 +809,7 @@ fn one_call(
             kept.map_err(|_| Trouble::Transport("its output cannot be kept".into()))?;
             heard
         });
+        let heard = unless_changed(heard, changed.as_deref());
         let again = matches!(&heard, Err(Trouble::Transport(_))) && attempt < TRIES;
         let answer = match &heard {
             Ok(heard) => Some(Some(heard.reply.clone())),
@@ -771,7 +834,12 @@ fn one_call(
             attempt,
             outcome: match &heard {
                 Ok(_) => ANSWERED.to_owned(),
-                Err(trouble) => trouble.text(),
+                Err(trouble) => match changed {
+                    Some(why) if *trouble != Trouble::Refused(why.clone()) => {
+                        format!("{}; {why}", trouble.text())
+                    }
+                    _ => trouble.text(),
+                },
             },
             answer: answer.as_deref().map(digest),
         };
@@ -826,11 +894,7 @@ fn one_call(
 
 fn append(path: &Path, line: &Logged) -> Result<(), Error> {
     let io = |e| Error::Io(path.to_path_buf(), e);
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(io)?;
+    let mut file = own::file().append(true).open(path).map_err(io)?;
     let text = serde_json::to_string(line).expect("plain data");
     writeln!(file, "{text}").map_err(io)
 }
@@ -940,6 +1004,137 @@ mod tests {
             let mut other = context.clone();
             change(&mut other);
             assert!(!other.is_of_this_program());
+        }
+    }
+
+    /// The folder that the calls share could be made or filled by somebody else.
+    #[test]
+    fn a_call_needs_an_empty_folder_of_this_user_before_and_after() {
+        use std::fs::{create_dir, set_permissions, Permissions};
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let program = |body: &str| {
+            let path = at("stand-in");
+            let script = format!("#!/bin/sh\ncat > /dev/null\necho x >> ../asked\n{body}\n");
+            std::fs::write(&path, script).unwrap();
+            set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+            Program { path, plain: false }
+        };
+        let asked = || std::fs::read_to_string(at("asked")).map_or(0, |text| text.lines().count());
+        let call = |program: &Program, name| program.call_in(&at(name), MODEL, &probe_request());
+
+        // Made if it is missing, and used again.
+        let clean = program("echo printed");
+        for times in 1..=2 {
+            let said = call(&clean, "good").unwrap();
+            assert_eq!(said.stream, Ok("printed\n".to_owned()));
+            assert_eq!(said.changed, None);
+            assert_eq!(asked(), times);
+        }
+        let mode = std::fs::metadata(at("good")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o700);
+
+        // Nothing is asked in a folder that is not as it must be.
+        create_dir(at("open")).unwrap();
+        set_permissions(at("open"), Permissions::from_mode(0o755)).unwrap();
+        symlink(at("good"), at("link")).unwrap();
+        own::make(&at("full")).unwrap();
+        std::fs::write(at("full/note"), "").unwrap();
+        for (name, why) in [("open", "mode"), ("link", "link"), ("full", "not empty")] {
+            let error = call(&clean, name).unwrap_err().to_string();
+            assert!(error.contains(why), "{error}");
+        }
+        // Nor in one that others could replace between the check and the call.
+        set_permissions(dir.path(), Permissions::from_mode(0o777)).unwrap();
+        let error = call(&clean, "good").unwrap_err().to_string();
+        assert!(error.contains("replace"), "{error}");
+        set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(asked(), 2);
+
+        // It is seen if the folder was changed meanwhile.
+        for (name, body) in [
+            ("left", "echo x > note"),
+            ("opened", "chmod 755 ."),
+            ("swapped", "mv ../swapped ../away; ln -s away ../swapped"),
+        ] {
+            let said = call(&program(body), name).unwrap();
+            assert!(said.changed.is_some(), "{name}: {said:?}");
+            assert!(call(&clean, name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_gone_after_a_moment_costs_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (room, note) = (dir.path().join("room"), dir.path().join("room/note"));
+        own::make(&room).unwrap();
+        std::fs::write(&note, "").unwrap();
+        assert!(Program::check_twice(&room, || ()).is_err());
+        Program::check_twice(&room, || std::fs::remove_file(&note).unwrap()).unwrap();
+        Program::check_twice(&room, || panic!("a good folder is not waited for")).unwrap();
+    }
+
+    /// What a program that leaves a file in the folder says is kept and judged like any
+    /// other. Only a good answer is lost by the file.
+    #[test]
+    fn a_changed_folder_hides_no_breach_no_limit_and_no_missing_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        let limit = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}});
+        let good = [first(), result()].map(|e| e.to_string()).join("\n");
+        let context = {
+            let heard = read_stream(&good, MODEL).unwrap();
+            Context::new(&heard.version, &heard.shape, heard.tokens)
+        };
+        for (events, outcome, answered) in [
+            (vec![first(), assistant("tool_use"), result()], BREACH, true),
+            (vec![first(), limit, result()], "stopped: ", false),
+            (vec![first()], "no answer: ", false),
+            (vec![first(), result()], "refused: ", true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let [room, calls, path] = ["room", "calls", "stand-in"].map(|n| dir.path().join(n));
+            let printed = events.iter().map(|e| format!("{e}\n")).collect::<String>();
+            // The made-up question before the first call is answered well, by either model.
+            let script = format!(
+                "#!/bin/sh\nif [ \"$(cat)\" = item ]; then echo x > note; cat <<'END'\n\
+                 {printed}END\nelse sed \"s/{MODEL}/$3/\" <<'END'\n{good}\nEND\nfi\n"
+            );
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            write_context(&calls.join("context.json"), &context).unwrap();
+            let request = Request {
+                prompt: "prompt".into(),
+                item: "item".into(),
+            };
+            write(
+                &file(&calls, "requests", Model::Opus, "0001"),
+                &request.to_json(),
+            )
+            .unwrap();
+            own::make_all(&calls.join("requests").join(Model::Sonnet.id())).unwrap();
+
+            let ran = run_in(&room, &calls, &Program { path, plain: false }, 1);
+            let log = read_log(&calls).unwrap();
+            assert_eq!(log.len(), 1, "{outcome}: {log:?}");
+            let said = &log[0].outcome;
+            assert!(said.starts_with(outcome), "{outcome}: {said}");
+            assert_eq!(said.matches("after the call, ").count(), 1, "{said}");
+            assert!(said.contains("not empty"), "{said}");
+            assert_eq!(is_breached(&log), outcome == BREACH);
+            let kept = read(&stream_file(&calls, Model::Opus, "0001", 1)).unwrap();
+            assert_eq!(kept, printed);
+            let answer = file(&calls, "answers", Model::Opus, "0001");
+            assert_eq!(answer.exists(), answered, "{outcome}");
+            assert_eq!(log[0].answer.is_some(), answered, "{outcome}");
+            if outcome == "no answer: " {
+                // It is tried again, and not in that folder: the call stays open.
+                assert!(ran.unwrap_err().to_string().contains("not empty"));
+            } else {
+                let ran = ran.unwrap();
+                assert_eq!((ran.answered, ran.failed), (0, usize::from(answered)));
+                assert_eq!(ran.stopped.is_some(), outcome != "refused: ");
+            }
         }
     }
 

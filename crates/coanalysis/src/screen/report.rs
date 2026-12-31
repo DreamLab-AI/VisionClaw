@@ -180,10 +180,12 @@ pub struct Repeat {
     pub model: Model,
     /// The arm.
     pub arm: Arm,
-    /// The four counts.
-    pub yes: [usize; 4],
+    /// The four counts; nothing if the number of pairs is not printed, as they would
+    /// narrow it.
+    pub yes: Option<[usize; 4]>,
     /// How many pairs of the arm were asked about again. As many are drawn from each
-    /// arm, and some of another arm may be in this one too.
+    /// arm, and readers know how many. If some that were drawn from another arm are in
+    /// this one too, it is held back: it would say of how many shared pairs they are.
     pub pairs: Count,
 }
 
@@ -446,15 +448,20 @@ impl Table<'_> {
         // As many are drawn from each arm; the rest came with other arms.
         let all = self.0.key.iter().filter(|key| key.repeated).count();
         let drawn = all / Arm::ALL.len();
+        // Also if 5 or more came with others: beside the pairs shared with each arm the
+        // sum could tell a `<5` among those.
+        let pairs = if of.len() == drawn {
+            Count::new(drawn)
+        } else {
+            Count::HeldBack
+        };
         Repeat {
             model,
             arm,
-            yes: [Pass::Full, Pass::Again, Pass::SameOrder, Pass::Reworded].map(yes),
-            pairs: if is_small(of.len().abs_diff(drawn)) {
-                Count::HeldBack
-            } else {
-                Count::new(of.len())
-            },
+            yes: pairs
+                .is_printed()
+                .then(|| [Pass::Full, Pass::Again, Pass::SameOrder, Pass::Reworded].map(yes)),
+            pairs,
         }
     }
 
@@ -720,7 +727,12 @@ impl Report {
             by_arm.entry(repeat.arm).or_default().push(repeat);
         }
         for (arm, of) in by_arm {
-            let yes = |r: &Repeat| r.yes.map(|y| y.to_string()).join(" / ");
+            let yes = |r: &Repeat| {
+                r.yes.map_or_else(
+                    || Count::HeldBack.to_string(),
+                    |yes| yes.map(|y| y.to_string()).join(" / "),
+                )
+            };
             let _ = write!(
                 out,
                 "\n| {} | {} | {} | {} |",
@@ -969,8 +981,19 @@ mod tests {
     fn no_small_figure_of_a_list_can_be_read_or_worked_out() {
         let mut rng = Seeds::rehearsal().generator("screen/test/small");
         let (mut small, mut large) = (0, 0);
-        for _ in 0..400 {
-            let made = made(&mut rng, |key, _| key.number % 3 == 0);
+        // Rows of repeats: with none, 1 to 4, and more pairs that other arms brought.
+        let mut brought = [0; 3];
+        for round in 0..400 {
+            let mut made = made(&mut rng, |key, _| round % 2 == 0 || key.number % 3 == 0);
+            // The pairs to ask about again as they are really drawn, `each` from an arm.
+            let each = [1, 5, 6][round % 3];
+            let sets: Vec<Arms> = made.key.iter().map(Key::arms).collect();
+            let seeds = Seeds::new(round as u64);
+            let chosen = super::super::draw::repeated(&sets, each * Arm::ALL.len(), &seeds);
+            let chosen = chosen.unwrap();
+            for (at, key) in made.key.iter_mut().enumerate() {
+                key.repeated = chosen.contains(&at);
+            }
             let report = made.report();
             let json = serde_json::to_value(&report).unwrap();
             let unknown = Value::Null;
@@ -1039,13 +1062,58 @@ mod tests {
                 assert_eq!(parts.len(), passed.len());
                 assert!(!gives_away(&list["last"], &parts), "{list}");
 
-                // Pairs asked about again: a sixth of all, and those that other arms brought.
+                // Pairs asked about again: `each`, which the rules say, and those that other
+                // arms brought.
                 let again = of.iter().filter(|k| k.repeated).count();
-                let drawn = made.key.iter().filter(|k| k.repeated).count() / Arm::ALL.len();
-                let repeat = &json["repeats"][at];
-                assert_eq!(repeat["arm"], json["arms"][at]["arm"]);
-                if repeat["pairs"].is_u64() {
-                    assert!(!is_small(again.abs_diff(drawn)));
+                let more = again - each;
+                brought[usize::from(more > 0) + usize::from(more >= 5)] += 1;
+                let cells = report
+                    .markdown()
+                    .split("The pairs asked about again")
+                    .nth(1)
+                    .and_then(|text| {
+                        let start = format!("| {} |", arm.name());
+                        let row = text.lines().find(|line| line.starts_with(&start))?;
+                        Some(
+                            row.split('|')
+                                .map(|c| c.trim().to_owned())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .unwrap();
+                for (model, cell) in [at, at + Arm::ALL.len()].into_iter().zip(&cells[2..]) {
+                    let repeat = &json["repeats"][model];
+                    assert_eq!(repeat["arm"], json["arms"][at]["arm"]);
+                    // So many pairs there are at least, by any figure of the row.
+                    let yes = repeat["yes"].as_array().into_iter().flatten();
+                    let in_text = cell.split(" / ").filter_map(|n| n.parse().ok());
+                    let least = yes
+                        .filter_map(Value::as_u64)
+                        .chain(in_text)
+                        .chain(repeat["pairs"].as_u64())
+                        .max()
+                        .unwrap_or(0) as usize;
+                    // With a number held back or `<5` no other figure may bound it.
+                    if !repeat["pairs"].is_u64() {
+                        assert_eq!(least, 0, "{arm:?}: {again} of {each}: {repeat} {cell}");
+                    }
+                    // Each pair more is shared with another arm. If only so many can be,
+                    // every `<5` among the shared ones must stay open.
+                    for one in Arm::ALL.iter().filter(|&&other| other != arm) {
+                        let with = |arm: &Arm| of.iter().filter(|k| k.arms.contains(arm)).count();
+                        let others = Arm::ALL
+                            .iter()
+                            .filter(|&other| ![arm, *one].contains(other));
+                        let most: usize = others
+                            .map(with)
+                            .map(|n| if is_small(n) { 4 } else { n })
+                            .sum();
+                        let bound = least.saturating_sub(each + most);
+                        assert!(
+                            !is_small(with(one)) || bound <= 1,
+                            "{arm:?} {one:?}: {bound}"
+                        );
+                    }
                 }
             }
             // Whatever else is a whole number from 1 to 4 must be a verdict.
@@ -1074,6 +1142,7 @@ mod tests {
             small > 100 && large > 100,
             "both cases were tried: {small}, {large}"
         );
+        assert!(brought.iter().all(|&rows| rows > 50), "{brought:?}");
     }
 
     fn whole_numbers(value: &Value, path: &str, found: &mut Vec<(String, usize)>) {

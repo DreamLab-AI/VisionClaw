@@ -148,6 +148,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rules and kit of a screen by language models:** `crates/coanalysis/PROTOCOL-MODEL-SCREEN.md` fixes how two models judge the first
   missing links of each simple method against random pairs, and `coanalysis screen` with `model-caller` lists, asks, collects and
   scores. It gives a direction only and is not the blind review. It ran once on the corpus, on 30 December 2026 (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-report.md`). No person judged anything, and nothing is promoted by it.
+- **Kit of that screen, changed since its run:** the folder in which the model program runs and the folder of the calls must belong to the
+  user alone, and a row of the repeats table with a held-back number of pairs no longer prints yes counts that narrow it. The finished
+  screen, its report and its table of synthetic tests stay as they are; a new screen would need a table of its own, made with the new code.
 - **Rules of the blind review by people:** `crates/coanalysis/PROTOCOL-BLIND-REVIEW.md` is a draft and not registered. Nothing may be
   prepared under it.
 - **Not done:** blind review by people, and any measurement or trial in a headset.

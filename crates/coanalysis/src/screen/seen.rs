@@ -1,4 +1,4 @@
-//! The pairs that no arm may hold because they the recovery test scored or tried
+//! The pairs that no arm may hold because the recovery test scored or tried them
 //! (`PROTOCOL-MODEL-SCREEN.md` section 3).
 //!
 //! The list is made from the private output of the recovery test, before the rules are

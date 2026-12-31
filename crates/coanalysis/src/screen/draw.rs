@@ -308,7 +308,11 @@ impl Filling<'_> {
 }
 
 /// The pairs to ask about again: as many from each arm, none twice.
-fn repeated(arms: &[Arms], wanted: usize, seeds: &Seeds) -> Result<BTreeSet<usize>, Error> {
+pub(super) fn repeated(
+    arms: &[Arms],
+    wanted: usize,
+    seeds: &Seeds,
+) -> Result<BTreeSet<usize>, Error> {
     let mut rng = seeds.generator("screen/repeats");
     let mut chosen = BTreeSet::new();
     let each = wanted / Arm::ALL.len();

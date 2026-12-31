@@ -288,6 +288,19 @@ that already holds that account. Its limit: it tells the model whose account is 
 corpus this may be. A model that knows of that person could bring prior knowledge to every pair alike. That would be a
 constant shift, which the random and known-true arms measure, and not a difference between arms.
 
+**Note after the run, 31 December 2026. It changes nothing in the finished screen, its rules or its result.** For any
+later run the program is stricter about `/tmp/reading-room`. The path stays, because a model sees it, but others on the
+machine can guess it. The program now makes the folder with mode 0700 if it is missing, and refuses it unless it is a
+real folder and no link, belongs to the user who runs the program, has mode 0700 and is empty. The folder is checked and
+then entered by its path, which is safe only where nobody else can replace it: so it is also refused unless the folder
+it lies in is sticky, or belongs to the user and no other may write to it. All this is checked before each call, and
+nothing is asked if it fails; and again after each call, and then a good answer does not count. A breach, a limit or a
+missing answer stays what it is, and the state of the folder is logged beside it. As calls that run at a time share the
+folder, a check that fails is made once more after 200 milliseconds, so that a file that one of them has there for a
+moment costs no other its answer. Another user of the machine who makes the folder first can keep a run from starting.
+Nothing is asked and nothing is voided then; have that user, or an administrator, remove the folder and start again.
+What a model is shown is the same as before.
+
 ## 10. Steps and log
 `results/coanalysis-model-screen-1/model-screen-runs.jsonl` on the branch `coanalysis/blind-review` of
 `github.com/DreamLab-AI/VisionClaw`; no other address is accepted. The lines `listing`, `checks-failed` and `asking` are

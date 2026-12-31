@@ -623,3 +623,79 @@ fn the_list_can_be_made_again_and_leaves_out_what_was_seen() {
         .prepare(&bench.subject, &bench.freeze, &list, &mut bench.log());
     assert!(why(refused).contains("seen before"));
 }
+
+/// Whether this is the process in which test `name` goes on, with a umask that lets
+/// others read what is made without a mode. Any other process starts that one and waits.
+fn with_an_open_umask(name: &str) -> bool {
+    const INNER: &str = "COANALYSIS_TEST_WITH_OPEN_UMASK";
+    if std::env::var_os(INNER).is_some() {
+        return true;
+    }
+    let done = std::process::Command::new("sh")
+        .args(["-c", "umask 022 && exec \"$0\" \"$@\""])
+        .arg(std::env::current_exe().unwrap())
+        .args([name, "--exact"])
+        .env(INNER, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        done.status.success() && said.contains("1 passed"),
+        "{said}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    false
+}
+
+/// Requests, answers and streams hold page texts: nobody else may read them, whatever
+/// the umask is.
+#[test]
+fn the_folder_of_the_calls_is_of_this_user_alone() {
+    if !with_an_open_umask("the_folder_of_the_calls_is_of_this_user_alone") {
+        return;
+    }
+    let bench = Bench::new();
+    let (screen, calls, log) = (&bench.screen, bench.calls(), &mut bench.log());
+    let set = |mode| {
+        std::fs::set_permissions(&calls, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let step = screen.prepare(&bench.subject, &bench.freeze, &Seen::none(), log);
+    assert_eq!(step.unwrap(), Step::Done);
+
+    // One that is there already and is open to others gets no request.
+    std::fs::create_dir(&calls).unwrap();
+    set(0o755);
+    assert!(why(screen.start(&calls, log)).contains("not 0700"));
+    assert_eq!(std::fs::read_dir(&calls).unwrap().count(), 0);
+    std::fs::remove_dir(&calls).unwrap();
+
+    assert_eq!(screen.start(&calls, log).unwrap().0, Step::Done);
+    run(&calls, &bench.program, 8).unwrap();
+    let (mut open, mut files, mut folders) = (vec![calls.clone()], 0, 0);
+    while let Some(path) = open.pop() {
+        let found = std::fs::metadata(&path).unwrap();
+        let mode = found.permissions().mode() & 0o7777;
+        if found.is_dir() {
+            assert_eq!(mode, 0o700, "{}", path.display());
+            folders += 1;
+            open.extend(std::fs::read_dir(path).unwrap().map(|e| e.unwrap().path()));
+        } else {
+            assert_eq!(mode, 0o600, "{}", path.display());
+            files += 1;
+        }
+    }
+    // Requests, answers and streams, each with a folder for either model; the context
+    // and the log of calls.
+    let asked: Vec<Value> = read(&screen.folder().join("calls.json"));
+    assert_eq!((folders, files), (1 + 3 * 3, 3 * asked.len() + 2));
+
+    // Nor is it used once it was opened.
+    for mode in [0o750, 0o701] {
+        set(mode);
+        assert!(why(run(&calls, &bench.program, 1)).contains("not 0700"));
+        assert!(why(screen.collect(&calls, log)).contains("not 0700"));
+        assert!(why(screen.score(&calls, log)).contains("not 0700"));
+    }
+    set(0o700);
+    screen.collect(&calls, log).unwrap();
+}
