@@ -31,6 +31,15 @@ export const UNREACHABLE = 'The server could not be reached.';
 export const unexplained = (status: number): string => `The server could not do that (status ${status}).`;
 export const bundleFault = (line: number, column: number): string => `Line ${line}, column ${column}.`;
 
+/** The list has all questions, or those about the page selected in the graph (ADR-2282, point 9). The headset has the same words. */
+export const ALL_QUESTIONS = 'All questions';
+export const NONE_ABOUT = 'No questions about this page.';
+export const NONE_ABOUT_SO_FAR = 'None of the questions read so far is about this page.';
+/** `more`: the server has questions that were not read yet, so there may be others. */
+export const aboutText = (n: number, more: boolean): string => `About this page (${n}${more ? ' so far' : ''})`;
+/** From a question back to a list of those about the page only. */
+export const BACK_TO_ABOUT = 'Questions about this page';
+
 export const GONE = 'That question is no longer available.';
 export const ERASED = 'Your verdicts on all questions have been erased.';
 export const VERDICT_STORED = 'Your verdict was stored. What was hidden is now shown below.';

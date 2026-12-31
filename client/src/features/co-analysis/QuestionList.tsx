@@ -1,15 +1,17 @@
 /**
- * The questions, in the order the server gives them. No number of them, no score and no sign of
- * which have been judged: the server says none of that, and any of it would tell something.
+ * The questions, in the order the server gives them: all, or those about the page selected in the
+ * graph (`aboutPage.ts`). No total, no score and no sign of which have been judged: the server says
+ * none of that, and any of it would tell something.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { CANDIDATE_KIND_WORDING } from '../../types/generated/candidates';
+import { useShownList } from './aboutPage';
 import { useCandidateStore } from './candidateStore';
 import { Button, SyntheticLabel, TroubleNote } from './controls';
 import { LoadRun } from './LoadRun';
 import { RoomQuestions } from './OpenInRoom';
 import type { ListEntry } from './readReply';
-import { askedText, NOT_KNOWN_HERE, titlesOf } from './wording';
+import { ALL_QUESTIONS, askedText, NONE_ABOUT, NONE_ABOUT_SO_FAR, NOT_KNOWN_HERE, titlesOf } from './wording';
 
 const Entry: React.FC<{ entry: ListEntry; buttonRef: (el: HTMLButtonElement | null) => void }> = ({ entry, buttonRef }) => {
   const { item } = entry;
@@ -28,6 +30,18 @@ const Entry: React.FC<{ entry: ListEntry; buttonRef: (el: HTMLButtonElement | nu
         </span>
       </Button>
     </li>
+  );
+};
+
+/** All questions, or those about the selected page: a choice of this person, in this panel only. */
+const Which: React.FC<{ offer: string; narrowed: boolean; aboutRef: React.Ref<HTMLButtonElement> }> = ({ offer, narrowed, aboutRef }) => {
+  const { showAbout } = useCandidateStore.getState();
+  const look = (chosen: boolean): string | undefined => (chosen ? 'border-2 font-semibold' : undefined);
+  return (
+    <div role="group" aria-label="Which questions" className="mb-2 flex flex-wrap gap-2">
+      <Button aria-pressed={!narrowed} className={look(!narrowed)} onClick={() => showAbout(false)}>{ALL_QUESTIONS}</Button>
+      <Button ref={aboutRef} aria-pressed={narrowed} className={look(narrowed)} onClick={() => showAbout(true)}>{offer}</Button>
+    </div>
   );
 };
 
@@ -77,25 +91,36 @@ interface Props {
 }
 
 export const QuestionList: React.FC<Props> = ({ lastOpen }) => {
-  const items = useCandidateStore((s) => s.items);
+  const known = useCandidateStore((s) => s.items);
+  const { items, narrowed, offer } = useShownList();
   const more = useCandidateStore((s) => s.more);
   const busy = useCandidateStore((s) => s.busy);
   const notice = useCandidateStore((s) => s.notice);
   const trouble = useCandidateStore((s) => s.trouble);
   const { readList, readMore } = useCandidateStore.getState();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const about = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (lastOpen) buttons.current.get(lastOpen)?.focus();
+    // Another page may have been selected since, and the question not be about it.
+    if (lastOpen) (buttons.current.get(lastOpen) ?? about.current)?.focus();
     // Only on coming back to the list.
   }, []);
 
-  /** The first of the new ones gets the focus: the button that asked for them may be gone. */
+  /**
+   * The first of the new ones gets the focus: the button that asked for them may be gone. If none of
+   * them is about the page, that button keeps it, or else the choice of questions gets it.
+   */
   const showMore = async (): Promise<void> => {
-    const had = items.length;
+    const had = known.length;
     await readMore();
-    const next = useCandidateStore.getState().items[had];
-    if (next) requestAnimationFrame(() => buttons.current.get(next.id)?.focus());
+    const added = useCandidateStore.getState().items.slice(had);
+    if (added.length === 0) return;
+    requestAnimationFrame(() => {
+      const next = added.map((entry) => buttons.current.get(entry.id)).find((button) => button !== undefined);
+      (next ?? moreButton.current ?? about.current)?.focus();
+    });
   };
 
   return (
@@ -103,7 +128,9 @@ export const QuestionList: React.FC<Props> = ({ lastOpen }) => {
       <p role="status" className="text-xs">{notice ?? (busy ? 'Reading…' : '')}</p>
       {trouble && <TroubleNote trouble={trouble} busy={busy} retry="Try again" onRetry={() => void readList()} />}
       <RoomQuestions />
-      {items.length === 0 && !busy && !trouble && <p className="text-xs">There are no questions to show.</p>}
+      {offer !== null && <Which offer={offer} narrowed={narrowed} aboutRef={about} />}
+      {narrowed && items.length === 0 && <p role="status" className="text-xs">{more ? NONE_ABOUT_SO_FAR : NONE_ABOUT}</p>}
+      {known.length === 0 && !busy && !trouble && <p className="text-xs">There are no questions to show.</p>}
       {items.length > 0 && (
         <ul aria-label="Questions">
           {items.map((entry) => (
@@ -118,7 +145,7 @@ export const QuestionList: React.FC<Props> = ({ lastOpen }) => {
           ))}
         </ul>
       )}
-      {more && <Button className="mt-1 w-full" disabled={busy} onClick={() => void showMore()}>More questions</Button>}
+      {more && <Button ref={moreButton} className="mt-1 w-full" disabled={busy} onClick={() => void showMore()}>More questions</Button>}
       <div className="mt-3 flex flex-col items-start gap-2 border-t border-border pt-3">
         {!trouble && <Button disabled={busy} onClick={() => void readList()}>Read the list again</Button>}
         <EraseMine busy={busy} />
