@@ -229,6 +229,8 @@ func _refresh() -> void:
 	if not is_there():
 		for l: Label in [label, question, heading, leaf, note]:
 			l.text = ""  # nothing of the last server is kept
+		about.text = ""
+		which_row.hide()
 		return
 	label.text = _view["label"]
 	question.text = _view["question"]

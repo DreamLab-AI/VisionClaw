@@ -517,6 +517,7 @@ func test_one_of_them_is_opened_and_left_like_any_other() -> void:
 	assert_eq((await _answer(200, _replies["blind"]))["line"], "GET " + LINK)
 	assert_eq([_c._view["state"], _c.question.text], ["blind", ASKED])
 	assert_false(_c.which_row.visible, "it is about the list")
+	assert_true(_c.leaf_row.visible)
 	assert_true(_c.client.question_open())
 	_c.set_room(ROOM)
 	_c.room.pressed.emit()
@@ -544,6 +545,18 @@ func test_without_the_feature_a_selected_page_changes_nothing() -> void:
 	assert_eq(await _answer(404, "", 60), {})
 
 
+func test_the_number_goes_with_the_feature() -> void:
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.set_page("Moss Teapot")
+	assert_eq(_c.about.text, "About this page (6 so far)")
+	_connect()
+	await _answer(403, "")
+	assert_false(_c.is_there())
+	assert_eq([_c.about.text, _c.which_row.visible], ["", false], "nothing of it is kept, also out of sight")
+
+
 func test_the_choice_of_questions_fits_the_page() -> void:
 	var host: Control = _hud.get_node(TABS)
 	_connect()
@@ -560,6 +573,7 @@ func test_the_choice_of_questions_fits_the_page() -> void:
 		for i: int in 2:
 			await get_tree().process_frame
 			assert_true(_c.room.visible and _c.about.is_visible_in_tree())
+			assert_false(_c.leaf_row.visible or _c.verdict_row.visible, "it stands where the evidence would")
 			var need: Vector2 = _c.page.get_combined_minimum_size()
 			assert_lte(need.x, host.size.x - _c.page.offset_left, "%s: width" % _c.about.text)
 			assert_lte(need.y, host.size.y, "%s: height" % _c.about.text)
