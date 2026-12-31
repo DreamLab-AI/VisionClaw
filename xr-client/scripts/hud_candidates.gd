@@ -103,6 +103,8 @@ func build(w: Widgets) -> Dictionary:
 	which_row.add_child(about)
 	more = w.button("", client.read_more, "Asks the server for the next questions of the whole list")
 	which_row.add_child(more)
+	for b: Button in [all, about, more]:
+		b.add_theme_font_size_override("font_size", Widgets.SMALL)  # three of them fit beside the rail
 	page.add_child(which_row)
 	page.add_child(_build_leaf(w))
 	verdict_row = w.row("Verdicts")

@@ -629,6 +629,7 @@ func test_the_choice_of_questions_fits_the_page() -> void:
 			# As wide as it gets, with every button there is in this state.
 			assert_eq(_c.more.visible, _c.about.on)
 			_c.about.text = "About this page (999 so far)"
+			_c.about.show_on(_c.about.on)  # measures its text
 			assert_lte(_c.page.get_combined_minimum_size().x, host.size.x - _c.page.offset_left, "with 999")
 			for b: Button in [_c.all, _c.about, _c.more]:
 				assert_gte(b.get_combined_minimum_size().y, 54.0)
