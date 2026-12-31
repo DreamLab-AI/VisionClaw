@@ -168,6 +168,8 @@ impl CandidateClient {
             "can_ask_again": view.can_ask_again,
             "about_button": view.about_button,
             "is_narrowed": view.is_narrowed,
+            "more_button": view.more_button,
+            "can_read_more": view.can_read_more,
             "room_button": room.button,
             "room_hint": room.hint,
             "room_shown": room.shown,
@@ -200,20 +202,29 @@ impl CandidateClient {
         self.after(request);
     }
 
-    /// The page of the node selected in the graph, by its name; "" for none. Nobody is asked or told
-    /// anything because of it: it only says which of the questions here are about that page.
+    /// The page of the node selected in the graph, by its name; "" for none. It sends nothing: it only
+    /// says which of the questions here are about that page.
     #[func]
     fn select_page(&mut self, page: GString) {
         if self.machine.select_page(Some(page.to_string())) {
-            self.after_room();
+            self.base_mut().emit_signal("changed", &[]);
         }
     }
 
-    /// Goes through the questions about that page only, or through all of them.
+    /// Goes through the questions about that page only, or through all of them. It sends nothing.
     #[func]
     fn show_about(&mut self, about: bool) {
         self.machine.show_about(about);
-        self.after_room();
+        self.base_mut().emit_signal("changed", &[]);
+    }
+
+    /// Reads the next questions of the list while it is narrowed: the request that "Next" makes at the
+    /// end of the whole list.
+    #[func]
+    fn read_more(&mut self) {
+        if let Some(request) = self.machine.read_more() {
+            self.after(Some(request));
+        }
     }
 
     /// Opens the question of the list that is shown.

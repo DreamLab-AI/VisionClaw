@@ -234,6 +234,7 @@ func test_a_question_is_opened_read_and_left() -> void:
 	_c.next.pressed.emit()
 	assert_false(_c.client.question_open(), "the marks of the last one go at once")
 	assert_eq((await _answer(404, ""))["line"], "GET " + CHAIN)
+	assert_eq((await _answer(200, _replies["list"]))["line"], "GET " + LIST, "is the feature still there?")
 	assert_string_contains(_c.note.text, "no longer available")
 	_c.previous.pressed.emit()
 	_c.middle.pressed.emit()
@@ -545,6 +546,53 @@ func test_without_the_feature_a_selected_page_changes_nothing() -> void:
 	assert_eq(await _answer(404, "", 60), {})
 
 
+func test_reading_on_is_a_press_of_its_own_and_opens_nothing() -> void:
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.set_page("Kiln Notes")
+	assert_false(_c.more.visible, "Next reads on in the whole list")
+	_press_about()
+	assert_eq(_walk().size(), 2)
+	assert_true(_c.next.disabled, "it ends at the last question about the page")
+	assert_true(_c.more.is_visible_in_tree() and not _c.more.disabled)
+	assert_eq(_c.more.text, "More questions")
+	assert_eq(await _answer(404, "", 60), {}, "nothing was asked for so far")
+	_c.more.pressed.emit()
+	assert_true(_c.more.disabled)
+	# One about another page, and then one about this.
+	var rest: Dictionary = _replies["list"].duplicate(true)
+	rest["items"] = [rest["items"][0], rest["items"][3]]
+	rest["more"] = false
+	for i: int in 2:
+		rest["items"][i]["id"] = OTHER_ID.left(-2) + "f%d" % i
+	var last: String = _replies["list"]["items"][-1]["id"]
+	assert_eq((await _answer(200, rest))["line"], "GET /api/candidates?after=%s&limit=20" % last)
+	assert_eq(_c._view["state"], "list")
+	assert_string_starts_with(_c.note.text, "Question 3 of 3 about this page.")
+	assert_false(_c.more.visible, "there are no more")
+	assert_eq(await _answer(404, "", 60), {}, "and none was opened")
+
+
+# The server gives somebody without the role a 404 for a question as for the list.
+func test_who_lost_the_role_keeps_no_list_and_no_number() -> void:
+	for answers: Array in [[403], [404, 404]]:
+		_connect()
+		await _answer(200, _replies["list"])
+		_hud.show_page("questions")
+		_c.set_page("Moss Teapot")
+		_press_about()
+		_c.middle.pressed.emit()
+		var lines: Array = []
+		for status: int in answers:
+			lines.append((await _answer(status, ""))["line"])
+		assert_eq(lines, ["GET " + LINK, "GET " + LIST].slice(0, answers.size()))
+		assert_false(_c.is_there())
+		assert_eq(_hud.active_page(), "find")
+		assert_eq([_c.about.text, _c.question.text, _c.which_row.visible], ["", "", false])
+		_hud._on_connection_status(false)
+
+
 func test_the_number_goes_with_the_feature() -> void:
 	_connect()
 	await _answer(200, _replies["list"])
@@ -578,7 +626,11 @@ func test_the_choice_of_questions_fits_the_page() -> void:
 			assert_lte(need.x, host.size.x - _c.page.offset_left, "%s: width" % _c.about.text)
 			assert_lte(need.y, host.size.y, "%s: height" % _c.about.text)
 			assert_lte(_c.note.get_line_count(), _c.NOTE_LINES, _c.note.text)
-			for b: Button in [_c.all, _c.about]:
+			# As wide as it gets, with every button there is in this state.
+			assert_eq(_c.more.visible, _c.about.on)
+			_c.about.text = "About this page (999 so far)"
+			assert_lte(_c.page.get_combined_minimum_size().x, host.size.x - _c.page.offset_left, "with 999")
+			for b: Button in [_c.all, _c.about, _c.more]:
 				assert_gte(b.get_combined_minimum_size().y, 54.0)
 				assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS)
 			_press_about()

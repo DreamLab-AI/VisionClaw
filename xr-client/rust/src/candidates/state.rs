@@ -113,13 +113,16 @@ enum Awaited {
     /// The first page of the list.
     List,
     /// The next page. `go` to its first question then, unless the wearer has changed meanwhile which
-    /// questions the list has, and `open` it.
+    /// questions the list has, and `open` it, which is never so in a narrowed list.
     More {
         go: bool,
         open: bool,
     },
     Question(CandidateId),
     Verdict,
+    /// The list once more, after a question was not found: whether the feature is still there. A
+    /// person who has lost the role gets the same 404 for a question as for one that was erased.
+    StillThere,
 }
 
 #[derive(Debug)]
@@ -229,9 +232,17 @@ impl Machine {
         self.may_move() && self.neighbour(false).is_some()
     }
 
+    /// Whether there is a next one to go to. In the whole list that may be one the server has yet to
+    /// give. A narrowed list ends at its last question: going on from there would ask for more sooner
+    /// than the whole list does, so that takes a press of its own ([`Self::read_more`]).
     pub fn has_next(&self) -> bool {
-        let more = self.more && !self.items.is_empty();
+        let more = self.more && !self.items.is_empty() && !self.is_narrowed();
         self.may_move() && (more || self.neighbour(true).is_some())
+    }
+
+    /// Whether the narrowed list offers to read more of the whole one, as the desk does.
+    pub fn has_more(&self) -> bool {
+        self.state == State::List && self.is_narrowed() && self.more && !self.items.is_empty()
     }
 
     /// Whether what is shown is not the question of the list that the wearer is at.
@@ -318,10 +329,15 @@ impl Machine {
     }
 
     /// Changes which questions the list has. One that is open stays open, also if the list has it no
-    /// more: were it closed, the room would be told.
+    /// more: were it closed, the room would be told. While the list has all of them, before and after,
+    /// a selection changes nothing at all.
     fn relist(&mut self, page: Option<String>, about: bool) {
+        let was = self.is_narrowed();
         let opened = self.opened().cloned();
         (self.page, self.about) = (page, about);
+        if !was && !self.is_narrowed() {
+            return;
+        }
         // What was said of the list as it was. A verdict that was not stored is said of the question.
         if opened.is_none() || self.said == Some(Said::NoneOfThese) {
             self.said = None;
@@ -352,19 +368,17 @@ impl Machine {
             self.has_previous()
         };
         // A page of the list on its way is let arrive: a second press would ask for it again.
-        if !may || matches!(self.awaited, Some(Awaited::More { .. })) {
+        let list = matches!(
+            self.awaited,
+            Some(Awaited::More { .. } | Awaited::StillThere)
+        );
+        if !may || list {
             return None;
         }
         self.said = None;
         let opened = self.open().is_some() || matches!(self.awaited, Some(Awaited::Question(_)));
         let Some(to) = self.neighbour(forward) else {
-            let after = &self.items.last()?.id;
-            let path = format!("{ROUTE}?after={}&limit={LIST_LIMIT}", after.as_str());
-            let more = Awaited::More {
-                go: true,
-                open: opened,
-            };
-            return Some(self.ask(more, path));
+            return self.ask_more(opened);
         };
         self.at = to;
         self.state = State::List;
@@ -375,6 +389,16 @@ impl Machine {
         } else {
             None
         }
+    }
+
+    /// Reads more of the list while it is narrowed. The wearer comes to the first of the new questions
+    /// that is about the page, if one is. It is not opened: the server would see which one was.
+    pub fn read_more(&mut self) -> Option<Request> {
+        if !self.has_more() || self.awaited.is_some() {
+            return None;
+        }
+        self.said = None;
+        self.ask_more(false)
     }
 
     /// Opens the question of the list the wearer is at.
@@ -479,8 +503,13 @@ impl Machine {
         match self.awaited.take()? {
             Awaited::List => self.list_came(status, text),
             Awaited::More { go, open } => return self.more_came(go, open, status, text),
-            Awaited::Question(id) => self.question_came(&id, status, text),
+            Awaited::Question(id) => return self.question_came(&id, status, text),
             Awaited::Verdict => return self.verdict_came(status, text),
+            Awaited::StillThere => {
+                if matches!(status, FORBIDDEN | NOT_FOUND) {
+                    self.disconnected();
+                }
+            }
         }
         None
     }
@@ -496,6 +525,12 @@ impl Machine {
 
     fn ask_list(&mut self) -> Request {
         self.ask(Awaited::List, format!("{ROUTE}?limit={LIST_LIMIT}"))
+    }
+
+    fn ask_more(&mut self, open: bool) -> Option<Request> {
+        let after = &self.items.last()?.id;
+        let path = format!("{ROUTE}?after={}&limit={LIST_LIMIT}", after.as_str());
+        Some(self.ask(Awaited::More { go: true, open }, path))
     }
 
     fn ask_question(&mut self, id: CandidateId) -> Request {
@@ -565,12 +600,17 @@ impl Machine {
         }
     }
 
-    fn question_came(&mut self, id: &CandidateId, status: i64, text: &str) {
+    fn question_came(&mut self, id: &CandidateId, status: i64, text: &str) -> Option<Request> {
         self.state = match status {
             OK => shown(id, text).unwrap_or(State::Unavailable(Why::NotUnderstood)),
-            NOT_FOUND | FORBIDDEN => return self.gone(id),
+            NOT_FOUND => return Some(self.gone(id)),
+            FORBIDDEN => {
+                self.disconnected();
+                return None;
+            }
             _ => State::Unavailable(why(status)),
         };
+        None
     }
 
     fn verdict_came(&mut self, status: i64, text: &str) -> Option<Request> {
@@ -601,9 +641,9 @@ impl Machine {
                 self.said = Some(Said::NotStored(conflict.code()));
                 return Some(self.ask_question(id));
             }
-            (NOT_FOUND, _) => self.gone(&id),
+            (NOT_FOUND, _) => return Some(self.gone(&id)),
             // Without a code it is the server's answer to a write on any path: the role went.
-            (FORBIDDEN, _) if refusal(text).is_none() => self.gone(&id),
+            (FORBIDDEN, _) if refusal(text).is_none() => self.disconnected(),
             (UNAUTHORISED | FORBIDDEN | TOO_LARGE | NOT_PROCESSABLE, _) => {
                 self.said = Some(refusal(text).map_or(Said::Refused, Said::RefusedAs));
                 self.state = match on {
@@ -617,8 +657,9 @@ impl Machine {
         None
     }
 
-    /// The question is not there any more, or not for this person.
-    fn gone(&mut self, id: &CandidateId) {
+    /// The question is not there any more, or nothing is for this person. The list tells which, as at
+    /// the desk; the wearer keeps their place in it.
+    fn gone(&mut self, id: &CandidateId) -> Request {
         if let Some(i) = self.items.iter().position(|item| item.id == *id) {
             self.items.remove(i);
             self.at = i.min(self.items.len().saturating_sub(1));
@@ -627,6 +668,7 @@ impl Machine {
         self.visiting = None;
         self.seat();
         self.said = Some(Said::Gone);
+        self.ask(Awaited::StillThere, format!("{ROUTE}?limit={LIST_LIMIT}"))
     }
 }
 

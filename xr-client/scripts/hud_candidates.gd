@@ -50,6 +50,8 @@ var room: Button = null
 var which_row: HBoxContainer = null
 var all: Widgets.StateButton = null
 var about: Widgets.StateButton = null
+## Reads more of the list while it is narrowed. Next goes only through what was read then.
+var more: Button = null
 var leaf_row: HBoxContainer = null
 var heading: Label = null
 var leaf: Label = null
@@ -99,6 +101,8 @@ func build(w: Widgets) -> Dictionary:
 	about = w.state("", client.show_about.bind(true), "Goes through the questions that name the page selected in the graph")
 	which_row.add_child(all)
 	which_row.add_child(about)
+	more = w.button("", client.read_more, "Asks the server for the next questions of the whole list")
+	which_row.add_child(more)
 	page.add_child(which_row)
 	page.add_child(_build_leaf(w))
 	verdict_row = w.row("Verdicts")
@@ -170,8 +174,7 @@ func set_room(room_urn: String) -> void:
 	client.set_room(room_urn)
 
 
-## The page of the node selected in the graph, by its name; "" for none. It stays in this headset: the
-## server and the room are told nothing because of it.
+## The page of the node selected in the graph, by its name; "" for none. Nothing is sent because of it.
 func set_page(page_name: String) -> void:
 	client.select_page(page_name)
 
@@ -246,6 +249,9 @@ func _refresh() -> void:
 	about.text = _view["about_button"]
 	about.show_on(_view["is_narrowed"])
 	all.show_on(not _view["is_narrowed"])
+	more.text = _view["more_button"]
+	more.visible = more.text != ""
+	more.disabled = not _view["can_read_more"]
 	which_row.visible = about.text != ""
 	leaf_row.visible = not _view["headings"].is_empty()
 	verdict_row.visible = leaf_row.visible

@@ -15,6 +15,7 @@ use crate::render_store::RenderStore;
 const CANARY: &str = "planted-canary";
 const LINK: &str = "urn:visionclaw:candidate:sha256-12-0000000000aa";
 const CHAIN: &str = "urn:visionclaw:candidate:sha256-12-0000000000bb";
+const LIST: &str = "/api/candidates?limit=20";
 const LATER: &str = "urn:visionclaw:candidate:sha256-12-0000000000cc";
 
 fn page(name: &str) -> PageName {
@@ -295,6 +296,15 @@ fn shows(who: &str, question: &str) -> Theirs {
         id: id(question),
         who: who.to_string(),
     }
+}
+
+/// A question that is not there, and then the list that is still there.
+fn erase(m: &mut Machine) {
+    let look = m.answered(404, "").unwrap();
+    assert_eq!((look.method, look.path.as_str()), ("GET", LIST));
+    assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
+    assert_eq!(m.answered(200, &list_of(&[], false)), None);
+    assert!(!m.is_waiting());
 }
 
 /// What the client does after each step.
@@ -591,7 +601,7 @@ fn a_question_from_the_room_is_not_opened_over_another_one() {
     // One that is gone by then leaves the list as it was.
     let mut m = listed();
     m.open_from_room(&id(LATER)).unwrap();
-    m.answered(404, "");
+    erase(&mut m);
     assert_eq!(
         (m.at(), m.is_visiting(), m.said()),
         (0, false, Some(Said::Gone))
@@ -667,16 +677,64 @@ fn from_an_open_question_the_next_one_is_opened() {
 
 #[test]
 fn a_question_that_is_gone_leaves_the_list() {
-    for status in [404, 403] {
-        let mut m = listed();
-        m.open_item();
-        m.answered(status, "");
-        assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
-        assert_eq!(m.item().unwrap().id.as_str(), CHAIN);
-        m.open_item();
-        m.answered(status, "");
-        assert_eq!(m.item(), None);
-        assert!(view(&m).can_ask_again);
+    let mut m = listed();
+    m.open_item();
+    erase(&mut m);
+    assert_eq!(m.said(), Some(Said::Gone));
+    assert_eq!(m.item().unwrap().id.as_str(), CHAIN);
+    m.open_item();
+    // A press while the list is looked at again neither asks twice nor drops that look.
+    m.answered(404, "").unwrap();
+    assert_eq!((m.step(true), m.step(false)), (None, None));
+    assert!(m.is_waiting());
+    m.answered(503, "");
+    assert_eq!((m.item(), m.said()), (None, Some(Said::Gone)));
+    assert!(view(&m).can_ask_again);
+}
+
+/// A server gives somebody who lost the role a 404 for a question and for the list, and a 403 for a
+/// verdict. A 403 for a question is taken the same way.
+#[test]
+fn who_has_lost_the_role_keeps_no_list_no_number_and_no_choice() {
+    let lost: [fn(&mut Machine); 4] = [
+        |m| {
+            m.open_item().unwrap();
+            assert_eq!(m.answered(403, ""), None);
+        },
+        |m| {
+            m.open_item().unwrap();
+            assert_eq!(m.answered(404, "").unwrap().path, LIST);
+            assert_eq!(m.answered(404, ""), None);
+        },
+        |m| {
+            m.open_item().unwrap();
+            m.answered(200, &blind_reply());
+            m.give(Verdict::Wrong, None).unwrap();
+            assert_eq!(m.answered(403, "Insufficient permissions"), None);
+        },
+        |m| {
+            m.open_item().unwrap();
+            m.answered(200, &blind_reply());
+            m.give(Verdict::Wrong, None).unwrap();
+            assert_eq!(m.answered(404, "").unwrap().path, LIST);
+            assert_eq!(m.answered(403, ""), None);
+        },
+    ];
+    for (i, lose) in lost.iter().enumerate() {
+        for narrowed in [false, true] {
+            let mut m = listed();
+            select(&mut m, "Salt Moss");
+            m.show_about(narrowed);
+            assert_eq!(view(&m).about_button, "About this page (2)");
+            lose(&mut m);
+            let nothing = View {
+                state: "absent",
+                ..View::default()
+            };
+            assert_eq!(view(&m), nothing, "{i}");
+            assert!(m.is_empty() && !m.is_narrowed() && !m.is_waiting());
+            assert_eq!((m.about_page(), m.step(true)), (None, None));
+        }
     }
 }
 
@@ -945,16 +1003,9 @@ fn a_verdict_whose_fate_is_unknown_is_looked_up() {
         m.answered(200, &revealed_reply(vec![own(Verdict::Wrong, false)]));
         assert_eq!(view(&m).state, "revealed");
     }
-    // The second is what the server answers to a write by somebody who has no role any more.
-    for (status, body) in [
-        (404, ""),
-        (403, "Insufficient permissions for this operation"),
-    ] {
-        let mut m = opened();
-        m.give(Verdict::Wrong, None);
-        m.answered(status, body);
-        assert_eq!((m.state(), m.said()), (&State::List, Some(Said::Gone)));
-    }
+    let mut m = opened();
+    m.give(Verdict::Wrong, None);
+    erase(&mut m);
 }
 
 /// ADR-2233: the key of a headset may neither erase nor load, so the headset has no way to ask.
@@ -1451,6 +1502,7 @@ fn the_questions_about_a_page_are_those_of_the_shared_fixture() {
     let words = &fixture["words"];
     let filled = |key: &str| words[key].as_str().unwrap().replace("{n}", "7");
     assert_eq!(wording::ALL_QUESTIONS, words["all"]);
+    assert_eq!(wording::MORE_QUESTIONS, words["more"]);
     assert_eq!(wording::NONE_ABOUT, words["none"]);
     assert_eq!(wording::NONE_ABOUT_SO_FAR, words["noneSoFar"]);
     assert_eq!(wording::about(7, false), filled("about"));
@@ -1487,11 +1539,12 @@ fn the_questions_about_a_page_are_those_of_the_shared_fixture() {
                     assert_eq!(m.step(true), None);
                 }
                 m.open_item().unwrap();
-                m.answered(404, "");
+                erase(&mut m);
             }
             let wanted: Vec<u64> = serde_json::from_value(step["shown"].clone()).unwrap();
             // One further, to see that there is no other; with more to read that would ask for it.
-            let most = wanted.len() + usize::from(!more);
+            // A narrowed list never asks.
+            let most = wanted.len() + usize::from(!more || m.is_narrowed());
             assert_eq!(walked(&mut m, most), wanted, "{what}");
             let shown = view(&m);
             assert_eq!(
@@ -1502,42 +1555,273 @@ fn the_questions_about_a_page_are_those_of_the_shared_fixture() {
             if let Some(none) = step["none"].as_str() {
                 assert_eq!((shown.note.as_str(), shown.question.as_str()), (none, ""));
                 assert!(!shown.can_open && !shown.can_ask_again, "{what}");
+                assert!(!shown.can_next && !shown.can_previous, "{what}");
             }
         }
     }
 }
 
+/// More of the list, the first of it not about "Ash Lamp".
+const OTHER: &str = "urn:visionclaw:candidate:sha256-12-0000000000bc";
+fn rest_of_list() -> String {
+    list_of(&[(OTHER, link()), (LATER, chain())], false)
+}
+
 #[test]
 fn nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed() {
-    // Reading on asks what it always asks, and nothing else is ever asked for.
-    let ways: [fn(&mut Machine); 2] = [
-        |_| {},
-        |m| {
-            assert!(select(m, "Ash Lamp"));
-            m.show_about(true);
-        },
-    ];
-    let asked = ways.map(|way| {
+    // The last question about the page is not the last of the list, and the first of the new ones is
+    // about another page, so whatever went by the narrowed list would show.
+    let begin = || {
         let mut m = Machine::default();
-        let first = m.connected();
-        m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], true));
-        way(&mut m);
-        assert!(!m.is_waiting());
-        while m.item().unwrap().id.as_str() != CHAIN {
-            assert_eq!(m.step(true), None);
+        m.connected();
+        m.answered(200, &list_of(&[(CHAIN, chain()), (LINK, link())], true));
+        m
+    };
+    let open = |m: &mut Machine, id: &str, asked: Question| {
+        let request = m.open_item().unwrap();
+        let reply = CandidateReply::Blind(blind_with(id, asked, "x"));
+        m.answered(200, &text(&reply));
+        request
+    };
+    // Both open CHAIN, close it, read on, open LATER and judge it.
+    let mut m = begin();
+    let mut whole = vec![open(&mut m, CHAIN, chain())];
+    m.close();
+    assert_eq!(m.step(true), None, "one more was read already");
+    whole.push(m.step(true).unwrap());
+    assert_eq!(m.answered(200, &rest_of_list()), None);
+    assert_eq!(m.step(true), None);
+    whole.push(open(&mut m, LATER, chain()));
+    whole.push(m.give(Verdict::Wrong, None).unwrap());
+
+    let mut m = narrowed_to("Ash Lamp", begin());
+    let mut narrowed = vec![open(&mut m, CHAIN, chain())];
+    assert!(!m.has_next() && !m.has_more());
+    assert_eq!((m.step(true), m.read_more()), (None, None), "with one open");
+    m.close();
+    assert!(!m.has_next(), "the whole list would only step on here");
+    assert_eq!(m.step(true), None);
+    let shown = view(&m);
+    assert_eq!(
+        (shown.more_button, shown.can_read_more),
+        ("More questions", true)
+    );
+    narrowed.push(m.read_more().unwrap());
+    let shown = view(&m);
+    assert_eq!(
+        (shown.more_button, shown.can_read_more),
+        ("More questions", false)
+    );
+    assert_eq!((m.read_more(), m.step(true)), (None, None), "not twice");
+    assert_eq!(
+        m.answered(200, &rest_of_list()),
+        None,
+        "nothing is opened by itself"
+    );
+    assert_eq!(
+        (m.state(), m.item().unwrap().id.as_str()),
+        (&State::List, LATER)
+    );
+    assert_eq!(view(&m).more_button, "", "the list was read to its end");
+    narrowed.push(open(&mut m, LATER, chain()));
+    narrowed.push(m.give(Verdict::Wrong, None).unwrap());
+    assert_eq!(narrowed, whole);
+
+    // Next at the end of the whole list, and narrowed before the answer: nothing is opened either.
+    let mut m = begin();
+    m.step(true);
+    open(&mut m, LINK, link());
+    m.step(true).unwrap();
+    let mut m = narrowed_to("Ash Lamp", m);
+    assert_eq!(m.answered(200, &rest_of_list()), None);
+    assert_eq!(m.opened(), Some(&id(LINK)), "what is open stays so");
+    // The whole list has no such button.
+    m.close();
+    m.show_about(false);
+    assert_eq!((view(&m).more_button, m.read_more()), ("", None));
+}
+
+/// What the wearer does, and the server's answer.
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    Next,
+    Previous,
+    Open,
+    Close,
+    Judge,
+    ShowRoom,
+    Answer,
+}
+
+/// A headset in a room, with a server that has five questions and gives two of them at a time.
+struct Visit {
+    m: Machine,
+    room: InRoom,
+    asked: Option<Request>,
+    judged: Vec<String>,
+}
+
+impl Visit {
+    const ALL: [(&'static str, fn() -> Question); 5] = [
+        (LINK, link),
+        ("urn:visionclaw:candidate:sha256-12-0000000000ab", chain),
+        (CHAIN, chain),
+        (OTHER, link),
+        (LATER, chain),
+    ];
+
+    fn new() -> Self {
+        let mut m = Machine::default();
+        let asked = Some(m.connected());
+        let (room, judged) = (in_room(), Vec::new());
+        let mut visit = Self {
+            m,
+            room,
+            asked,
+            judged,
+        };
+        visit.act(Act::Answer);
+        visit
+    }
+
+    fn reply(&mut self, asked: &Request) -> String {
+        let rest = asked.path.strip_prefix("/api/candidates").unwrap();
+        if let Some(query) = rest.strip_prefix('?') {
+            let after = query
+                .strip_prefix("after=")
+                .map(|q| q.split('&').next().unwrap());
+            let from = after.map_or(0, |id| {
+                1 + Self::ALL.iter().position(|q| q.0 == id).unwrap()
+            });
+            let to = Self::ALL.len().min(from + 2);
+            let items: Vec<_> = Self::ALL[from..to]
+                .iter()
+                .map(|(id, q)| (*id, q()))
+                .collect();
+            return list_of(&items, to < Self::ALL.len());
         }
-        let more = m.step(true).unwrap();
-        m.answered(200, &list_of(&[(LATER, chain())], false));
-        assert_eq!(m.item().unwrap().id.as_str(), LATER);
-        let open = m.open_item().unwrap();
-        m.answered(
-            200,
-            &text(&CandidateReply::Blind(blind_with(LATER, chain(), "x"))),
-        );
-        let give = m.give(Verdict::Wrong, None).unwrap();
-        [first, more, open, give]
-    });
-    assert_eq!(asked[0], asked[1]);
+        let id = rest[1..].split('/').next().unwrap().to_string();
+        if asked.method == "POST" {
+            self.judged.push(id.clone());
+        }
+        let question = Self::ALL.iter().find(|q| q.0 == id).unwrap().1();
+        let candidate = blind_with(&id, question, "x");
+        text(&if self.judged.contains(&id) {
+            let verdicts = vec![own(Verdict::Wrong, false)];
+            CandidateReply::Revealed(CandidateRevealed {
+                candidate,
+                ..revealed(verdicts)
+            })
+        } else {
+            CandidateReply::Blind(candidate)
+        })
+    }
+
+    /// Does it, and gives what is sent to the server and what the room is told is open afterwards.
+    fn act(&mut self, act: Act) -> (Option<Request>, Option<String>) {
+        let request = match act {
+            Act::Next => self.m.step(true),
+            Act::Previous => self.m.step(false),
+            Act::Open => self.m.open_item(),
+            Act::Close => {
+                self.m.close();
+                None
+            }
+            Act::Judge => self
+                .m
+                .give(Verdict::Wrong, self.room.room().cloned().as_ref()),
+            Act::ShowRoom => {
+                self.room
+                    .toggle(self.m.open().map(|open| open.id.clone()).as_ref());
+                None
+            }
+            Act::Answer => self.asked.take().and_then(|asked| {
+                let reply = self.reply(&asked);
+                self.m.answered(200, &reply)
+            }),
+        };
+        if request.is_some() || !self.m.is_waiting() {
+            self.asked.clone_from(&request);
+        }
+        (request, tidied(&self.m, &mut self.room))
+    }
+}
+
+/// ADR-2282, point 9: with the list never narrowed, whatever is selected and whenever leaves every
+/// request and every word to the room as they are without a selection, and all that is shown but the
+/// button. Every row of four acts from each of three beginnings, with a change of the selection
+/// before every act, or before a single one of them.
+#[test]
+fn a_selection_alone_changes_no_request_and_no_word_to_the_room() {
+    use Act::*;
+    const ACTS: [Act; 7] = [Next, Previous, Open, Close, Judge, ShowRoom, Answer];
+    let pages = [
+        Some("Ash Lamp"),
+        Some("Salt Moss"),
+        None,
+        Some("No Such Page"),
+    ];
+    let beginnings: [&[Act]; 3] = [
+        &[],
+        // The last question that was read is open and shown to the room.
+        &[Next, Open, Answer, ShowRoom],
+        // And Next was pressed there: the next page of the list is on its way.
+        &[Next, Open, Answer, ShowRoom, Next],
+    ];
+    let mut opened_after_more = 0;
+    for begin in beginnings {
+        for n in 0..ACTS.len().pow(4) {
+            let row = (0..4).map(|i| ACTS[n / ACTS.len().pow(i) % ACTS.len()]);
+            let row: Vec<Act> = begin
+                .iter()
+                .copied()
+                .chain(row)
+                .chain([Answer; 2])
+                .collect();
+            let visit = |selects: &dyn Fn(usize) -> Option<Option<&'static str>>| {
+                let mut v = Visit::new();
+                let mut log = Vec::new();
+                for (i, act) in row.iter().enumerate() {
+                    if let Some(page) = selects(i) {
+                        let told = tidied(&v.m, &mut v.room);
+                        v.m.select_page(page.map(str::to_string));
+                        assert_eq!(tidied(&v.m, &mut v.room), told, "{row:?}");
+                    }
+                    let (request, told) = v.act(*act);
+                    let mut shown = view(&v.m);
+                    shown.about_button.clear();
+                    log.push((request, told, shown));
+                }
+                log
+            };
+            let none = visit(&|_| None);
+            // An answer that is followed by a request: more of the list, and the question after it.
+            let answers = row.iter().zip(&none);
+            opened_after_more += answers
+                .filter(|(act, (request, ..))| matches!(act, Answer) && request.is_some())
+                .count();
+            for first in 0..pages.len() {
+                let all = visit(&|i| Some(pages[(first + i) % pages.len()]));
+                assert_eq!(all, none, "{row:?} from {first}");
+            }
+            for at in begin.len()..row.len() {
+                let one = visit(&|i| (i == at).then_some(pages[0]));
+                assert_eq!(one, none, "{row:?} at {at}");
+            }
+        }
+    }
+    assert!(opened_after_more > 100);
+    // The case that the review found, in full: the question after the next page is opened, and the
+    // one that was shown to the room is taken back.
+    let mut v = Visit::new();
+    for act in beginnings[2] {
+        v.act(*act);
+    }
+    assert!(tidied(&v.m, &mut v.room).is_some());
+    select(&mut v.m, "Ash Lamp");
+    let (request, told) = v.act(Answer);
+    assert_eq!(request.unwrap().path, format!("/api/candidates/{CHAIN}"));
+    assert_eq!(told, None);
 }
 
 #[test]
@@ -1547,26 +1831,30 @@ fn a_list_narrowed_to_a_page_says_how_far_it_was_read() {
     m.answered(200, &list_of(&[(LINK, link())], true));
     let mut m = narrowed_to("Ash Lamp", m);
     assert_eq!(
-        (m.item(), m.has_previous(), m.has_next()),
-        (None, false, true)
+        (m.item(), m.has_previous(), m.has_next(), m.has_more()),
+        (None, false, false, true)
     );
     assert_eq!(view(&m).note, wording::NONE_ABOUT_SO_FAR);
     assert_eq!(
-        m.step(true).unwrap().path,
+        m.read_more().unwrap().path,
         format!("/api/candidates?after={LINK}&limit=20")
     );
     let other = "urn:visionclaw:candidate:sha256-12-0000000000ab";
     m.answered(200, &list_of(&[(other, link())], true));
     assert_eq!((m.said(), m.item()), (Some(Said::NoneOfThese), None));
+    // One that does not come can be asked for again.
+    m.read_more().unwrap();
+    m.answered(0, "");
+    assert_eq!((m.said(), m.has_more()), (Some(Said::NoMoreNow), true));
     assert_eq!(
-        m.step(true).unwrap().path,
+        m.read_more().unwrap().path,
         format!("/api/candidates?after={other}&limit=20")
     );
     m.answered(200, &list_of(&[(CHAIN, chain()), (LATER, link())], false));
     assert_eq!((m.at(), m.item().unwrap().id.as_str()), (0, CHAIN));
     let shown = view(&m);
     assert_eq!(shown.place, "Question 1 of 1 about this page");
-    assert!(!m.has_next() && !m.has_previous());
+    assert!(!m.has_next() && !m.has_previous() && !m.has_more());
     m.show_about(false);
     assert_eq!(view(&m).place, "Question 3");
 }
@@ -1672,7 +1960,7 @@ fn a_question_from_the_room_that_is_not_about_the_page_is_beside_the_list() {
 fn the_questions_of_an_erased_page_leave_the_narrowed_list() {
     let mut m = narrowed_to("Ash Lamp", listed());
     m.open_item().unwrap();
-    m.answered(404, "");
+    erase(&mut m);
     assert_eq!((m.said(), m.item()), (Some(Said::Gone), None));
     assert_eq!(m.about_page(), Some((0, false)));
     // The page goes from the graph too, and with it the selection.

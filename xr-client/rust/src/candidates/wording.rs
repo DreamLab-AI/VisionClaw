@@ -21,6 +21,8 @@ pub const EXPERIMENT: &str = "Experiment. No method has passed its test yet.";
 /// The button for the whole list, beside the one for the questions about the selected page (ADR-2282,
 /// point 9). The desktop has the same words (`wording.ts`).
 pub const ALL_QUESTIONS: &str = "All questions";
+/// The button that reads more of the list while it is narrowed. In the whole list "Next" does.
+pub const MORE_QUESTIONS: &str = "More questions";
 pub const NONE_ABOUT: &str = "No questions about this page.";
 pub const NONE_ABOUT_SO_FAR: &str = "None of the questions read so far is about this page.";
 /// Lines the page keeps for the question, at its largest text (24 px over 976 px).
@@ -116,6 +118,9 @@ pub struct View {
     pub about_button: String,
     /// The list has only those questions.
     pub is_narrowed: bool,
+    /// [`MORE_QUESTIONS`], or "" where there is no such button.
+    pub more_button: &'static str,
+    pub can_read_more: bool,
 }
 
 /// What the page shows of `machine`.
@@ -182,6 +187,10 @@ pub fn view(machine: &Machine) -> View {
             let those = machine.about_page();
             view.about_button = those.map_or(String::new(), |(of, more)| about(of, more));
             view.is_narrowed = machine.is_narrowed();
+            if machine.has_more() {
+                view.more_button = MORE_QUESTIONS;
+                view.can_read_more = !waiting;
+            }
             if waiting {
                 view.note = "Asking the server…".to_string();
             } else if item.is_none() {
