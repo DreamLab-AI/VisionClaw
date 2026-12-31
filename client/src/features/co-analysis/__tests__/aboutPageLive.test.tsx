@@ -82,5 +82,5 @@ describe.skipIf(!told)('the panel with a page selected, against a running server
     writeFileSync(live.seen, JSON.stringify({
       sent, offer, shown, opened, html: live.lists ? null : container.innerHTML, items: store().items.length,
     }));
-  });
+  }, 60_000);
 });
