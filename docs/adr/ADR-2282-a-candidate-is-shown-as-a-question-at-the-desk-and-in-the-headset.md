@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
+verified_commit: bbd6e22df154441eb784403a52cfb1784438d1f1
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -261,3 +261,17 @@ The desktop's tests are in `aboutPage.test.tsx`, the headset's in `candidates/te
 5. *None is ordinary:* `are said to be none in so many words, and that is no fault`, `test_the_questions_about_the_selected_page_are_one_press_away`.
 6. *Reach and legibility:* two labelled buttons in a named group at the desk, with the chosen one marked as pressed; in the headset
    `test_the_choice_of_questions_fits_the_page`, with the usual press of a ray.
+
+Read again at `bbd6e22df` on 31 December 2026, after an independent review of point 9, which found that rules 2 and 3 above did not hold in the headset. Point 9 was changed with the code.
+- *A selection alone.* A page that was selected while the next questions were on their way made the headset forget the press of "Next", so a request was not sent and a question
+  stayed shown to the room. With the list not narrowed a selection now changes nothing but the button: `a_selection_alone_changes_no_request_and_no_word_to_the_room` tries every row of four
+  acts from three beginnings, with selections before every act and before a single one.
+- *Reading on.* "Next" in a narrowed list asked for the next 20 sooner than the whole list does, and then opened the first new question about the page. Now
+  `nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed` has a list in which the two ways differ, and `test_reading_on_is_a_press_of_its_own_and_opens_nothing` presses the button.
+- *Who has lost the role:* `who_has_lost_the_role_keeps_no_list_no_number_and_no_choice`, `test_who_lost_the_role_keeps_no_list_and_no_number`. The review named a 403 for a question. The real server
+  gives a 404 there, as the acceptance run now checks, so the headset asks for the list once more after one, as the desktop did already.
+- *The desktop* did not change. Its test `send nothing by being chosen, counted or shown` counted before a request of another part of the panel had gone out, and failed in some runs.
+- *The acceptance run* now compares what follows each press, so that a request that came sooner would be seen, also with a narrowed list shorter than what the server gives at a time. **It drives the
+  desktop's own code only. What the headset sends is pinned by the Rust tests above, not by that script.**
+
+Tested with automated tests and simulated clients only: no person and no real headset.
