@@ -1687,6 +1687,13 @@ fn the_questions_of_an_erased_page_leave_the_narrowed_list() {
     m.connected();
     m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], false));
     assert_eq!((m.is_narrowed(), m.about_page()), (false, Some((1, false))));
+    // Nothing is narrowed before there is a list, so none comes narrowed.
+    let mut m = Machine::default();
+    m.connected();
+    select(&mut m, "Ash Lamp");
+    m.show_about(true);
+    m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], false));
+    assert_eq!((m.is_narrowed(), m.item().unwrap().id.as_str()), (false, LINK));
 }
 
 #[test]
