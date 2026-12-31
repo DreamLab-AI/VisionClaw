@@ -36,8 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same way. **Not recognised** in such words: a user name or path of fewer than 8 characters, a password or key of fewer than 4,
   one part of a longer path, and what is written in another way, such as in another letter case, with HTML or `\u` escapes, or
   escaped more than once.
-  **Reasons already stored are not changed**, and neither are backups of them: they can hold the full address, and Power users can
-  still read them in these two routes. If your forum or relay address held a password or a key, change it.
+  **Reasons already stored are not changed**, and neither are backups of them: they can hold the full address. The two routes show
+  them without it, by the same rules, and `vault apply` quotes them so. Where words are left out of a stored reason, what stands
+  before them stays. If a path, user name, password or key in those addresses is an ordinary word, such as `decision`, harmless text
+  with that word is left out too; the stored reason still has it. **Only the addresses in `FORUM_RELAY_URL` and `FORUM_API_URL` now
+  are recognised**, and any address with an `@`. One that you have changed since is still shown to Power users. If your forum or
+  relay address held a password or a key, change it.
 - **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
   repository reads it. A script of yours that does must take the relay from the setting it gave.
 
