@@ -27,8 +27,10 @@ use visionclaw_server::actors::presence_actor::{
 };
 use visionclaw_server::adapters::sqlite_candidate_repository::CANDIDATES_DB;
 use visionclaw_server::adapters::sqlite_settings_repository::SqliteSettingsRepository;
+use visionclaw_server::adapters::whelk_inference_engine::WhelkInferenceEngine;
 use visionclaw_server::adapters::{
-    OxigraphGraphRepository, SqliteCandidateRepository, SqliteShareRepository,
+    OxigraphGraphRepository, OxigraphOntologyRepository, SqliteCandidateRepository,
+    SqliteShareRepository,
 };
 use visionclaw_server::handlers::candidate_handler::{CoAnalysis, CoAnalysisParts};
 use visionclaw_server::handlers::graph_export_handler::GraphExportHandler;
@@ -41,6 +43,7 @@ use visionclaw_server::services::corpus_source::{
 };
 use visionclaw_server::services::github::content_enhanced::EnhancedContentAPI;
 use visionclaw_server::services::github::{GitHubClient, GitHubConfig};
+use visionclaw_server::services::github_sync_service::GitHubSyncService;
 use visionclaw_server::services::headset_signer::HeadsetSigner;
 use visionclaw_server::services::nostr_service::NostrService;
 use visionclaw_server::services::question_sight::{QuestionLook, QuestionSight};
@@ -361,6 +364,9 @@ impl CorpusSource for Vault {
         }
         self.files.list_pages().await
     }
+    fn incomplete_listings(&self) -> u64 {
+        self.files.incomplete_listings()
+    }
     async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
         self.files.list_pages_under(prefix).await
     }
@@ -454,6 +460,26 @@ impl World {
 
     fn write(&self, name: &str, text: &str) {
         write(self.dir.path(), name, text);
+    }
+
+    /// The sync over the same corpus, graph, record and store.
+    fn sync_service(&self) -> GitHubSyncService {
+        let onto = OxigraphOntologyRepository::from_store(self.pages.store().clone());
+        GitHubSyncService::new(
+            self.vault.clone(),
+            self.pages.clone() as Arc<dyn KnowledgeGraphRepository>,
+            Arc::new(onto),
+            self.record.clone(),
+            Arc::new(tokio::sync::RwLock::new(WhelkInferenceEngine::new())),
+        )
+        .with_candidates(Some(self.store.clone()))
+    }
+
+    /// One sync, after which the server holds the new graph.
+    async fn sync(&self, service: &GitHubSyncService) {
+        service.sync_graphs().await.unwrap();
+        let loaded = self.graph.send(ReloadGraphFromDatabase).await;
+        loaded.unwrap().unwrap();
     }
 
     fn sql(&self, file: &str, sql: &str) {
@@ -1524,6 +1550,70 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     assert_eq!(writes, [403].into());
     store.mark_checked();
     assert_eq!(w.ids("", &w.editor).await, (vec![id], false));
+}
+
+/// Two checks of `scripts/co-analysis-acceptance.sh` failed on a computer whose sync takes less than
+/// the 30 s for which a listing is kept: what was listed while a folder was locked hid every question
+/// after the folder was open again and a sync had seen the whole corpus.
+#[cfg(unix)]
+#[actix_web::test]
+async fn once_a_locked_folder_is_open_again_the_questions_are_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world().await;
+    let root = w.dir.path();
+    // Neither base path is ever without a page.
+    std::fs::create_dir(root.join("working")).unwrap();
+    std::fs::write(root.join("working/Cloth.md"), public("Cloth", "Old.")).unwrap();
+    let service = w.sync_service();
+    w.sync(&service).await;
+    let (id, candidate) = kettle();
+    let other = found(link("Tray", "Spoon"), Evidence::default());
+    w.load(&bundle("g1", true, vec![candidate, other])).await;
+    w.read_and_judge(&id, &w.editor, "worth-pursuing", false)
+        .await;
+    let path = format!("/api/candidates/{id}");
+    let before = w.get(&path, &w.editor).await;
+    let listed = w.ids("", &w.editor).await;
+    assert_eq!((before.status.as_u16(), listed.0.len()), (200, 2));
+
+    let locked = root.join("knowledge/locked");
+    std::fs::create_dir(&locked).unwrap();
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&locked, mode).unwrap();
+    };
+    let (file, aside) = (root.join("knowledge/Kettle.md"), root.join("aside"));
+    std::fs::rename(&file, &aside).unwrap();
+    allow(0o000);
+    if std::fs::read_dir(&locked).is_ok() {
+        return; // The super-user sees everything, and then there is nothing to test.
+    }
+    w.sync(&service).await;
+    // Asked again and again, also with a new listing each time: hidden, and never erased.
+    for _ in 0..3 {
+        assert_eq!(w.get(&path, &w.editor).await.status, 404);
+        assert_eq!(w.ids("", &w.editor).await, (vec![], false));
+        actix_web::rt::time::sleep(std::time::Duration::from_millis(1100)).await;
+    }
+    w.sync(&service).await;
+    assert_eq!(w.get(&path, &w.editor).await.status, 404);
+    let since = std::time::Instant::now();
+    allow(0o755);
+    std::fs::rename(&aside, &file).unwrap();
+    w.sync(&service).await;
+    actix_web::rt::time::sleep(std::time::Duration::from_millis(1100)).await;
+
+    let after = w.get(&path, &w.editor).await;
+    let took = since.elapsed();
+    assert!(took.as_secs() < 25, "too slow to tell anything: {took:?}");
+    assert_eq!(after.face(), before.face(), "{took:?} after the listing");
+    assert_eq!(w.ids("", &w.editor).await, listed);
+
+    // The same sync erases what is gone once the corpus can be seen whole.
+    std::fs::remove_file(&file).unwrap();
+    w.sync(&service).await;
+    let id = id.parse::<CandidateId>().unwrap();
+    assert!(w.store.found_now(&id).await.unwrap().is_none());
 }
 
 /// Review of S2, minor 13: what a sync finds private meanwhile would still be written.
