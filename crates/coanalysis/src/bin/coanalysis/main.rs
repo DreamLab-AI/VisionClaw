@@ -1,5 +1,6 @@
 //! The registered hidden-link run `coanalysis-1` (`PROTOCOL.md` section 12).
 
+mod fusion;
 mod screen;
 
 use std::path::{Path, PathBuf};
@@ -51,6 +52,9 @@ usage: coanalysis <command>
   screen <step>
       The directional screen of missing links by language models
       (PROTOCOL-MODEL-SCREEN.md). `coanalysis screen` alone lists the steps.
+  fusion <step>
+      The test of a fused list against its parts (PROTOCOL-FUSION.md, a draft).
+      `coanalysis fusion` alone lists the steps.
 
 The registered run, detached, from a clone that serves nothing else:
 
@@ -335,10 +339,10 @@ fn main() -> ExitCode {
         eprint!("{USAGE}");
         return ExitCode::from(2);
     };
-    let result = if name == "screen" {
-        screen::command(rest)
-    } else {
-        Options::parse(rest).and_then(|options| command(name, options))
+    let result = match name.as_str() {
+        "screen" => screen::command(rest),
+        "fusion" => fusion::command(rest),
+        _ => Options::parse(rest).and_then(|options| command(name, options)),
     };
     match result {
         Ok(code) => code,
