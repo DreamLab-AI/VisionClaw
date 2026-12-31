@@ -672,10 +672,16 @@ const turned = (text, to) => text.replace(/^public: (true|false)$/m, `public: ${
 const reloaded = () => sleep(1000);
 /** The list as it is before a part changes something: with the question that the part is about, or there is nothing
  *  to compare with. The server may go by one listing of the corpus for up to 30 s (ADR-2281, point 10). */
-const listBefore = (candidate) => until('the list has the question of this part', async () => {
-  const was = idsOf(await listAll(ben));
-  return was.includes(idOf(candidate)) && was;
-}, 40_000, 2000);
+async function listBefore(candidate) {
+  const begun = Date.now();
+  const list = await until('the list has the question of this part', async () => {
+    const was = idsOf(await listAll(ben));
+    return was.includes(idOf(candidate)) && was;
+  }, 40_000, 2000);
+  const waited = (Date.now() - begun) / 1000;
+  if (waited > 1) note(`waited ${waited.toFixed(1)} s until the list had the question of this part`);
+  return list;
+}
 
 await step('4 a page turns private', async () => {
   const page = pages.turnsPrivate;

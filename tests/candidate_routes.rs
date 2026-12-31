@@ -1552,9 +1552,11 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     assert_eq!(w.ids("", &w.editor).await, (vec![id], false));
 }
 
-/// Two checks of `scripts/co-analysis-acceptance.sh` failed on a computer whose sync takes less than
-/// the 30 s for which a listing is kept: what was listed while a folder was locked hid every question
-/// after the folder was open again and a sync had seen the whole corpus.
+/// What was listed while a folder was locked hid every question for up to 30 s, also after the folder
+/// was open again and a sync had seen the whole corpus. Two checks of
+/// `scripts/co-analysis-acceptance.sh` failed on the owner's workstation. That this was the cause was
+/// reproduced here on fast storage, where the sync takes less than 30 s; it is inferred for the
+/// workstation, whose sync times were not reported.
 #[cfg(unix)]
 #[actix_web::test]
 async fn once_a_locked_folder_is_open_again_the_questions_are_back() {
