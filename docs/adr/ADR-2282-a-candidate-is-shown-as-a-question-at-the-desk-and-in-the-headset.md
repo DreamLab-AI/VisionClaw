@@ -121,14 +121,21 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
 9. **Questions about the selected page.** While a page is selected in the graph, the list offers "About this page" with a number, beside "All
    questions". It leaves out the questions that do not name that page, by the same rule as the mark; opening, judging and showing one are as before.
    - **Both clients pick them out of the list they have read already.** Each entry of `GET /api/candidates` has the question with the
-     pages it names, so there is no new route and no new parameter, and the server is not told which page or that anything was picked.
+     pages it names, so there is no new route and no new parameter.
+   - **What is sent.** Selecting a page, counting its questions and narrowing the list send nothing for this, from either client. Opening a question and reading on send
+     what they always sent, when the person presses for it. **What the server can still see** is which questions a person opens: somebody who opens only those
+     about one page sends the same requests as anybody who opens these, and the server could notice that they share a page. Reading on is seen as a request for the next 20, as it always was.
+   - **In a narrowed list "Next" ends at the last question about the page** in the headset. Going on from there would ask for the next 20 where the whole list only steps on. So reading
+     on is a press of its own, "More questions", as at the desk, and opens nothing by itself.
    - **Nothing new is shown.** The order is that of the list. The number counts questions the person has listed, and says "so far"
-     while the server has more. The rest is not fetched for it: the server could tell by such requests. The person reads on as before.
+     while the server has more. The rest is not fetched for it: the server could tell by such requests.
    - **Who may not list questions** has no such button, no number and no text, whatever is selected.
-   - **The room is not told.** What is open stays open and shown when the choice or the selected page changes. The selection itself goes to
-     the room as it did (ADR-2260).
+   - **The room** gets no word because of the choice or the number. What is open stays open and shown when the choice or the selected page changes. The selection itself goes to
+     the room as it did (ADR-2260), and so does a question that the person shows it.
    - It is kept in memory only: not after signing in as somebody else, nor after a new connection of the headset. Letting go of the page gives all questions back.
-   - "No questions about this page." is an ordinary answer. In the headset the choice is a row of two buttons for the usual ray press, with no new binding.
+   - "No questions about this page." is an ordinary answer. In the headset the choice is a row of two buttons, or three with "More questions", for the usual ray press, with no new binding.
+   - **Who loses the role meanwhile** keeps no list, number or choice. The server gives them the same 404 for a question as for an erased one, so after such an answer both clients ask for
+     the list once more, which tells. A 403 for a question or a verdict tells the headset at once.
 
 ## Consequences
 - One wire definition for three programs, and one set of fixtures that all of them read.

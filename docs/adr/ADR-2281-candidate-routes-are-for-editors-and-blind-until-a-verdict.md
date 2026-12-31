@@ -159,5 +159,6 @@ waited for the corpus; both are asked after that now (point 10). The routes answ
 candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
 
 **Questions about the selected page, 31 December 2026 (ADR-2282, point 9).** The routes did not change. Each client picks them out of the list it got from
-`GET /api/candidates`, which has the pages of each question already, so the server is asked nothing more and is not told which page. Who gets a list, and what
-everybody else gets, is as in this record. Tested with automated tests and simulated clients only: no person and no real headset.
+`GET /api/candidates`, which has the pages of each question already. Selecting a page, counting its questions and narrowing the list send nothing here; opening a question and reading
+on send what they always sent. The server sees which questions are opened, and could notice that they share a page. The headset now asks for the list once more when a question is not
+found, as the desktop did already, to learn whether the role is gone. Who gets a list, and what everybody else gets, is as in this record. Tested with automated tests and simulated clients only: no person and no real headset.

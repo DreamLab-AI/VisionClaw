@@ -12,8 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **With a page selected in the graph, the list of questions can be narrowed to those that name it,** at the desk and in the headset
   (Find > Questions): "About this page", with their number, beside "All questions". The order is that of the list, and a question opens, is
   marked, judged and shown to a room as before (ADR-2282, point 9, proposed).
-- **Nobody else learns of it.** Each client picks them out of the list it has read already. There is no new route, the server and the room are
-  told nothing, and somebody who may not list questions sees no button and no number. The number says "so far" until the list is read to its end.
+- **Selecting a page, counting its questions and narrowing the list send nothing for this,** to the server or a room: each client picks them out of the list it has
+  read already. Opening a question and reading on send what they always sent. So the server still sees which questions a person opens, and could notice
+  that they share a page. Somebody who may not list questions sees no button and no number. The number says "so far" until the list is read to its end.
+- **In the headset, "Next" ends at the last question about the page.** "More questions" asks for the next 20, as at the desk, and opens nothing by itself.
+- **A headset whose wearer loses the role** no longer keeps the list it had read: when a question is not found, it asks for the list once more.
 - Part of the experiment behind `CO_ANALYSIS_EXPERIMENT`, which is off by default. **Automated tests and simulated clients only: no person
   and no real headset.**
 
