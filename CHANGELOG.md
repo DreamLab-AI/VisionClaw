@@ -36,10 +36,14 @@ none is a co-analysis test. (b) `live.test.ts` needs a running server; the accep
 frames or a splat file, or are a timing probe. (d) Two ask outside services; the others need a private corpus snapshot or take
 minutes of processor time.
 
-**One check of the acceptance script is not reliable.** "and gets the same bytes with the question as without it" failed in the first
-run: one visit to the room got `roomParticipants` before `roomJoined`, the other after it. The server sends the two from
-different places (`desk_seat.rs`, `enter`), so their order at entry can differ whether or not a question is shown. The check
-compares the lists in order. It is not fixed here.
+**The one failure was in the server, and is fixed.** "and gets the same bytes with the question as without it" failed in the first run
+because one visit to the room got `roomParticipants` before `roomJoined`. The room answers a join and sends its lists in rounds of 200 ms.
+If a round fell between its answer and the moment the seat read that answer, the seat passed the list on first. Now the seat
+(`desk_seat.rs`, `enter`) takes nothing else until it has read the answer, as a headset's session already did, so `roomJoined` always comes
+first. No message changed. The room does no more work than before, and neither it nor the socket waits. In the check the question is shown only
+after everybody has entered, so it did not cause that failure; whether the order could have told of a question is in ADR-2282, point 7. A new
+test in `tests/desk_presence.rs` lets a desk in at each of 401 moments, with and without a question: before the fix the order was wrong at the
+two that meet a round. If this check fails again, it prints both lists whole.
 
 Added afterwards: a test that `same-as` with `contrasts-with` is reported as a conflict (seen to fail with the rule disabled).
 With it `crates/coanalysis` ran 274 passed, 0 failed, 11 ignored. It changes the kit's code digest, so a new screen needs its

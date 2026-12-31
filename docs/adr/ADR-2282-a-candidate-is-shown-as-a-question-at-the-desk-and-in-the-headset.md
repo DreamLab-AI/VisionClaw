@@ -201,3 +201,11 @@ candidates so far is a screen by language models: "Directional screen by languag
 **Not run, 31 December 2026.** The owner decided that the sprint closes without two measurements, which have never run for
 co-analysis. The GPU gate on the owner's workstation: **NOT RUN**. Any real headset: **NOT RUN**. Both can be run later.
 Nothing in this record says that either passed.
+
+**Order at entry, 31 December 2026 (point 7).** Everybody at a desk gets `roomJoined` before the first `roomParticipants`, with a question
+open or without. This is a guarantee since `03de36ab7`; before, the two could change places when a round of the room fell between its answer to the join and the
+moment the seat read it. That was a possible small tell for somebody who enters while a question is shown: the look for who may be told
+gives the room's thread a little more work, which can move that moment. No difference was seen: with joins aimed at the rounds of a real
+server, the order was wrong in 6 of 4,961 with a question and in 8 of 4,919 without, which is too few to rule out a small one. With the fix it was wrong in none of 9,962. On a clock that
+stands still, it was wrong at the same 2 of 401 moments of entry in both cases. The test is
+`a_desk_hears_that_it_is_in_before_it_hears_who_is` in `tests/desk_presence.rs`.
