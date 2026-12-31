@@ -1,6 +1,6 @@
 # Which links appear next? `later-links-1`
 
-Draft with its rehearsal. Registered only when this line says so.
+**Registered on 31 December 2026** by the push of the commit that wrote this line, together with the program and its rehearsal. The registered run, Debian 12 → 13, had not been made.
 
 ## 1. Question
 Given one release of Debian, which methods rank the links that appear in the **next** release above links that do not, among packages of the same section that are equally popular?
