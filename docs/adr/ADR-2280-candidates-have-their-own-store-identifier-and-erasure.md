@@ -196,16 +196,27 @@ a folder is locked, a vault on disk lists nothing under the whole base path that
 kept. So after the folder was open again and a sync had seen everything, each question still answered 404 and the list was empty until the 30 s were over.
 - **Why it was not seen before.** The script asks about 1 s after that sync. Where it had passed, the sync alone took 29.6 s, most of it
   spent storing the inferred axioms anew, and the script asked after 31.7 s. With the same server and the script's files in memory the
-  sync took 27.6 s, and the same two checks failed. No card is involved: the script hides it from its server.
+  sync took 27.6 s, and the same two checks failed. No card is involved: the script hides it from its server. So the cause was reproduced here
+  on fast storage; it is inferred for the workstation, whose sync times were not reported.
 - **Now** a request goes by a listing that may lack pages for 1 s, or for ten times as long as it took to make if that is longer, and never for more than 30 s. The
   second is for a corpus on GitHub, which may cut every listing short. A complete listing is kept for 30 s as before, and a room, which looks
   every second, has none made for this. Whether a listing may lack pages is told as a sync tells it, by the source's count.
 - **It cannot erase anything.** Erasure goes by the listing that a sync makes itself and by no kept one (point 9), and none of that changed: **an
   incomplete listing removes nothing.** The count is shared, so a request's incomplete listing made at the same moment as a sync's can make
-  that sync take its own for incomplete. That was so before, can now happen more often, and only puts an erasure off to the next sync.
+  that sync take its own for incomplete. That was so before, can now happen more often, and errs on the safe side: until
+  the next sync, an erasure is put off, deleted pages stay in the graph, and a full sync does not clear the store.
+- **Independent review, 31 December 2026.** It found no route by which an incomplete listing, or a listing made by a request, can erase anything.
+  It made 40,000 listings as a sync does beside four other listers, while the folder was locked and opened: none was short but called complete.
+- **What it may cost on GitHub, calculated by that review and not measured.** A corpus whose listings are always incomplete, asked about without a
+  pause, would take about 1,640 to 3,300 calls an hour at worst, against the usual allowance of 5,000.
+- **Known limit, of this change:** an incomplete listing that took 3 s or more to make can still hide what it lacks for up to 30 s.
+- **Known limit, older than this change:** a base path that is absent for a moment, because it is unmounted or replaced by a rename, counts as one
+  that is not mounted. If another base path has pages, the listing passes for complete and hides the absent one's pages for up to 30 s after it
+  is back. It erases nothing: that needs a page under every base path (point 9).
 
 The unit tests of this file, `tests/candidate_routes.rs`, `tests/candidate_erasure.rs` and `tests/an_incomplete_listing_removes_nothing.rs` were run. The
-script passed 148 of 148 in two runs, and in one with its files in memory; a third ordinary run was stopped part way. The change has **not** been run on the workstation.
+script passed 148 of 148 in two ordinary runs and in two with its files in memory; in one of these the sync took 27.6 s, as where it had failed. A
+further ordinary run was stopped part way. The change has **not** been run on the workstation.
 
 **Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
 candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."

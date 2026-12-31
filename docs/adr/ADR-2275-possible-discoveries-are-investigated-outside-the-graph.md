@@ -156,8 +156,9 @@ that ran it). This replaces the statement of the same day that the GPU gate had 
   co-analysis was first merged (`2f93d49b7`) gives 127 too, so the count did not rise with co-analysis. The limit and the count are a matter for
   the repository as a whole and are not settled here. The check of the ADR index, which the gate did not reach, was run by itself and passed.
 - **`scripts/co-analysis-acceptance.sh`: 146 of 148 in each of two runs.** The same two failed both times: "when the page is back, so are the
-  question and its verdicts", and, for a deleted page, "the list has all the others and no gap". Both had one cause, a fault in the server:
-  it went for 30 s by a listing of the corpus made while a folder was locked (ADR-2280, Verification).
+  question and its verdicts", and, for a deleted page, "the list has all the others and no gap". Both have one cause, a fault in the server:
+  it went for 30 s by a listing of the corpus made while a folder was locked (ADR-2280, Verification). That was reproduced here on fast
+  storage, with the same two failures; it is inferred for the workstation, whose sync times were not reported.
   The script had a part in the second: it took the empty list for the one to compare with. Both are changed in `ea6608948` and `e9aebd783`.
   **The fix has NOT been run on the workstation.**
 - **Not measured:** the time of a frame or of a layout step with and without a question shown.
