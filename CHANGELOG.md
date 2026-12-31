@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: A server that stops gives its data directory back at once
+
+- **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the
+  commands that correct stored data each hold a lock while they work, and gave it back by closing the lock file. A program that was
+  being started at that moment, such as `git`, kept a copy of the open file for an instant, and the lock with it. The lock is now
+  given back itself. A process that is killed cannot do that, so its lock can still last for that instant.
+
 ### 2026-12-30: `vault` and the server's log no longer show the full addresses of the relay and the forum
 
 - **`vault`: help, errors, success messages and the log name the setting instead** (`--relay` or `VAULT_RELAY_URL`, `--forum-api` or

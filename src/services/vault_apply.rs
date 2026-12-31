@@ -92,6 +92,7 @@ use crate::services::vault_files::{
 };
 use crate::services::vault_verify::check_stamp;
 use crate::utils::log_filter::{origin, origins_only};
+use crate::utils::sole_process::HeldLock;
 
 /// The category a vault case is stored under.
 pub const VAULT_CASE_CATEGORY: &str = "vault_promotion";
@@ -350,7 +351,7 @@ pub async fn apply_vault_case(
         .write(true)
         .open(cfg.data_dir.join("vault-apply.lock"))
         .map_err(|e| format!("lock file: {e}"))?;
-    lock.try_lock().map_err(|_| {
+    let _lock = HeldLock::try_take(lock).map_err(|_| {
         format!(
             "another vault apply holds {}; one run at a time",
             cfg.data_dir.join("vault-apply.lock").display()

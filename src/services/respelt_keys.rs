@@ -411,29 +411,12 @@ mod tests {
         assert!(log.iter().all(|l| l.starts_with("left")), "{log:?}");
     }
 
-    /// `attempt`, again for a second while it fails: a child that another test starts keeps a copy
-    /// of a lock given back here until it runs its own program.
-    #[cfg(feature = "solid-pod-embed")]
-    async fn in_a_second<T, E: std::fmt::Debug, F: std::future::Future<Output = Result<T, E>>>(
-        attempt: impl Fn() -> F,
-    ) -> T {
-        for _ in 0..20 {
-            if let Ok(done) = attempt().await {
-                return done;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        attempt().await.unwrap()
-    }
-
     /// What applying the plan says.
     #[cfg(feature = "solid-pod-embed")]
     async fn applied(data: &Path, solid: &Path) -> Vec<String> {
-        in_a_second(|| async {
-            let mut log = Vec::new();
-            run(data, solid, true, &mut log).await.map(|_| log)
-        })
-        .await
+        let mut log = Vec::new();
+        run(data, solid, true, &mut log).await.unwrap();
+        log
     }
 
     #[cfg(feature = "solid-pod-embed")]
@@ -535,7 +518,7 @@ mod tests {
         log = applied(&data, &solid).await;
         assert!(!log.iter().any(|l| l.starts_with("fold")), "{log:?}");
 
-        let _server = in_a_second(|| async { sole_process::claim(&data) }).await;
+        let _server = sole_process::claim(&data).unwrap();
         assert!(run(&data, &solid, true, &mut log).await.is_err());
     }
 }
