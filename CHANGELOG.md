@@ -154,6 +154,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rules of the blind review by people:** `crates/coanalysis/PROTOCOL-BLIND-REVIEW.md` is a draft and not registered. Nothing may be
   prepared under it.
 - **Not done:** blind review by people, and any measurement or trial in a headset.
+- **Owner decisions of 31 December 2026:** the four symmetric relations and the `same-as` with `contrasts-with` conflict are confirmed as built; ADR-2279 to ADR-2282 stay proposed until people have reviewed candidates; the GPU gate on the owner's workstation and any real headset are NOT RUN.
 
 ### 2026-12-28: after the closing sprint
 

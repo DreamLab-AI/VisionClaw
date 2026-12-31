@@ -51,10 +51,10 @@ change nothing, keep no text and must vanish with their pages. The share store (
    words of a claim are put into NFC, then lower case, then single spaces, and not normalised again. Page names are not
    normalised. `unstated` is allowed only for (c) and (e); a plain wikilink is `explicit_link`.
 
-   **Which relations are symmetric is a judgement that awaits the owner's confirmation.** The corpus vocabulary marks none
+   **Which relations are symmetric: confirmed by the owner on 31 December 2026, as built.** The corpus vocabulary marks none
    (ADR-2126), so the shared crate keeps a list (`SYMMETRIC_RELATIONS`, `crates/visionclaw-candidate/src/question.rs`):
    `same-as`, `disjoint-with`, `related-to` and `contrasts-with`. The first three rest on OWL and SKOS; the last has no
-   published semantics behind it. Neither a method nor a bundle can choose otherwise. Changing the list changes the id of
+   published semantics behind it and rests on the owner's decision. Neither a method nor a bundle can choose otherwise. Changing the list changes the id of
    every question about that relation whose ends are not already in byte order.
 
    A question that is stored says for itself whether its relation was taken as symmetric, and is read by that. The list
@@ -188,3 +188,6 @@ run, in host mode on made-up data.
 Read again at `80136be44` on 30 December 2026: no file in `verified_paths` changed. `visionclaw-backup` now names the `.<stamp>.partial` folder of a killed run at
 each later run that it publishes, in one list with the others that its rotation passes over, so "which it does not name either" above was true of
 `e63fbeac3` only. It still removes no such folder, and a copy of the candidates in it stays until someone deletes it. Points 11 and 12 hold as before.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. Only a screen by
+language models has run: "Directional screen by language models. No person judged anything."

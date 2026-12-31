@@ -124,6 +124,7 @@ rule each, stated in full at the head of its file in `crates/coanalysis/src/bund
   `is-a` recorded both ways. This is less than point 3 asks for. Passages are not compared with each other or with
   external sources, since no exact rule reads what a text says. Other relations recorded both ways are not reported,
   since the vocabulary cannot declare a relation asymmetric (ADR-2126).
+  **Owner decision of 31 December 2026:** `contrasts-with` between two pages that are also `same-as` is a conflict, as built.
 - **(b)** `step.rs`: A–C is recorded with a relation that the vocabulary declares transitive, one half of A–B–C is too,
   and the text of the first page of the other half names its last, with nothing recorded between them. A step for which
   no page can be proposed is never asked about: no exact rule says that one is missing.
@@ -146,3 +147,7 @@ what is worth showing to people. The rules for the review by people (`crates/coa
 registered. As point 5 asks, verdicts are given alone, on a plain sheet. The answers are finer than the four of point 5:
 "worth pursuing" becomes right without a source, "already known" becomes known elsewhere, and "follows from something else"
 and "two names for one thing" are answers of their own.
+
+**Not run, 31 December 2026.** The owner decided that the sprint closes without two measurements, which have never run for
+co-analysis. The GPU gate on the owner's workstation: **NOT RUN**. Any real headset: **NOT RUN**. Both can be run later.
+Nothing in this record says that either passed.

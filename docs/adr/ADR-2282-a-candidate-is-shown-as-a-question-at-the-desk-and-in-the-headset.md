@@ -101,7 +101,7 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      2 and 17 times in the same parts. So few runs cannot rule out a small difference. A server with enough memory in use on such a machine can have
      this pause too, at moments that go by how much the thread has worked. **What is left of a tell:** a question adds to that work, about 1 ms a
      second in a test build, which was up to 5% in the medians measured and about 8% when the test's own measuring was made rarer. So the pause can
-     come slightly sooner while one is shown, and more so in a quiet room.
+     come slightly sooner while one is shown, and probably more so in a quiet room, which was not measured.
      `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work in the usual second, 30 ms once, and 6 ms more
      wait, so work of 4 to 30 ms in fewer than half of the seconds would pass. It judges waits only if the machine was quiet before and after.
      It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
@@ -194,3 +194,10 @@ with 250 MB of writable memory paused in 12 of 12 runs, and with 250 MB of a rea
 go on the blocking pool each of six times, renewals included; the last hold of a graph, which the room's thread never had; and the size of the vault, where
 6,000 and 48,000 pages gave the same 5 ms. A second pause of 2 to 4 ms, at 70 s, was there without a question too, and fits the test's own list of turns
 growing; the list has its room from the start now. Only the test and a comment in `candidate_passages.rs` changed. The clients did not, and their tests were not run.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. Only a screen by
+language models has run: "Directional screen by language models. No person judged anything."
+
+**Not run, 31 December 2026.** The owner decided that the sprint closes without two measurements, which have never run for
+co-analysis. The GPU gate on the owner's workstation: **NOT RUN**. Any real headset: **NOT RUN**. Both can be run later.
+Nothing in this record says that either passed.
