@@ -169,7 +169,8 @@ describe('the questions about the selected page', () => {
     await openList();
     choose('kettle-1');
     press(/^About this page/);
-    tell('selected', { nodeId: '9', metadata: { node_type: 'agent', metadata_id: 'kettle-1' } });
+    // Even one that says the name of a page.
+    tell('selected', { nodeId: '9', metadataId: 'kettle-1', metadata: { node_type: 'agent' } });
     expect([shown(), about()]).toEqual([[5, 4, 3, 2, 1], null]);
     tell('selected', { nodeId: '10', metadata: {} });
     expect(about()).toBeNull();
