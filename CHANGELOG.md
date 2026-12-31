@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: co-analysis, every automated test run and recorded
+
+**Simulated clients and automated tests only; no GPU gate, no real headset, no production image.** Run on main `3e542e2fb` on a
+machine with no GPU (the server built with its default features against a CUDA toolkit, with no card visible). The headset client
+ran in Godot 4.8-beta2 with software GL, and the browser part in headless Chromium.
+
+| Run | Exit | Passed | Failed | Ignored or skipped |
+|---|---|---|---|---|
+| `cargo test --locked -p visionclaw-candidate` | 0 | 56 | 0 | 0 |
+| The same with `-p visionclaw-xr-presence -p visionclaw-domain -p visionclaw-backup` | 0 | 628 | 0 | 23 (a) |
+| `-p visionclaw-integration-tests`, `backup_posture`, `layer_direction`, `prod_ingress`, `dev_build_inputs` | 0 | 67 | 0 | 0 |
+| `-p vault --test candidate_draft` | 0 | 1 | 0 | 0 |
+| `-p visionclaw-server`, the six integration targets for co-analysis, presence and erasure | 0 | 79 | 0 | 0 |
+| `-p visionclaw-server --lib`, filtered `candidate co_analysis room_roster log_path uri::` (2735 left out) | 0 | 97 | 0 | 0 |
+| `-p visionclaw-server --bin generate_types`, filtered `candidate` (5 left out) | 0 | 3 | 0 | 0 |
+| Desktop Vitest, `features/co-analysis`, `roomStore.test.ts`, `cornerMarks.test.ts` | 0 | 92 | 0 | 8 (b) |
+| Desktop `npm run test`, the whole suite | 0 | 3343 | 0 | 8 (b) |
+| `cargo test --locked -p visionclaw-xr-gdext` in `xr-client/rust` | 0 | 927 | 0 | 3 (c) |
+| Godot GUT suite, all 93 scripts (`gut_guard.sh` passed) | 0 | 1403 | 0 | 0 |
+| `xr-client/tests/tools/test_export.sh` | 0 | 10 | 0 | 0 |
+| `crates/coanalysis`, `cargo test --release` | 0 | 273 | 0 | 11 (d) |
+| `scripts/co-analysis-acceptance.sh`, first run | 1 | 147 | 1 | 0 |
+| The same, second and third runs, nothing changed | 0 | 148 each | 0 | 0 |
+
+(a) Committed-file generators, timing measurements, tests that need a corpus on disk, and documentation examples marked `ignore`;
+none is a co-analysis test. (b) `live.test.ts` needs a running server; the acceptance script runs it. (c) They need captured
+frames or a splat file, or are a timing probe. (d) Two ask outside services; the others need a private corpus snapshot or take
+minutes of processor time.
+
+**One check of the acceptance script is not reliable.** "and gets the same bytes with the question as without it" failed in the first
+run: one visit to the room got `roomParticipants` before `roomJoined`, the other after it. The server sends the two from
+different places (`desk_seat.rs`, `enter`), so their order at entry can differ whether or not a question is shown. The check
+compares the lists in order. It is not fixed here.
+
+Added afterwards: a test that `same-as` with `contrasts-with` is reported as a conflict (seen to fail with the rule disabled).
+With it `crates/coanalysis` ran 274 passed, 0 failed, 11 ignored. It changes the kit's code digest, so a new screen needs its
+own table.
+
 ### 2026-12-30: `vault` and the server's log no longer show the full addresses of the relay and the forum
 
 - **`vault`: help, errors, success messages and the log name the setting instead** (`--relay` or `VAULT_RELAY_URL`, `--forum-api` or
