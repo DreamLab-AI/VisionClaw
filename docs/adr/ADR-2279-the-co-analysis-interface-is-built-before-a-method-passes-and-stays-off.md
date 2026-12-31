@@ -77,5 +77,5 @@ the flag off, on, and set in production. They were read for this note, not run. 
 Read again at `b8a8bb866` on 29 December 2026, the merge of main `a62c5a5bd`: in `src/api_routes.rs` main changed one comment, on the
 broker inbox. The mount and the flag are as they were.
 
-**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. Only a screen by
-language models has run: "Directional screen by language models. No person judged anything."
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
+candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."

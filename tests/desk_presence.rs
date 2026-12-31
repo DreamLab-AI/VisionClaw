@@ -35,6 +35,7 @@ use visionclaw_server::services::nostr_identity_verifier::NostrIdentityVerifier;
 use visionclaw_server::services::question_sight::{QuestionAccess, QuestionLook, QuestionSight};
 use visionclaw_server::services::role_store::RoleStore;
 use visionclaw_server::services::room_admission::{ConfiguredRoomAdmission, PresenceRoomSettings};
+use visionclaw_xr_presence::ports::{AdmissionFuture, RoomAdmission};
 use visionclaw_xr_presence::{AvatarMetadata, Did, ParticipantState, RoomId, Surface};
 
 mod presence_client;
@@ -1189,4 +1190,77 @@ async fn an_answer_that_takes_long_counts_when_it_comes() {
     assert_eq!((asked(), is_told()), (1, false));
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(is_told(), "{:?}", editor.lock().unwrap());
+}
+
+/// Admits everybody, after as long as the test says.
+struct AdmitsAfter(Mutex<Duration>);
+
+impl RoomAdmission for AdmitsAfter {
+    fn admit<'a>(&'a self, _: &'a RoomId, _: &'a Did) -> AdmissionFuture<'a> {
+        let wait = *self.0.lock().unwrap();
+        Box::pin(async move {
+            tokio::time::sleep(wait).await;
+            Ok(())
+        })
+    }
+}
+
+/// A desk is told that it is in the room before it is told who else is, whenever in the room's round
+/// it comes, with a question open or without (ADR-2282). The clock stands still except where
+/// everybody waits, so some of these joins reach the room in the very instant of a round.
+#[actix_web::test]
+async fn a_desk_hears_that_it_is_in_before_it_hears_who_is() {
+    const ROUND: u64 = 200;
+    tokio::time::pause();
+    let (ada, eve) = (key(), key());
+    for shows in [false, true] {
+        let admission = Arc::new(AdmitsAfter(Mutex::new(Duration::ZERO)));
+        let questions = Questions::default();
+        questions.allow(&ada, QUESTION);
+        questions.allow(&eve, QUESTION);
+        let rooms = web::Data::new(PresenceHandlerState {
+            registry: new_room_registry(),
+            identity_verifier: Arc::new(NostrIdentityVerifier::new()),
+            seen_nonces: new_seen_nonce_cache(),
+            max_members_per_room: 8,
+            admission: admission.clone(),
+            node_sight: Arc::new(Graph::default()),
+            question_sight: Some(Arc::new(questions)),
+        });
+        let sit = |who: &Keypair| {
+            let said = Arc::new(Mutex::new(Vec::new()));
+            let mut desk = Desk {
+                link: DeskLink::new(Some(rooms.clone())),
+                browser: Browser(said.clone()).start(),
+                said,
+            };
+            desk.link.signed_in_as(Some(&pubkey(who)));
+            desk.ask("roomJoin", json!({ "room": DEMO_ROOM, "name": "Ada" }));
+            desk
+        };
+        // The room begins with her, so its rounds are whole multiples of ROUND from here.
+        let start = tokio::time::Instant::now();
+        let mut holder = sit(&ada);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        holder.ask(
+            "roomState",
+            json!({ "candidate": shows.then_some(QUESTION) }),
+        );
+        let mut wrong = Vec::new();
+        for after in 0..=2 * ROUND {
+            tokio::time::sleep_until(start + Duration::from_millis((after + 1) * 5 * ROUND)).await;
+            *admission.0.lock().unwrap() = Duration::from_millis(after);
+            let mut desk = sit(&eve);
+            tokio::time::sleep(Duration::from_millis(3 * ROUND)).await;
+            let kinds = desk.kinds();
+            if kinds != ["roomJoined", "roomParticipants"] {
+                wrong.push((after, kinds));
+            }
+            let others = desk.others();
+            assert_eq!(others[0]["did"], did(&ada));
+            assert_eq!(others[0].get("candidate").is_some(), shows, "{others:?}");
+            desk.ask("roomLeave", json!({}));
+        }
+        assert!(wrong.is_empty(), "question open: {shows}: {wrong:?}");
+    }
 }

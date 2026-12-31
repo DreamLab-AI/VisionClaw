@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: [ADR-2108]
 superseded_by: []
-verified_commit: 5dfbc4a6f1d9217c75aebe42b74a6274f606516b
+verified_commit: dacf72b3e351315b6c28a4afabc5b4e729059aeb
 verified_paths: [src/utils/auth.rs, src/settings/auth_extractor.rs, src/handlers/socket_flow_handler/filter_auth.rs, src/main.rs, docker-compose.unified.yml, env.example, env.development.template]
 owner: jjohare
 review_trigger: any change to verify_access, the dev-auth feature gates, enforce_release_env_hygiene, the WS authenticate handler, or the dev compose environment block
@@ -189,7 +189,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`3a22be55e`, one comment (read on 2026-12-30).** `docker-compose.unified.yml` alone changed among the cited files: in a comment on `DISTILL_BACKEND_URL`, a private network address became `<lan-host>`. In this record's Context the backend's private address became `<backend-host>`. No setting changed. The clauses hold as before.
 - **`2e2e68f98`, one comment (read on 2026-12-30).** The comment on `STRATUM_DECISIONS` in `env.example` and `env.development.template` now says that the provider can also be in the checkout that `STRATUM_EXTENSIONS_DIR` names. No setting changed. The clauses hold as before.
 - **`5dfbc4a6f`, one commented line in the example (read on 2026-12-31).** `env.example` gains a commented-out `CO_ANALYSIS_EXPERIMENT`
-  (ADR-2275). The two opt-in lines for the headset on the local network are unchanged, and no setting changed. The clauses hold as before.
+  (ADR-2279). The two opt-in lines for the headset on the local network are unchanged, and no setting changed. The clauses hold as before.
+- **`dacf72b3e`, the record that the example cites (read on 2026-12-31).** In `env.example` the comment on
+  `CO_ANALYSIS_EXPERIMENT` cites ADR-2279, which defines the flag, where it cited ADR-2275; the line above is corrected
+  to match. No setting changed. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 

@@ -280,7 +280,7 @@ Every field is under `data`. Types: `crates/visionclaw-xr-presence/src/participa
 | `roomJoined` | server → client | `room` | |
 | `roomRefused` | server → client | `reason`: `not_admitted`, `room_full`, `bad_room`, `too_soon`, `unavailable` | nothing about the room or who is in it; a seat the connection had is given up |
 | `roomLeft` | server → client | `reason`: `left`, `not_admitted`, `replaced`, `signed_out`, `unavailable` | |
-| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?`, `candidate?` | everybody else in the room; replaces the last list; sent when it changes |
+| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?`, `candidate?` | everybody else in the room; replaces the last list; sent when it changes, and never before `roomJoined` |
 | `roomHeads` | server → client | `heads[]`: `did`, `position` `[x,y,z]` in display space | headset users only; replaces the last |
 
 A node id is left out for a receiver who may not see that node, and for everybody if its holder may not. The
