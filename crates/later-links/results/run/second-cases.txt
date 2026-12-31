@@ -1,0 +1,14 @@
+main: 2442 qualify, 2024 have enough controls
+archive: 2442 qualify, 2442 have enough controls
+soft: 807 qualify, 645 have enough controls
+     0  repeated or missing members
+     0  controls are not the closest allowed
+     0  a control breaks a condition
+     0  too few controls
+     0  a known need breaks a condition
+     0  halves
+     0  a case was left out
+     0  main cases that do not qualify
+     0  archive cases that do not qualify
+     0  soft cases that do not qualify
+AGREES

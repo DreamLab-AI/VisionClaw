@@ -1,0 +1,33 @@
+     0  NL scores differ
+     0  SN scores differ
+     0  KW scores differ
+     0  TS scores differ
+     0  EM scores differ
+     0  footing scores differ
+     0  sections scores differ
+     0  maintainers scores differ
+     0  A of NL differs (main)
+     0  A of SN differs (main)
+     0  A of KW differs (main)
+     0  A of TS differs (main)
+     0  A of EM differs (main)
+     0  A of footing differs (main)
+     0  A of sections differs (main)
+     0  A of maintainers differs (main)
+     0  A of NL differs (archive)
+     0  A of SN differs (archive)
+     0  A of KW differs (archive)
+     0  A of TS differs (archive)
+     0  A of EM differs (archive)
+     0  A of footing differs (archive)
+     0  A of sections differs (archive)
+     0  A of maintainers differs (archive)
+     0  A of NL differs (soft)
+     0  A of SN differs (soft)
+     0  A of KW differs (soft)
+     0  A of TS differs (soft)
+     0  A of EM differs (soft)
+     0  A of footing differs (soft)
+     0  A of sections differs (soft)
+     0  A of maintainers differs (soft)
+AGREES
