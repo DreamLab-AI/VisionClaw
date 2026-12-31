@@ -4,6 +4,7 @@
     "all": "All questions",
     "about": "About this page ({n})",
     "aboutSoFar": "About this page ({n} so far)",
+    "more": "More questions",
     "none": "No questions about this page.",
     "noneSoFar": "None of the questions read so far is about this page."
   },

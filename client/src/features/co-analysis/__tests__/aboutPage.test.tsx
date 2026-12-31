@@ -20,7 +20,7 @@ import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
 import { readList } from '../readReply';
-import { aboutText, ALL_QUESTIONS, askedText, BACK_TO_ABOUT, GONE, NONE_ABOUT, NONE_ABOUT_SO_FAR, titlesOf } from '../wording';
+import { aboutText, ALL_QUESTIONS, askedText, BACK_TO_ABOUT, GONE, MORE_QUESTIONS, NONE_ABOUT, NONE_ABOUT_SO_FAR, titlesOf } from '../wording';
 import { ADA, BEN, blind, CANARY, FakeServer, idOf, SCORE, verdictOf } from './fakeServer';
 import { signIn } from './testAuth';
 
@@ -78,8 +78,8 @@ describe('the fixture that the headset reads too', () => {
   });
 
   it('has the words of this panel', () => {
-    const { all, about: whole, aboutSoFar, none, noneSoFar } = fixture.words;
-    expect([ALL_QUESTIONS, NONE_ABOUT, NONE_ABOUT_SO_FAR]).toEqual([all, none, noneSoFar]);
+    const { all, about: whole, aboutSoFar, more, none, noneSoFar } = fixture.words;
+    expect([ALL_QUESTIONS, MORE_QUESTIONS, NONE_ABOUT, NONE_ABOUT_SO_FAR]).toEqual([all, more, none, noneSoFar]);
     expect([aboutText(7, false), aboutText(7, true)]).toEqual([whole, aboutSoFar].map((words) => words.replace('{n}', '7')));
   });
 
@@ -206,6 +206,9 @@ describe('the questions about the selected page', () => {
 
   it('send nothing by being chosen, counted or shown', async () => {
     await openList();
+    // `LoadRun` asks for the person's role once the panel is open, whatever is selected.
+    await waitFor(() => expect(server.calls.map((c) => c.path)).toContain('/api/admin/rbac/whoami'));
+    await settle();
     const before = server.calls.length;
     for (const page of ['kettle-1', 'teapot-4', 'no-such-page', null, 'kettle-1']) choose(page);
     press(/^About this page/);

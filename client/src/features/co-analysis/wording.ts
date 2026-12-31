@@ -33,6 +33,7 @@ export const bundleFault = (line: number, column: number): string => `Line ${lin
 
 /** The list has all questions, or those about the page selected in the graph (ADR-2282, point 9). The headset has the same words. */
 export const ALL_QUESTIONS = 'All questions';
+export const MORE_QUESTIONS = 'More questions';
 export const NONE_ABOUT = 'No questions about this page.';
 export const NONE_ABOUT_SO_FAR = 'None of the questions read so far is about this page.';
 /** `more`: the server has questions that were not read yet, so there may be others. */

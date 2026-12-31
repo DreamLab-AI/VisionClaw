@@ -2,9 +2,10 @@
  * The questions about the page that is selected in the graph (ADR-2282, point 9).
  *
  * They are picked here, out of the list that this client has read already, and stay in the order of the
- * server. Nothing is asked for and nobody is told: neither the server nor a shared room learns that
- * the list is narrowed, or to which page. The number is of questions that the person can go through
- * by hand, so it says nothing new, and says "so far" while the server has more of them.
+ * server. Selecting a page, counting its questions and narrowing the list to them send nothing, to the
+ * server or a shared room. Opening one and reading on send what they always do, so the server sees which
+ * questions are opened, and could notice that they share a page. The number is of questions that the
+ * person can go through by hand, so it says nothing new, and says "so far" while the server has more.
  */
 import { useEffect, useMemo } from 'react';
 import { markedPages } from './candidateMarkLayout';

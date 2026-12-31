@@ -11,7 +11,7 @@ import { Button, SyntheticLabel, TroubleNote } from './controls';
 import { LoadRun } from './LoadRun';
 import { RoomQuestions } from './OpenInRoom';
 import type { ListEntry } from './readReply';
-import { ALL_QUESTIONS, askedText, NONE_ABOUT, NONE_ABOUT_SO_FAR, NOT_KNOWN_HERE, titlesOf } from './wording';
+import { ALL_QUESTIONS, askedText, MORE_QUESTIONS, NONE_ABOUT, NONE_ABOUT_SO_FAR, NOT_KNOWN_HERE, titlesOf } from './wording';
 
 const Entry: React.FC<{ entry: ListEntry; buttonRef: (el: HTMLButtonElement | null) => void }> = ({ entry, buttonRef }) => {
   const { item } = entry;
@@ -145,7 +145,7 @@ export const QuestionList: React.FC<Props> = ({ lastOpen }) => {
           ))}
         </ul>
       )}
-      {more && <Button ref={moreButton} className="mt-1 w-full" disabled={busy} onClick={() => void showMore()}>More questions</Button>}
+      {more && <Button ref={moreButton} className="mt-1 w-full" disabled={busy} onClick={() => void showMore()}>{MORE_QUESTIONS}</Button>}
       <div className="mt-3 flex flex-col items-start gap-2 border-t border-border pt-3">
         {!trouble && <Button disabled={busy} onClick={() => void readList()}>Read the list again</Button>}
         <EraseMine busy={busy} />
