@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 30dd23f975e990aaf63880a9a5862530cef6a60b
-verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
+verified_commit: 9d79973b82f48f9620d7234ccaa56d6154917e9d
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/PROTOCOL-FUSION.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
@@ -150,3 +150,9 @@ the folder in which the calls run must belong to the user alone, and that a chan
 
 **Owner decision of 31 December 2026.** No review by people is being prepared now. The rules for it
 (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) stay a draft, not registered.
+
+**A test of fused lists is drafted, 31 December 2026** (read at `9d79973b8`). `crates/coanalysis/PROTOCOL-FUSION.md` asks whether a list
+fused from shared neighbours and keyword search serves more hidden recorded links than the better of the two. It is a **draft: not
+registered and not run**, no real data was scored for it, and its kit refuses real data until the rules say that they are registered.
+It is recovery. It can promote no method, candidate or interface, and it counts for none of points 3, 5 and 8. A gain would only make
+the fused list the simple method that another one has to beat. The other rules, the reports and this record's reading of them are unchanged.

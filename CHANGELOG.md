@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: co-analysis, a test of fused lists is drafted: not registered, not run
+
+- **Draft rules and a kit for the question whether a list fused from two simple methods beats the better of the two as it is
+  served** (`crates/coanalysis/PROTOCOL-FUSION.md`, `coanalysis fusion`). Recorded links are hidden in rounds, lists of 100 and
+  1,000 pairs are made without them, and the hidden links that each list finds are counted. It is recovery, not discovery: no
+  person judges anything, and nothing is promoted by it. The steps on real data refuse while the rules are a draft.
+- **Tried on made-up data only.** No list and no score of the corpus was made. The draft says how likely each label is: at 100
+  places the test is weak, and "undecided" is the likely answer unless the gain is large.
+- **The kit's code digest changes again.** A table of synthetic tests made by earlier code no longer matches, so another screen
+  would need its own. What the screen and the recovery test compute is unchanged; the seed, the log and the scores of a bundle
+  are now shared with the new test.
+
 ### 2026-12-31: A server that stops gives its data directory back at once
 
 - **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the
