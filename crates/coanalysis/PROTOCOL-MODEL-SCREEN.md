@@ -288,7 +288,7 @@ that already holds that account. Its limit: it tells the model whose account is 
 corpus this may be. A model that knows of that person could bring prior knowledge to every pair alike. That would be a
 constant shift, which the random and known-true arms measure, and not a difference between arms.
 
-**Note after the run, 30 December 2026. It changes nothing in the finished screen, its rules or its result.** For any
+**Note after the run, 31 December 2026. It changes nothing in the finished screen, its rules or its result.** For any
 later run the program is stricter about `/tmp/reading-room`. The path stays, because a model sees it, but others on the
 machine can guess it. The program now makes the folder with mode 0700 if it is missing, and refuses it unless it is a
 real folder and no link, belongs to the user who runs the program, has mode 0700 and is empty. It checks this before
