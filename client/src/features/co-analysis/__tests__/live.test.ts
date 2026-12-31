@@ -8,11 +8,11 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { finalizeEvent, getPublicKey, type EventTemplate } from 'nostr-tools/pure';
-import { initializeAuthInterceptor } from '../../../services/api/authInterceptor';
 import { unifiedApiClient } from '../../../services/api/UnifiedApiClient';
 import { nostrAuth } from '../../../services/nostrAuthService';
 import * as api from '../candidateApi';
 import { useCandidateStore } from '../candidateStore';
+import { bytes, connectTo, withKey } from './liveServer';
 
 interface Told {
   origin: string;
@@ -37,17 +37,7 @@ vi.stubGlobal('Uint8Array', Object.getPrototypeOf(Buffer));
 
 const file = process.env.CO_ANALYSIS_LIVE;
 const told: Told | null = file ? (JSON.parse(readFileSync(file, 'utf8')) as Told) : null;
-const bytes = (hex: string): Uint8Array => Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 const store = () => useCandidateStore.getState();
-
-/** Sign in with a key typed in, so that each request is signed with it. */
-async function withKey(hex: string): Promise<string> {
-  await nostrAuth.logout();
-  const secret = bytes(hex);
-  const pubkey = getPublicKey(secret);
-  await nostrAuth.loginWithKey(pubkey, secret);
-  return pubkey;
-}
 
 /** Sign in with a signing extension: one signature of the person, then those of a session key. */
 async function withExtension(hex: string): Promise<string> {
@@ -72,15 +62,7 @@ describe.skipIf(!told)('the desktop client against a running server', () => {
   const live = told as Told;
 
   beforeAll(() => {
-    // The page is at the server's address, as in a browser, and its addresses are read from there.
-    (globalThis as unknown as { jsdom: { reconfigure(to: { url: string }): void } }).jsdom.reconfigure({ url: live.origin });
-    const send = globalThis.fetch;
-    vi.stubGlobal('fetch', (to: string, how?: RequestInit) => {
-      // jsdom's signal is not one that the fetch of Node takes.
-      const { signal: _, ...rest } = how ?? {};
-      return send(new URL(to, window.location.href), rest);
-    });
-    initializeAuthInterceptor(unifiedApiClient);
+    connectTo(live.origin);
   });
   afterAll(async () => {
     await nostrAuth.logout();

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158, ADR-2166]
-verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
+verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/spatial_environment.gd, xr-client/scripts/backend_connection.gd, xr-client/scripts/connection_volume_source.gd, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/materials/edge_flow_common.gdshaderinc, xr-client/materials/edge_flow.tres]
 owner: jjohare
 review_trigger: the first headset session grabbing in the Ontology volume and inside an entered room (reach, depth feel, two-hand comfort); or the server's drag-release unpin (stream GS) merging
@@ -135,5 +135,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-24, `cc4cb2e7d`.** A drag names the page beside the number and keeps that page until the hand opens, and a drag that the server refuses or ends opens the hand. Which hand may hold what is as decided. With the connection down nothing can be taken.
 - **2026-12-25, `9ab044389`.** A drag, a pin and an unpin name the page (ADR-2169, item 13), and a refused drag lets go. Either hand still grabs in any VisionClaw volume; `test_layout_messages.gd` reads what the client sends.
 - **2026-12-25, `3f1100cc0`.** A node in hand stays as far off as it was caught; one caught beyond 6 m used to leap to 6 m. Rays reach as far as the room is wide. Which hand, which volumes and what is sent are untouched. A flight takes a held node along as before, only faster in a wide room.
+- **2026-12-31, `408248731`.** `graph_scene.gd`: selecting a node, or letting it go, tells the page Find > Questions which page it stands for (ADR-2282, point 9). A press selects as before; which hand may hold what, and what a drag sends, are untouched.
 
 **Earlier wording.** This entry replaced 67 sections on 2026-12-26; 47 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2172-a-node-is-grabbed-with-either-hand-in-any-visionclaw-volume.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -10,11 +10,12 @@ import { ProposalDraft } from './ProposalDraft';
 import { QuestionEvidence } from './QuestionEvidence';
 import { RevealedPart } from './RevealedPart';
 import { VerdictControls } from './VerdictControls';
-import { askedText, titlesOf } from './wording';
+import { ALL_QUESTIONS, askedText, BACK_TO_ABOUT, titlesOf } from './wording';
 
 export const QuestionView: React.FC<{ open: OpenQuestion }> = ({ open }) => {
   const { record, judged, busy, notice, trouble, draft } = open;
   const { closeQuestion, readAgain, giveVerdict, draftProposal } = useCandidateStore.getState();
+  const narrowed = useCandidateStore((s) => s.about);
   const heading = useRef<HTMLHeadingElement>(null);
   const view = record?.view;
   const basis = record?.basis;
@@ -41,7 +42,7 @@ export const QuestionView: React.FC<{ open: OpenQuestion }> = ({ open }) => {
     <div aria-busy={busy}>
       <div className="mb-2 flex items-center justify-between">
         <Button onClick={closeQuestion} className="flex items-center gap-1">
-          <ArrowLeft size={12} aria-hidden="true" /> All questions
+          <ArrowLeft size={12} aria-hidden="true" /> {narrowed ? BACK_TO_ABOUT : ALL_QUESTIONS}
         </Button>
         {record && <Button disabled={busy} onClick={() => void readAgain()}>Read again</Button>}
       </div>

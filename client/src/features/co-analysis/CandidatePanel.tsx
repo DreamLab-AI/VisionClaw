@@ -7,6 +7,7 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { CircleQuestionMark } from 'lucide-react';
 import { CornerPanel, useCornerPanel } from '../control-center/primitives/CornerPanel';
+import { useSelectedPage } from './aboutPage';
 import { useCandidateStore } from './candidateStore';
 import { setDimming, useDimming } from './dimming';
 import { QuestionList } from './QuestionList';
@@ -28,6 +29,7 @@ const DimSwitch: React.FC = () => (
 export const CandidatePanel: React.FC = () => {
   useCandidateSession();
   useRoomQuestions();
+  useSelectedPage();
   const inRoom = useQuestionsInRoom().length > 0;
   const present = useCandidateStore((s) => s.feature === 'present');
   const question = useCandidateStore((s) => s.open);

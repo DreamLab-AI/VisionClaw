@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
+verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
 verified_paths: [xr-client/scripts/agent_choreography.gd, xr-client/scripts/agent_effects.gd, xr-client/scripts/agent_role.gd, xr-client/scripts/graph_scene.gd, xr-client/scenes/GraphScene.tscn, xr-client/rust/src/render_store.rs, xr-client/rust/src/binary_protocol.rs, xr-client/scripts/spatial_volume.gd]
 owner: jjohare
 review_trigger: a DID↔wire-id bridge lands (ADR-140 §5), or a second embodiment consumer (Quest build) ships
@@ -150,5 +150,6 @@ Before the change both fail to compile (no state path: `ag-xr-fail-before.txt` i
 - **2026-12-23, `22ae8dbfa`.** Decision 1 now holds for people as well as agents: neither is under `GraphRoot`.
 - **2026-12-23, branch `revamp/quest-hands`.** `binary_protocol.rs`, `render_store.rs`: `77358b7fc` removes functions and signals that nothing called, among them `apply_agent_state`, which Decision 5 names and which nothing has called since the demo moved to the server.
 - **2026-12-24, `c0768af8e`.** An agent no frame has named for a minute now leaves the registry, and its body with it (ADR-2266, proposed); decision 3 already says that an id that leaves the registry despawns. A finished agent is held as long as the keep-alives name it. `server_clock_ms` is gone: no producer runs on the headset any more (ADR-2142).
+- **2026-12-31, `408248731`.** `graph_scene.gd`: selecting a node, or letting it go, tells the page Find > Questions which page it stands for (ADR-2282, point 9). Bodies of agents, their one pose writer and the demo are untouched.
 
 **Earlier wording.** This entry replaced 78 sections on 2026-12-26; 45 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2109-xr-agent-embodiment-single-pose-owner-and-demo-via-ingest.md`; a pointer elsewhere in this record to a re-verification means that text.

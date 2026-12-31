@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2158]
-verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
+verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
 verified_paths: [xr-client/scripts/space_portals.gd, xr-client/scripts/spatial_volume.gd, xr-client/scripts/emulated_volume.gd, xr-client/scripts/volume_arrangement.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd, xr-client/materials/portal_membrane.gdshader]
 owner: jjohare
 review_trigger: the first headset session with Enter used (stereo membranes, 90 Hz with an entered 6 m room, comfort of the dim); or XE merging FrameBudgetPass.set_volume_weights
@@ -123,5 +123,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-25, `c149ba9b8`.** `space_portals.gd`: each space keeps what both hands did to it (`remember_by_hand`). `graph_scene.gd`: both grips take the room one is in again (ADR-2166, item 5), and Fit view puts it back in the dark. `hud.gd`: the words of its hint. The refusal noted on 2026-12-23 is withdrawn; item 5 says what holds now. One grip still moves no box in a room, and leaving still restores the ring exactly.
 - **2026-12-25, `21ba01c35`.** `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. `space_portals.gd`: what was done to each space is cleared for another server (`forget_by_hand`), and the dim a leave uses is shared with it. Item 5 says so.
 - **2026-12-25, `3f1100cc0`.** Decision 1 as amended above: the room's size is a setting (ADR-2271), no longer 6 × 3 × 6 m for everybody. Portals, rays and both grips follow it. Entering, leaving and the portals' meaning are as decided. In an entered room names, flight, teleports and the veil follow its size too.
+- **2026-12-31, `408248731`.** `graph_scene.gd`: selecting a node, or letting it go, tells the page Find > Questions which page it stands for (ADR-2282, point 9). Entering, leaving, portals and both grips are untouched.
 
 **Earlier wording.** This entry replaced 65 sections on 2026-12-26; 42 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2166-spatial-volumes-can-be-entered-the-others-become-portals.md`; a pointer elsewhere in this record to a re-verification means that text.
