@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: A server that stops gives its data directory back at once
+
+- **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the
+  commands that correct stored data each hold a lock while they work, and gave it back by closing the lock file. A program that was
+  being started at that moment, such as `git`, kept a copy of the open file for an instant, and the lock with it. The lock is now
+  given back itself. A process that is killed cannot do that, so its lock can still last for that instant.
+
 ### 2026-12-31: co-analysis, every automated test run and recorded
 
 **Simulated clients and automated tests only; no GPU gate, no real headset, no production image.** Run on main `3e542e2fb` on a
@@ -71,8 +78,12 @@ own table.
   the same way. **Not recognised** in such words: a user name or path of fewer than 8 characters, a password or key of fewer than 4,
   one part of a longer path, and what is written in another way, such as in another letter case, with HTML or `\u` escapes, or
   escaped more than once.
-  **Reasons already stored are not changed**, and neither are backups of them: they can hold the full address, and Power users can
-  still read them in these two routes. If your forum or relay address held a password or a key, change it.
+  **Reasons already stored are not changed**, and neither are backups of them: they can hold the full address. The two routes show
+  them without it, by the same rules, and `vault apply` quotes them so. Where words are left out of a stored reason, what stands
+  before them stays. If a path, user name, password or key in those addresses is an ordinary word, such as `decision`, harmless text
+  with that word is left out too; the stored reason still has it. **Only the addresses in `FORUM_RELAY_URL` and `FORUM_API_URL` now
+  are recognised**, and any address with an `@`. One that you have changed since is still shown to Power users. If your forum or
+  relay address held a password or a key, change it.
 - **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
   repository reads it. A script of yours that does must take the relay from the setting it gave.
 

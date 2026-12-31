@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use log::warn;
 
+use crate::utils::sole_process::HeldLock;
+
 /// The exclusive right to write one vault, held for a whole run: an advisory
 /// lock (`flock`) on the directory that holds the vault's directory, so two
 /// runs exclude each other whatever data directory, path spelling or link each
@@ -13,7 +15,7 @@ use log::warn;
 /// restore) while a run holds it. It goes when the process does.
 #[derive(Debug)]
 pub(crate) struct VaultLock {
-    _directory: std::fs::File,
+    _directory: HeldLock,
 }
 
 impl VaultLock {
@@ -23,8 +25,8 @@ impl VaultLock {
         let unusable = |e: std::io::Error| format!("the vault {}: {e}", vault_dir.display());
         let vault = std::fs::canonicalize(vault_dir).map_err(unusable)?;
         let directory = std::fs::File::open(vault.parent().unwrap_or(&vault)).map_err(unusable)?;
-        match directory.try_lock() {
-            Ok(()) => Ok(Self { _directory: directory }),
+        match HeldLock::try_take(directory) {
+            Ok(directory) => Ok(Self { _directory: directory }),
             Err(std::fs::TryLockError::WouldBlock) => {
                 Err(format!("another vault apply is writing the vault {}; one run at a time", vault_dir.display()))
             }
@@ -385,6 +387,9 @@ mod tests {
         assert!(VaultLock::take(&vault)
             .unwrap_err()
             .contains("another vault apply"));
+        // Free at once, also while a child that another thread is starting
+        // still has a copy of the open directory.
+        let _child = held._directory.as_a_child_has_it();
         drop(held);
         VaultLock::take(&link).unwrap();
     }

@@ -1790,7 +1790,8 @@ fn a_vault_another_run_is_writing_is_left_alone() {
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     assert!(run.stderr.contains("another vault apply"), "{}", run.stderr);
     assert_eq!(w.page(), BEFORE);
-    drop(vault);
+    // Not by closing it: a child that another test is starting may have a copy.
+    vault.unlock().unwrap();
     assert_eq!(w.apply(&case_id, false, &[]).code, 0);
 }
 

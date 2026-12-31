@@ -130,12 +130,18 @@ pub(crate) fn forum_addresses() -> &'static [String] {
 /// is not recognised.
 pub(crate) fn own_words(addresses: &[impl AsRef<str>], said: &str) -> Option<String> {
     let words = origins_only(said);
+    (!repeats(addresses, &words)).then_some(words)
+}
+
+/// Whether `words` repeat a part of one of `addresses` that can be a secret: its password, a
+/// value of its query, its user name or its path. The short ones are not looked for.
+fn repeats(addresses: &[impl AsRef<str>], words: &str) -> bool {
     let read = |text: &str| {
         let bytes = urlencoding::decode_binary(text.as_bytes()).into_owned();
         String::from_utf8_lossy(&bytes).into_owned()
     };
     let plain = read(&words.replace("\\/", "/"));
-    let repeated = addresses.iter().any(|address| {
+    addresses.iter().any(|address| {
         let Ok(address) = Url::parse(address.as_ref()) else {
             return false;
         };
@@ -151,8 +157,41 @@ pub(crate) fn own_words(addresses: &[impl AsRef<str>], said: &str) -> Option<Str
         let names = names.into_iter().filter(|part| part.len() >= 8);
         let mut parts = secrets.chain(names).map(read);
         parts.any(|part| words.contains(&part) || plain.contains(&part))
-    });
-    (!repeated).then_some(words)
+    })
+}
+
+/// A stored reason as it may be shown. Those stored before 30 December 2026 can hold the whole
+/// address of the forum or its relay; the stored text stays as it is, and this takes the address
+/// out when it is read, by the rules that new reasons are written with ([`without_forum`] and
+/// [`own_words`]). A reason that has none of it stays the same, and so does one already cut.
+///
+/// Where a part of an address stands by itself, the reason is shown up to the last `: ` before it,
+/// so that it still says what failed, and [`WORDS_LEFT_OUT`] follows. If a path, user name,
+/// password or key in those addresses is an ordinary word, such as `decision`, harmless text with
+/// that word is left out too; the stored reason still has it.
+///
+/// **Limit:** only `addresses` are recognised, those of the current configuration. One that was
+/// configured when the reason was stored and has been changed since is shown as it is stored,
+/// unless it has an `@` in it. What [`own_words`] does not recognise is not recognised here either.
+pub(crate) fn stored_reason(addresses: &[String], reason: &str) -> String {
+    let shown = without_addresses(Cow::Borrowed(reason), addresses);
+    if !repeats(addresses, &shown) {
+        return shown.into_owned();
+    }
+    let words = cut(Cow::Borrowed(reason), addresses, true);
+    if !repeats(addresses, &words) {
+        return words.into_owned();
+    }
+    // An end inside the part leaves half of it before and half behind, and neither is recognised.
+    // So the part must stand whole behind the end that is taken.
+    let start = words
+        .rmatch_indices(": ")
+        .map(|(at, _)| words.split_at(at + 1))
+        .find(|(start, rest)| !repeats(addresses, start) && repeats(addresses, rest));
+    start.map_or_else(
+        || WORDS_LEFT_OUT.to_owned(),
+        |(start, _)| format!("{start} {WORDS_LEFT_OUT}"),
+    )
 }
 
 /// `text` as the log would show it: an address of the forum, or one with a user name or a
@@ -379,6 +418,60 @@ pub(crate) mod tests {
         ] {
             assert_eq!(told(line), line);
         }
+    }
+
+    #[test]
+    fn a_stored_reason_is_shown_as_a_new_one_is_written() {
+        let addresses = [
+            "wss://made-up-user:made-up-pass@relay.example/made-up-path".to_owned(),
+            "https://forum.example/?key=made-up%3A%20key".to_owned(),
+        ];
+        let left = |start: &str| format!("{start}{WORDS_LEFT_OUT}");
+        for (stored, shown) in [
+            // The relay's address, and the forum's, whose key has no `@` before it.
+            (
+                "forum rejected: blocked: not at wss://made-up-user:made-up-pass@relay.example/made-up-path",
+                "forum rejected: blocked: not at wss://relay.example".to_owned(),
+            ),
+            (
+                "forum_unconfirmed: [unreachable] GET https://forum.example/?key=made-up%3A%20key&limit=200: no answer; next try soon",
+                "forum_unconfirmed: [unreachable] GET https://forum.example: no answer; next try soon".to_owned(),
+            ),
+            // A part of it without its host: what failed is still told.
+            (
+                "forum_unconfirmed: [not-configured] GET https://forum.example answered 401: not for made-up-pass",
+                left("forum_unconfirmed: [not-configured] GET https://forum.example answered 401: "),
+            ),
+            (
+                "refused: Cannot GET /made-up-path/api: gone",
+                left("refused: "),
+            ),
+            ("no user made-up-user", left("")),
+            // No start is kept that ends inside the key.
+            ("refused: the key made-up: key is old", left("refused: ")),
+            // Of another host.
+            (
+                "a redirect to https://else.example/?back=made-up-path; not followed",
+                "a redirect to https://else.example; not followed".to_owned(),
+            ),
+        ] {
+            assert_eq!(stored_reason(&addresses, stored), shown);
+            assert_eq!(stored_reason(&addresses, &shown), shown, "cut twice");
+        }
+        for same in [
+            "",
+            "no GitHub token",
+            "https://code.example/tide/pull/12",
+            "no such class https://classes.example/tide#Table",
+            // As they are written now.
+            "forum_unconfirmed: [unreachable] GET https://forum.example answered 503",
+            "forum rejected: blocked: the words repeat a configured address and are left out",
+        ] {
+            assert_eq!(stored_reason(&addresses, same), same);
+        }
+        // The limit: an address that is not configured any more.
+        let old = "GET https://old.example/?key=made-up-old answered 503";
+        assert_eq!(stored_reason(&addresses, old), old);
     }
 
     #[test]

@@ -1967,6 +1967,9 @@ mod tests {
     /// (API and relay), read through a production [`LiveForum`].
     struct World {
         _dir: tempfile::TempDir,
+        /// Keeps the port of an API that is not there: bound without listening,
+        /// so nobody answers and no other test can take it.
+        _silent: Option<tokio::net::TcpSocket>,
         journal: std::path::PathBuf,
         repo: Arc<SqliteEnrichmentRepository>,
         panel: Keys,
@@ -1997,13 +2000,13 @@ mod tests {
                     .unwrap(),
             );
             let forum = Arc::new(Mutex::new(Forum::default()));
-            let base = if api {
-                serve_api(forum.clone()).await
+            let (base, silent) = if api {
+                (serve_api(forum.clone()).await, None)
             } else {
-                let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-                let base = format!("http://{}", closed.local_addr().unwrap());
-                drop(closed);
-                base
+                let silent = tokio::net::TcpSocket::new_v4().unwrap();
+                silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+                let base = format!("http://{}", silent.local_addr().unwrap());
+                (base, Some(silent))
             };
             let relay = Arc::new(Mutex::new(ForumRelay::default()));
             let (url, relay_reqs, relay_down) = ws_relay_shared(relay.clone(), None).await;
@@ -2026,6 +2029,7 @@ mod tests {
             );
             Self {
                 _dir: dir,
+                _silent: silent,
                 journal,
                 repo,
                 panel,
@@ -3574,9 +3578,10 @@ mod tests {
     async fn no_reason_holds_more_of_the_forums_address_than_its_origin() {
         const REPEATED: &str =
             "http://made-up-user:made-up-pass@127.0.0.1:1/made-up/?key=made-up-key";
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let nobody = closed.local_addr().unwrap().port();
-        drop(closed);
+        // Bound without listening: nobody answers, and no other test can take the port.
+        let silent = tokio::net::TcpSocket::new_v4().unwrap();
+        silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let nobody = silent.local_addr().unwrap().port();
         let refusal = format!(r#"{{"error":"the token is not for {REPEATED}"}}"#);
         let elsewhere = "Location: https://else.example/made-up?key=made-up-key\r\n";
         let with_user = "Location: https://made-up-user:made-up-pass@else.example/\r\n";
@@ -3688,6 +3693,7 @@ mod tests {
             }
         }
         look("the database", &stored(&w), "GET http://127.0.0.1:");
+        drop(silent);
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
@@ -3937,9 +3943,10 @@ mod tests {
         }
         assert_eq!(refused, format!("forum rejected: blocked: not at {origin}"));
 
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let nobody = closed.local_addr().unwrap().port();
-        drop(closed);
+        // Bound without listening: nobody answers, and no other test can take the port.
+        let silent = tokio::net::TcpSocket::new_v4().unwrap();
+        silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let nobody = silent.local_addr().unwrap().port();
         let down = given.replace(&port.to_string(), &nobody.to_string());
         let unready = down.clone();
         for (n, (url, expected)) in [
@@ -4005,6 +4012,7 @@ mod tests {
             let reason = w.last_reason(&id).await;
             assert!(reason.contains(&expected), "{reason}");
         }
+        drop(silent);
         without_address(&stored(&w));
     }
 
