@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 75687da9a2ad8e98c072cfc3819a2274a8fd42a6
+verified_commit: 603ea3780db78fb8173af7b94cb2f8a19a82173b
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -145,5 +145,5 @@ TS have the label "clears the minimum gain (models only)", without the mark. Thi
 Read again at `f265f3931` on 30 December 2026, after the screen was complete: the draft of rules for people gained one dated sentence, that the
 screen's report has published sizes and overlaps of lists of 100. The draft is still not registered, and this record is not amended.
 
-Read again at `75687da9a` on 31 December 2026: the rules of the screen by language models gained one dated note after the run, that for any later run
+Read again at `603ea3780` on 31 December 2026: the rules of the screen by language models gained one dated note after the run, that for any later run
 the folder in which the calls run must belong to the user alone. The registered rules, the report, its labels and this record's reading of them are unchanged.
