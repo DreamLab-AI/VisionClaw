@@ -683,13 +683,21 @@ fn a_question_that_is_gone_leaves_the_list() {
     assert_eq!(m.said(), Some(Said::Gone));
     assert_eq!(m.item().unwrap().id.as_str(), CHAIN);
     m.open_item();
-    // A press while the list is looked at again neither asks twice nor drops that look.
     m.answered(404, "").unwrap();
-    assert_eq!((m.step(true), m.step(false)), (None, None));
-    assert!(m.is_waiting());
+    // No answer to that look says nothing about the role.
     m.answered(503, "");
     assert_eq!((m.item(), m.said()), (None, Some(Said::Gone)));
     assert!(view(&m).can_ask_again);
+    // A press while the list is looked at again does not drop that look.
+    let mut m = Machine::default();
+    m.connected();
+    let three = [(LINK, link()), (CHAIN, chain()), (LATER, link())];
+    m.answered(200, &list_of(&three, false));
+    m.open_item();
+    m.answered(404, "").unwrap();
+    assert_eq!((m.step(true), m.at()), (None, 0));
+    m.answered(404, "");
+    assert_eq!(*m.state(), State::Absent, "the role went");
 }
 
 /// A server gives somebody who lost the role a 404 for a question and for the list, and a 403 for a
