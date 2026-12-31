@@ -1397,6 +1397,337 @@ fn ends_close_together_or_one_over_the_other_still_have_a_mark() {
     }
 }
 
+// --- the questions about the selected page (ADR-2282, point 9) ------------------------------
+
+/// `tests/questions-about-page.json`, which the desktop reads too.
+fn about_page() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/questions-about-page.json"
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The number that an identifier ends with.
+fn number_of(id: &CandidateId) -> u64 {
+    u64::from_str_radix(id.as_str().rsplit('-').next().unwrap(), 16).unwrap()
+}
+
+/// The first `most` questions that the wearer comes past from the start of the list. Nothing is asked
+/// for on the way, and they are at the first one afterwards.
+fn walked(m: &mut Machine, most: usize) -> Vec<u64> {
+    let mut seen = Vec::new();
+    while m.has_previous() {
+        assert_eq!(m.step(false), None);
+    }
+    while let Some(item) = m.item() {
+        seen.push(number_of(&item.id));
+        if seen.len() >= most || !m.has_next() {
+            break;
+        }
+        assert_eq!(m.step(true), None);
+    }
+    while m.has_previous() {
+        assert_eq!(m.step(false), None);
+    }
+    seen
+}
+
+fn select(m: &mut Machine, page: &str) -> bool {
+    m.select_page(Some(page.to_string()))
+}
+
+/// Narrowed to the questions about `page`.
+fn narrowed_to(page: &str, mut m: Machine) -> Machine {
+    select(&mut m, page);
+    m.show_about(true);
+    assert!(m.is_narrowed());
+    m
+}
+
+#[test]
+fn the_questions_about_a_page_are_those_of_the_shared_fixture() {
+    let fixture = about_page();
+    let words = &fixture["words"];
+    let filled = |key: &str| words[key].as_str().unwrap().replace("{n}", "7");
+    assert_eq!(wording::ALL_QUESTIONS, words["all"]);
+    assert_eq!(wording::NONE_ABOUT, words["none"]);
+    assert_eq!(wording::NONE_ABOUT_SO_FAR, words["noneSoFar"]);
+    assert_eq!(wording::about(7, false), filled("about"));
+    assert_eq!(wording::about(7, true), filled("aboutSoFar"));
+
+    let whole = examples()["list"][0].clone();
+    let read = |more: bool| {
+        let mut list = whole.clone();
+        list["more"] = json!(more);
+        let mut m = Machine::default();
+        m.connected();
+        m.answered(200, &list.to_string());
+        m
+    };
+    for case in fixture["names"].as_array().unwrap() {
+        let wanted: Vec<u64> = serde_json::from_value(case["questions"].clone()).unwrap();
+        let mut m = narrowed_to(case["page"].as_str().unwrap(), read(false));
+        assert_eq!(m.about_page(), Some((wanted.len(), false)));
+        assert_eq!(walked(&mut m, wanted.len() + 1), wanted, "{case}");
+    }
+    for walk in fixture["walks"].as_array().unwrap() {
+        let more = walk["more"].as_bool().unwrap();
+        let mut m = read(more);
+        for step in walk["steps"].as_array().unwrap() {
+            let (what, does) = (&step["do"], step["do"].as_object().unwrap());
+            if let Some(page) = does.get("select") {
+                m.select_page(page.as_str().map(str::to_string));
+            }
+            if let Some(about) = does.get("about") {
+                m.show_about(about.as_bool().unwrap());
+            }
+            if let Some(erased) = does.get("erased") {
+                while number_of(&m.item().unwrap().id) != *erased {
+                    assert_eq!(m.step(true), None);
+                }
+                m.open_item().unwrap();
+                m.answered(404, "");
+            }
+            let wanted: Vec<u64> = serde_json::from_value(step["shown"].clone()).unwrap();
+            // One further, to see that there is no other; with more to read that would ask for it.
+            let most = wanted.len() + usize::from(!more);
+            assert_eq!(walked(&mut m, most), wanted, "{what}");
+            let shown = view(&m);
+            // One button takes the place of the desktop's two: it says what a press does.
+            let offer = m.about_page().map(|(of, more)| wording::about(of, more));
+            assert_eq!(offer.as_deref(), step["offer"].as_str(), "{what}");
+            let button = match offer {
+                Some(_) if m.is_narrowed() => wording::ALL_QUESTIONS.to_string(),
+                other => other.unwrap_or_default(),
+            };
+            assert_eq!(shown.about_button, button, "{what}");
+            if let Some(none) = step["none"].as_str() {
+                assert_eq!((shown.note.as_str(), shown.question.as_str()), (none, ""));
+                assert!(!shown.can_open && !shown.can_ask_again, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed() {
+    // Reading on asks what it always asks, and nothing else is ever asked for.
+    let ways: [fn(&mut Machine); 2] = [
+        |_| {},
+        |m| {
+            assert!(select(m, "Ash Lamp"));
+            m.show_about(true);
+        },
+    ];
+    let asked = ways.map(|way| {
+        let mut m = Machine::default();
+        let first = m.connected();
+        m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], true));
+        way(&mut m);
+        assert!(!m.is_waiting());
+        while m.item().unwrap().id.as_str() != CHAIN {
+            assert_eq!(m.step(true), None);
+        }
+        let more = m.step(true).unwrap();
+        m.answered(200, &list_of(&[(LATER, chain())], false));
+        assert_eq!(m.item().unwrap().id.as_str(), LATER);
+        let open = m.open_item().unwrap();
+        m.answered(
+            200,
+            &text(&CandidateReply::Blind(blind_with(LATER, chain(), "x"))),
+        );
+        let give = m.give(Verdict::Wrong, None).unwrap();
+        [first, more, open, give]
+    });
+    assert_eq!(asked[0], asked[1]);
+}
+
+#[test]
+fn a_list_narrowed_to_a_page_says_how_far_it_was_read() {
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list_of(&[(LINK, link())], true));
+    let mut m = narrowed_to("Ash Lamp", m);
+    assert_eq!(
+        (m.item(), m.has_previous(), m.has_next()),
+        (None, false, true)
+    );
+    assert_eq!(view(&m).note, wording::NONE_ABOUT_SO_FAR);
+    assert_eq!(
+        m.step(true).unwrap().path,
+        format!("/api/candidates?after={LINK}&limit=20")
+    );
+    let other = "urn:visionclaw:candidate:sha256-12-0000000000ab";
+    m.answered(200, &list_of(&[(other, link())], true));
+    assert_eq!((m.said(), m.item()), (Some(Said::NoneOfThese), None));
+    assert_eq!(
+        m.step(true).unwrap().path,
+        format!("/api/candidates?after={other}&limit=20")
+    );
+    m.answered(200, &list_of(&[(CHAIN, chain()), (LATER, link())], false));
+    assert_eq!((m.at(), m.item().unwrap().id.as_str()), (0, CHAIN));
+    let shown = view(&m);
+    assert_eq!(shown.place, "Question 1 of 1 about this page");
+    assert!(!m.has_next() && !m.has_previous());
+    m.show_about(false);
+    assert_eq!(view(&m).place, "Question 3");
+}
+
+#[test]
+fn a_page_of_the_list_that_comes_after_another_choice_moves_nobody() {
+    let mut m = Machine::default();
+    m.connected();
+    m.answered(200, &list_of(&[(CHAIN, chain())], true));
+    m.step(true).unwrap();
+    let mut m = narrowed_to("Ash Lamp", m);
+    assert_eq!(m.step(true), None, "not asked for twice");
+    m.answered(200, &list_of(&[(LATER, chain())], false));
+    assert_eq!((m.at(), m.item().unwrap().id.as_str()), (0, CHAIN));
+    assert!(m.has_next() && !m.is_waiting());
+}
+
+#[test]
+fn what_is_open_stays_open_and_shown_to_the_room_whatever_the_list_has() {
+    for mut m in [opened(), judged()] {
+        let mut room = in_room();
+        room.toggle(m.opened());
+        let before = view(&m);
+        // The open question does not name this page.
+        select(&mut m, "Ash Lamp");
+        m.show_about(true);
+        assert_eq!(tidied(&m, &mut room).as_deref(), Some(LINK));
+        assert_eq!(m.open_question(), Some((&link(), &evidence().paths[..])));
+        let now = view(&m);
+        let was = before.clone();
+        assert_eq!(
+            (now.state, now.question, now.leaves),
+            (was.state, was.question, was.leaves)
+        );
+        assert_eq!((now.place.as_str(), now.about_button.as_str()), ("", ""));
+        select(&mut m, "Salt Moss");
+        assert_eq!(view(&m).place, "Question 1 of 2 about this page");
+        m.select_page(None);
+        assert_eq!(tidied(&m, &mut room).as_deref(), Some(LINK));
+        assert_eq!(view(&m), before);
+        // On from it: to the first about the page.
+        select(&mut m, "Ash Lamp");
+        m.show_about(true);
+        assert!(!m.has_previous());
+        assert_eq!(
+            m.step(true).unwrap().path,
+            format!("/api/candidates/{CHAIN}")
+        );
+        assert_eq!(tidied(&m, &mut room), None, "another question, as ever");
+    }
+    // Closed, the list has only the others.
+    let mut m = narrowed_to("Ash Lamp", opened());
+    m.close();
+    assert_eq!(
+        (m.state(), m.item().unwrap().id.as_str()),
+        (&State::List, CHAIN)
+    );
+}
+
+#[test]
+fn a_verdict_is_sent_and_reveals_the_same_from_a_narrowed_list() {
+    let whole = opened();
+    let mut m = narrowed_to("Salt Moss", listed());
+    m.open_item().unwrap();
+    m.answered(200, &blind_reply());
+    let (mut a, b) = (view(&m), view(&whole));
+    assert!(!everything(&m).contains(CANARY));
+    assert_eq!(
+        std::mem::take(&mut a.place),
+        "Question 1 of 2 about this page"
+    );
+    assert_eq!(
+        a,
+        View {
+            place: String::new(),
+            ..b
+        }
+    );
+    let mut whole = whole;
+    assert_eq!(
+        m.give(Verdict::Wrong, None),
+        whole.give(Verdict::Wrong, None)
+    );
+    // Another page selected while it is on its way.
+    select(&mut m, "Ash Lamp");
+    let reply = revealed_reply(vec![own(Verdict::Wrong, false)]);
+    m.answered(200, &reply);
+    whole.answered(200, &reply);
+    assert_eq!(m.state(), whole.state());
+}
+
+#[test]
+fn a_question_from_the_room_that_is_not_about_the_page_is_beside_the_list() {
+    let mut m = narrowed_to("Ash Lamp", listed());
+    m.open_from_room(&id(LINK)).unwrap();
+    m.answered(200, &blind_reply());
+    assert!(m.is_visiting());
+    m.close();
+    assert_eq!(m.item().unwrap().id.as_str(), CHAIN);
+}
+
+#[test]
+fn the_questions_of_an_erased_page_leave_the_narrowed_list() {
+    let mut m = narrowed_to("Ash Lamp", listed());
+    m.open_item().unwrap();
+    m.answered(404, "");
+    assert_eq!((m.said(), m.item()), (Some(Said::Gone), None));
+    assert_eq!(m.about_page(), Some((0, false)));
+    // The page goes from the graph too, and with it the selection.
+    m.select_page(None);
+    assert_eq!(
+        (m.is_narrowed(), m.item().unwrap().id.as_str()),
+        (false, LINK)
+    );
+    assert!(!everything(&m).contains("Ash Lamp"));
+    // A new connection keeps what is selected, and begins with all questions.
+    let mut m = narrowed_to("Ash Lamp", listed());
+    m.connected();
+    m.answered(200, &list_of(&[(LINK, link()), (CHAIN, chain())], false));
+    assert_eq!((m.is_narrowed(), m.about_page()), (false, Some((1, false))));
+}
+
+#[test]
+fn who_may_not_list_questions_is_shown_and_sends_the_same_whatever_is_selected() {
+    for status in [401, 403, 404] {
+        let visit = |page: Option<&str>| {
+            let mut m = Machine::default();
+            let mut told = select(&mut m, page.unwrap_or_default());
+            let asked = m.connected();
+            let next = m.answered(status, "");
+            told |= m.select_page(None);
+            told |= select(&mut m, page.unwrap_or_default());
+            m.show_about(true);
+            (
+                told,
+                asked,
+                next,
+                view(&m),
+                m.about_page(),
+                m.step(true),
+                m.is_waiting(),
+            )
+        };
+        let nothing = visit(None);
+        assert!(!nothing.0, "the page is not even told to look again");
+        assert_eq!(
+            nothing.3,
+            View {
+                state: "absent",
+                ..View::default()
+            }
+        );
+        // One that questions name, and one that none does.
+        assert_eq!(visit(Some("Moon Clay")), nothing);
+        assert_eq!(visit(Some("No Such Page")), nothing);
+    }
+}
+
 // --- the replies that every reader is tested with ------------------------------------------
 
 /// `tests/candidate-replies.json`, which the types themselves write (T22).

@@ -671,6 +671,7 @@ func select_volume_node(vid: StringName, conn_id: StringName, node_id: int, extr
 		_selection_label.text = _trial_phrase(vid, label)
 	if hud != null and hud.has_method("set_selection_info"):
 		hud.set_selection_info(vname, label)
+	_tell_selected_page()
 	_write_selection_highlight()
 	_update_highlight_marks()
 
@@ -692,7 +693,18 @@ func clear_volume_selection() -> void:
 		_selection_label.visible = false
 	if hud != null and hud.has_method("set_selection_info"):
 		hud.set_selection_info("", "")
+	_tell_selected_page()
 	_write_selection_highlight()
+
+
+# Find › Questions can go through those about the selected page (ADR-2282, point 9). Only VisionClaw's
+# nodes stand for pages, and not all of them do.
+func _tell_selected_page() -> void:
+	if hud == null or hud.get("candidates") == null:
+		return
+	var conn: Node = _conns.get(_sel_conn, null) if _sel_conn == CandidateMark.CONN and _sel_node >= 0 else null
+	var known: bool = conn != null and conn.client != null and conn.client.has_method("meta_id_of")
+	hud.candidates.set_page(str(conn.client.meta_id_of(_sel_node)) if known else "")
 
 
 func _add_highlight(vid: StringName, conn_id: StringName, node_id: int) -> void:

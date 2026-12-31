@@ -45,6 +45,9 @@ var middle: Button = null
 var next: Button = null
 ## The shared room's: shows the open question there, takes that back, or opens somebody else's.
 var room: Button = null
+## Between all questions and those about the page selected in the graph (ADR-2282, point 9). There only
+## while a page is selected and no question is open.
+var about: Button = null
 var leaf_row: HBoxContainer = null
 var heading: Label = null
 var leaf: Label = null
@@ -88,6 +91,8 @@ func build(w: Widgets) -> Dictionary:
 		ways.add_child(b)
 	room = w.button("", _press_room, "")
 	ways.add_child(room)
+	about = w.button("", client.press_about, "")
+	ways.add_child(about)
 	page.add_child(ways)
 	page.add_child(_build_leaf(w))
 	verdict_row = w.row("Verdicts")
@@ -159,6 +164,12 @@ func set_room(room_urn: String) -> void:
 	client.set_room(room_urn)
 
 
+## The page of the node selected in the graph, by its name; "" for none. It stays in this headset: the
+## server and the room are told nothing because of it.
+func set_page(page_name: String) -> void:
+	client.select_page(page_name)
+
+
 ## Everybody else in the room (`participants_changed`): which question each of them shows.
 func set_people(people: Array) -> void:
 	var ids := PackedStringArray()
@@ -224,6 +235,9 @@ func _refresh() -> void:
 	room.text = _view["room_button"]
 	room.visible = room.text != ""
 	room.set_meta(Widgets.HINT_META, _view["room_hint"])
+	about.text = _view["about_button"]
+	about.visible = about.text != ""
+	about.set_meta(Widgets.HINT_META, _view["about_hint"])
 	leaf_row.visible = not _view["headings"].is_empty()
 	verdict_row.visible = leaf_row.visible
 	_refresh_leaf()

@@ -5,6 +5,22 @@ const HeldPress := preload("res://tests/unit/held_press.gd")
 # this machine that gives the replies of tests/candidate-replies.json at the root of the repository.
 # Those are written by the types of the real server.
 
+
+class FakePage:
+	extends "res://scripts/hud_candidates.gd"
+	var told: Array = []
+
+	func set_page(page_name: String) -> void:
+		told.append(page_name)
+
+
+class FakeStore:
+	extends RefCounted
+
+	func meta_id_of(id: int) -> String:
+		return "Page %d" % id
+
+
 const TABS := "HudViewport/HudControl/Root/Tabs"
 const BODY_END := "\r\n\r\n"
 const CANARY := "planted-canary"
@@ -434,6 +450,136 @@ func test_without_the_feature_nothing_is_asked_whatever_the_room_says() -> void:
 	await _stands_still()
 	assert_eq(await _answer(404, "", 60), {})
 	assert_false(_c.is_there())
+
+
+# --- the questions about the selected page (ADR-2282, point 9) -----------------------------
+
+func _press_about() -> void:
+	_c.about.pressed.emit()
+
+
+# Every question the wearer comes past from the first one on, by its words.
+func _walk() -> Array:
+	var seen: Array = []
+	while not _c.previous.disabled:
+		_c.previous.pressed.emit()
+	while _c.question.text != "":
+		seen.append(_c.question.text)
+		if _c.next.disabled:
+			break
+		_c.next.pressed.emit()
+	return seen
+
+
+func test_the_questions_about_the_selected_page_are_one_press_away() -> void:
+	_replies["list"]["more"] = false
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	assert_false(_c.about.visible, "no page is selected")
+	var all: Array = _walk()
+	assert_eq(all.size(), 9)
+	_c.set_page("Kiln Notes")
+	assert_true(_c.about.is_visible_in_tree())
+	assert_eq(_c.about.text, "About this page (2)")
+	assert_eq(_walk(), all, "nothing is left out before the press")
+	_press_about()
+	assert_eq(_c.about.text, "All questions")
+	assert_eq(_walk(), [all[2], all[3]], "in the order of the whole list")
+	assert_string_starts_with(_c.note.text, "Question 2 of 2 about this page.")
+	_c.set_page("Iron Stove")
+	assert_eq(_walk(), [all[4], all[7], all[8]], "another page is selected")
+	_c.set_page("No Such Page")
+	assert_eq(_c.question.text, "")
+	assert_eq(_c.note.text, "No questions about this page.")
+	assert_true(_c.middle.disabled and _c.next.disabled and _c.previous.disabled)
+	assert_eq(_c.about.text, "All questions", "the way back")
+	_c.set_page("")
+	assert_false(_c.about.visible)
+	assert_eq(_walk(), all)
+	assert_eq(await _answer(404, "", 60), {}, "the server is asked nothing for any of it")
+
+
+func test_one_of_them_is_opened_and_left_like_any_other() -> void:
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.set_page("Moss Teapot")
+	assert_eq(_c.about.text, "About this page (6 so far)")
+	_press_about()
+	_c.middle.pressed.emit()
+	assert_eq((await _answer(200, _replies["blind"]))["line"], "GET " + LINK)
+	assert_eq([_c._view["state"], _c.question.text], ["blind", ASKED])
+	assert_false(_c.about.visible, "it is about the list")
+	assert_true(_c.client.question_open())
+	_c.set_room(ROOM)
+	_c.room.pressed.emit()
+	_judge("wrong", 1)
+	_c.set_page("Iron Stove")
+	assert_eq(_c.question.text, ASKED, "what is open stays open")
+	assert_eq(_c.second.what, "wrong", "and the first press stands")
+	assert_eq(_c.client.shown_question(), QUESTION_ID, "and the room is told nothing")
+	_c.middle.pressed.emit()
+	assert_ne(_c.question.text, ASKED)
+	assert_string_starts_with(_c.note.text, "Question 1 of 3 so far about this page.")
+
+
+func test_without_the_feature_a_selected_page_changes_nothing() -> void:
+	_hud.show_page("find")
+	_connect()
+	await _answer(404, "")
+	var before: Array = [_on_rail(), _shown_text(), _all_text()]
+	watch_signals(_c.client)
+	for page: String in ["Copper Kettle", "No Such Page", ""]:
+		_c.set_page(page)
+		assert_signal_not_emitted(_c.client, "changed", "nothing is even laid out again")
+		assert_eq([_on_rail(), _shown_text(), _all_text()], before, page)
+		assert_eq([_c.client.view()["state"], _c.client.view()["about_button"]], ["absent", ""])
+	assert_eq(await _answer(404, "", 60), {})
+
+
+func test_the_choice_fits_beside_the_button_of_the_room() -> void:
+	var host: Control = _hud.get_node(TABS)
+	_connect()
+	await _answer(200, _replies["list"])
+	_hud.show_page("questions")
+	_c.set_room(ROOM)
+	_c.set_people(_ben(OTHER_ID, "Wm".repeat(12)))
+	await _stands_still()
+	var theirs: Dictionary = _replies["blind"].duplicate(true)
+	theirs["id"] = OTHER_ID
+	await _answer(200, theirs)
+	for page: String in ["Copper Kettle", "No Such Page"]:
+		_c.set_page(page)
+		for i: int in 2:
+			await get_tree().process_frame
+			assert_true(_c.room.visible and _c.about.visible)
+			var need: Vector2 = _c.page.get_combined_minimum_size()
+			assert_lte(need.x, host.size.x - _c.page.offset_left, "%s: width" % _c.about.text)
+			assert_lte(need.y, host.size.y, "%s: height" % _c.about.text)
+			assert_lte(_c.note.get_line_count(), _c.NOTE_LINES, _c.note.text)
+			assert_gte(_c.about.get_combined_minimum_size().y, 54.0)
+			_press_about()
+
+
+# However a node came to be selected: the scene has one way to select and one to let go.
+func test_the_scene_tells_which_page_is_selected() -> void:
+	var scene: Node3D = (load("res://scenes/GraphScene.tscn") as PackedScene).instantiate()
+	add_child_autofree(scene)
+	await get_tree().process_frame
+	var real: Node = scene.hud.candidates
+	var page := FakePage.new()
+	scene._vc_conn.client = FakeStore.new()
+	scene.hud.candidates = page
+	scene.select_volume_node(&"knowledge", &"visionclaw", 7)
+	scene.select_volume_node(&"ontology", &"visionclaw", 8)
+	scene.select_volume_node(&"codescape", &"codescape", 7)
+	scene.clear_volume_selection()
+	assert_eq(page.told, ["Page 7", "Page 8", "", ""], "Codescape has no pages")
+	scene.hud.candidates = real
+	page.client.free()
+	page.second.free()
+	page.free()
 
 
 # --- it fits ------------------------------------------------------------------------------

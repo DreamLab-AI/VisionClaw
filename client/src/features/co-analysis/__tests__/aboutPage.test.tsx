@@ -20,7 +20,7 @@ import { CandidatePanel } from '../CandidatePanel';
 import { useCandidateStore } from '../candidateStore';
 import { useMarkStore } from '../markStore';
 import { readList } from '../readReply';
-import { aboutText, ALL_QUESTIONS, BACK_TO_ABOUT, GONE, NONE_ABOUT, NONE_ABOUT_SO_FAR } from '../wording';
+import { aboutText, ALL_QUESTIONS, askedText, BACK_TO_ABOUT, GONE, NONE_ABOUT, NONE_ABOUT_SO_FAR, titlesOf } from '../wording';
 import { ADA, BEN, blind, CANARY, FakeServer, idOf, SCORE, verdictOf } from './fakeServer';
 import { signIn } from './testAuth';
 
@@ -89,6 +89,8 @@ describe('the fixture that the headset reads too', () => {
       (/candidates$/.test(String(to)) ? Response.json({ items, more }) : new Response(null, { status: 404 }))));
     await openList();
     const list = () => screen.queryByRole('list', { name: 'Questions' });
+    const words = new Map(read.map(({ id, item }) => [numbers([{ id }])[0], item && askedText(item.wording, item.question, titlesOf(item.pages))]));
+    expect(new Set(words.values()).size).toBe(read.length);
     for (const step of steps as Array<{ do: { select?: string | null; about?: boolean; erased?: number }; shown: number[]; offer: string | null; none?: string }>) {
       const what = JSON.stringify(step.do);
       if (step.do.select !== undefined) choose(step.do.select);
@@ -102,12 +104,8 @@ describe('the fixture that the headset reads too', () => {
         press('Read the list again');
         await settle();
       }
-      expect(list() ? within(list()!).getAllByRole('listitem') : [], what).toHaveLength(step.shown.length);
-      const titles = new Map(readList(shared.list[0])!.items.map((entry) => [numbers([entry])[0], entry]));
-      for (const [i, n] of step.shown.entries()) {
-        const first = titles.get(n)!.item!.pages[0].title;
-        expect(within(list()!).getAllByRole('listitem')[i], `${what}: ${n}`).toHaveTextContent(first);
-      }
+      const asked = list() ? within(list()!).getAllByRole('button').map((b) => b.firstChild?.textContent) : [];
+      expect(asked, what).toEqual(step.shown.map((n) => words.get(n)));
       expect(about()?.textContent ?? null, what).toBe(step.offer);
       if (step.none) expect(screen.getByText(step.none)).toHaveAttribute('role', 'status');
     }
@@ -233,7 +231,8 @@ describe('the questions about the selected page', () => {
       press('Wrong');
       press('Give this verdict');
       await screen.findByRole('region', { name: 'How it was found' });
-      const sent = server.calls.map(({ method, path, body }) => ({ method, path, body }));
+      // `LoadRun` asks for the role each time somebody signs in, whichever list there is.
+      const sent = server.calls.filter((c) => c.path.startsWith('/api/candidates')).map(({ method, path, body }) => ({ method, path, body }));
       press(narrowed ? BACK_TO_ABOUT : ALL_QUESTIONS);
       expect(shown()).toEqual(narrowed ? [5, 3, 1] : [5, 4, 3, 2, 1]);
       expect(button(/Teapot 3\b/)).toHaveFocus();

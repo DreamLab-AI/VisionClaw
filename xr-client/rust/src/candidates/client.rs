@@ -166,6 +166,8 @@ impl CandidateClient {
             "can_previous": view.can_previous,
             "can_next": view.can_next,
             "can_ask_again": view.can_ask_again,
+            "about_button": view.about_button,
+            "about_hint": view.about_hint,
             "room_button": room.button,
             "room_hint": room.hint,
             "room_shown": room.shown,
@@ -190,6 +192,22 @@ impl CandidateClient {
     fn previous(&mut self) {
         let request = self.machine.step(false);
         self.after(request);
+    }
+
+    /// The page of the node selected in the graph, by its name; "" for none. Nobody is asked or told
+    /// anything because of it: it only says which of the questions here are about that page.
+    #[func]
+    fn select_page(&mut self, page: GString) {
+        if self.machine.select_page(Some(page.to_string())) {
+            self.after_room();
+        }
+    }
+
+    /// Between the questions about that page and all of them.
+    #[func]
+    fn press_about(&mut self) {
+        self.machine.show_about(!self.machine.is_narrowed());
+        self.after_room();
     }
 
     /// Opens the question of the list that is shown.

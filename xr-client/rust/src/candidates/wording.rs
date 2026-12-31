@@ -18,6 +18,11 @@ use super::state::{Judged, Machine, Revealed, Said, State, Why};
 
 /// The label of ADR-2279, point 6.
 pub const EXPERIMENT: &str = "Experiment. No method has passed its test yet.";
+/// The button for all questions, while the list has only those about the selected page (ADR-2282,
+/// point 9). The desktop has the same words (`wording.ts`).
+pub const ALL_QUESTIONS: &str = "All questions";
+pub const NONE_ABOUT: &str = "No questions about this page.";
+pub const NONE_ABOUT_SO_FAR: &str = "None of the questions read so far is about this page.";
 /// Lines the page keeps for the question, at its largest text (24 px over 976 px).
 pub const QUESTION_LINES: usize = 3;
 pub const QUESTION_EMS: f32 = 38.0;
@@ -106,6 +111,10 @@ pub struct View {
     pub can_previous: bool,
     pub can_next: bool,
     pub can_ask_again: bool,
+    /// The button that narrows the list to the questions about the selected page, or gives all of them
+    /// again. "" for none: a question is open, or no page is selected.
+    pub about_button: String,
+    pub about_hint: &'static str,
 }
 
 /// What the page shows of `machine`.
@@ -126,7 +135,11 @@ pub fn view(machine: &Machine) -> View {
         // Not in the list, so it has no number there.
         synthetic = false;
     } else if let Some(item) = item {
-        view.place = format!("Question {}", machine.at() + 1);
+        let at = machine.at() + 1;
+        view.place = match machine.about_page().filter(|_| machine.is_narrowed()) {
+            Some((of, more)) => format!("Question {at} of {} about this page", counted(of, more)),
+            None => format!("Question {at}"),
+        };
         view.question = question(&item.question, &item.pages);
     }
     let mut open = |view: &mut View, blind: &CandidateBlind| {
@@ -164,11 +177,17 @@ pub fn view(machine: &Machine) -> View {
         State::List => {
             view.state = "list";
             view.can_open = item.is_some() && !waiting;
-            view.can_ask_again = item.is_none() && !waiting;
+            view.can_ask_again = machine.is_empty() && !waiting;
+            let about = machine.about_page();
+            (view.about_button, view.about_hint) = about_button(machine);
             if waiting {
                 view.note = "Asking the server…".to_string();
             } else if item.is_none() {
-                otherwise(&mut view, "There is no question now.");
+                match about {
+                    None => otherwise(&mut view, "There is no question now."),
+                    Some((_, false)) => otherwise(&mut view, NONE_ABOUT),
+                    Some((_, true)) => otherwise(&mut view, NONE_ABOUT_SO_FAR),
+                }
             } else {
                 otherwise(&mut view, "Open it to see what speaks for and against it.");
             }
@@ -222,6 +241,31 @@ pub fn view(machine: &Machine) -> View {
     view
 }
 
+/// The button for the questions about the selected page, and what it does.
+fn about_button(machine: &Machine) -> (String, &'static str) {
+    match machine.about_page() {
+        None => (String::new(), ""),
+        Some(_) if machine.is_narrowed() => (
+            ALL_QUESTIONS.to_string(),
+            "Goes through all questions again",
+        ),
+        Some((of, more)) => (
+            about(of, more),
+            "Goes through the questions that name the page selected in the graph, and no others",
+        ),
+    }
+}
+
+/// The words of that button.
+pub fn about(of: usize, more: bool) -> String {
+    format!("About this page ({})", counted(of, more))
+}
+
+/// `more`: the server has questions that were not read yet, so there may be others.
+fn counted(of: usize, more: bool) -> String {
+    format!("{of}{}", if more { " so far" } else { "" })
+}
+
 /// Why there may be fewer rings in the graph than pages in the question.
 pub fn marked(marked: usize, of: usize) -> String {
     match (marked, of) {
@@ -239,6 +283,7 @@ fn said(said: Said) -> &'static str {
         Said::Refused => "The server refused this. Nothing was stored.",
         Said::RefusedAs(code) => code.wording(),
         Said::NoMoreNow => "No more questions can be fetched now.",
+        Said::NoneOfThese => "None of the questions read just now is about this page.",
     }
 }
 
