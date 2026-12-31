@@ -18,7 +18,7 @@ use super::state::{Judged, Machine, Revealed, Said, State, Why};
 
 /// The label of ADR-2279, point 6.
 pub const EXPERIMENT: &str = "Experiment. No method has passed its test yet.";
-/// The button for all questions, while the list has only those about the selected page (ADR-2282,
+/// The button for the whole list, beside the one for the questions about the selected page (ADR-2282,
 /// point 9). The desktop has the same words (`wording.ts`).
 pub const ALL_QUESTIONS: &str = "All questions";
 pub const NONE_ABOUT: &str = "No questions about this page.";
@@ -111,10 +111,11 @@ pub struct View {
     pub can_previous: bool,
     pub can_next: bool,
     pub can_ask_again: bool,
-    /// The button that narrows the list to the questions about the selected page, or gives all of them
-    /// again. "" for none: a question is open, or no page is selected.
+    /// The button for the questions about the selected page, beside [`ALL_QUESTIONS`]. "" for none of
+    /// the two: a question is open, or no page is selected.
     pub about_button: String,
-    pub about_hint: &'static str,
+    /// The list has only those questions.
+    pub is_narrowed: bool,
 }
 
 /// What the page shows of `machine`.
@@ -178,12 +179,13 @@ pub fn view(machine: &Machine) -> View {
             view.state = "list";
             view.can_open = item.is_some() && !waiting;
             view.can_ask_again = machine.is_empty() && !waiting;
-            let about = machine.about_page();
-            (view.about_button, view.about_hint) = about_button(machine);
+            let those = machine.about_page();
+            view.about_button = those.map_or(String::new(), |(of, more)| about(of, more));
+            view.is_narrowed = machine.is_narrowed();
             if waiting {
                 view.note = "Asking the server…".to_string();
             } else if item.is_none() {
-                match about {
+                match those {
                     None => otherwise(&mut view, "There is no question now."),
                     Some((_, false)) => otherwise(&mut view, NONE_ABOUT),
                     Some((_, true)) => otherwise(&mut view, NONE_ABOUT_SO_FAR),
@@ -241,22 +243,7 @@ pub fn view(machine: &Machine) -> View {
     view
 }
 
-/// The button for the questions about the selected page, and what it does.
-fn about_button(machine: &Machine) -> (String, &'static str) {
-    match machine.about_page() {
-        None => (String::new(), ""),
-        Some(_) if machine.is_narrowed() => (
-            ALL_QUESTIONS.to_string(),
-            "Goes through all questions again",
-        ),
-        Some((of, more)) => (
-            about(of, more),
-            "Goes through the questions that name the page selected in the graph, and no others",
-        ),
-    }
-}
-
-/// The words of that button.
+/// The button for the questions about the selected page.
 pub fn about(of: usize, more: bool) -> String {
     format!("About this page ({})", counted(of, more))
 }

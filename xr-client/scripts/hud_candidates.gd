@@ -45,9 +45,11 @@ var middle: Button = null
 var next: Button = null
 ## The shared room's: shows the open question there, takes that back, or opens somebody else's.
 var room: Button = null
-## Between all questions and those about the page selected in the graph (ADR-2282, point 9). There only
-## while a page is selected and no question is open.
-var about: Button = null
+## All questions, or those about the page selected in the graph (ADR-2282, point 9). There only while a
+## page is selected and no question is open, so it takes the room of the evidence.
+var which_row: HBoxContainer = null
+var all: Widgets.StateButton = null
+var about: Widgets.StateButton = null
 var leaf_row: HBoxContainer = null
 var heading: Label = null
 var leaf: Label = null
@@ -91,9 +93,13 @@ func build(w: Widgets) -> Dictionary:
 		ways.add_child(b)
 	room = w.button("", _press_room, "")
 	ways.add_child(room)
-	about = w.button("", client.press_about, "")
-	ways.add_child(about)
 	page.add_child(ways)
+	which_row = w.row("Which")
+	all = w.state(client.all_words(), client.show_about.bind(false), "Goes through every question")
+	about = w.state("", client.show_about.bind(true), "Goes through the questions that name the page selected in the graph")
+	which_row.add_child(all)
+	which_row.add_child(about)
+	page.add_child(which_row)
 	page.add_child(_build_leaf(w))
 	verdict_row = w.row("Verdicts")
 	for v: PackedStringArray in client.verdicts():
@@ -236,8 +242,9 @@ func _refresh() -> void:
 	room.visible = room.text != ""
 	room.set_meta(Widgets.HINT_META, _view["room_hint"])
 	about.text = _view["about_button"]
-	about.visible = about.text != ""
-	about.set_meta(Widgets.HINT_META, _view["about_hint"])
+	about.show_on(_view["is_narrowed"])
+	all.show_on(not _view["is_narrowed"])
+	which_row.visible = about.text != ""
 	leaf_row.visible = not _view["headings"].is_empty()
 	verdict_row.visible = leaf_row.visible
 	_refresh_leaf()

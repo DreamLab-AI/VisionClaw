@@ -476,15 +476,18 @@ func test_the_questions_about_the_selected_page_are_one_press_away() -> void:
 	_connect()
 	await _answer(200, _replies["list"])
 	_hud.show_page("questions")
-	assert_false(_c.about.visible, "no page is selected")
+	assert_false(_c.which_row.visible, "no page is selected")
 	var all: Array = _walk()
 	assert_eq(all.size(), 9)
+	assert_eq(_c.all.text, "All questions")
 	_c.set_page("Kiln Notes")
 	assert_true(_c.about.is_visible_in_tree())
 	assert_eq(_c.about.text, "About this page (2)")
 	assert_eq(_walk(), all, "nothing is left out before the press")
+	assert_eq([_c.all.on, _c.about.on], [true, false])
 	_press_about()
-	assert_eq(_c.about.text, "All questions")
+	assert_eq([_c.all.on, _c.about.on], [false, true])
+	assert_ne(_c.all.state_text(), _c.about.state_text(), "in a sign and a word, not in colour alone")
 	assert_eq(_walk(), [all[2], all[3]], "in the order of the whole list")
 	assert_string_starts_with(_c.note.text, "Question 2 of 2 about this page.")
 	_c.set_page("Iron Stove")
@@ -493,9 +496,12 @@ func test_the_questions_about_the_selected_page_are_one_press_away() -> void:
 	assert_eq(_c.question.text, "")
 	assert_eq(_c.note.text, "No questions about this page.")
 	assert_true(_c.middle.disabled and _c.next.disabled and _c.previous.disabled)
-	assert_eq(_c.about.text, "All questions", "the way back")
+	assert_eq(_c.about.text, "About this page (0)")
+	_c.all.pressed.emit()
+	assert_eq(_walk(), all)
+	_press_about()
 	_c.set_page("")
-	assert_false(_c.about.visible)
+	assert_false(_c.which_row.visible)
 	assert_eq(_walk(), all)
 	assert_eq(await _answer(404, "", 60), {}, "the server is asked nothing for any of it")
 
@@ -510,7 +516,7 @@ func test_one_of_them_is_opened_and_left_like_any_other() -> void:
 	_c.middle.pressed.emit()
 	assert_eq((await _answer(200, _replies["blind"]))["line"], "GET " + LINK)
 	assert_eq([_c._view["state"], _c.question.text], ["blind", ASKED])
-	assert_false(_c.about.visible, "it is about the list")
+	assert_false(_c.which_row.visible, "it is about the list")
 	assert_true(_c.client.question_open())
 	_c.set_room(ROOM)
 	_c.room.pressed.emit()
@@ -538,7 +544,7 @@ func test_without_the_feature_a_selected_page_changes_nothing() -> void:
 	assert_eq(await _answer(404, "", 60), {})
 
 
-func test_the_choice_fits_beside_the_button_of_the_room() -> void:
+func test_the_choice_of_questions_fits_the_page() -> void:
 	var host: Control = _hud.get_node(TABS)
 	_connect()
 	await _answer(200, _replies["list"])
@@ -553,12 +559,14 @@ func test_the_choice_fits_beside_the_button_of_the_room() -> void:
 		_c.set_page(page)
 		for i: int in 2:
 			await get_tree().process_frame
-			assert_true(_c.room.visible and _c.about.visible)
+			assert_true(_c.room.visible and _c.about.is_visible_in_tree())
 			var need: Vector2 = _c.page.get_combined_minimum_size()
 			assert_lte(need.x, host.size.x - _c.page.offset_left, "%s: width" % _c.about.text)
 			assert_lte(need.y, host.size.y, "%s: height" % _c.about.text)
 			assert_lte(_c.note.get_line_count(), _c.NOTE_LINES, _c.note.text)
-			assert_gte(_c.about.get_combined_minimum_size().y, 54.0)
+			for b: Button in [_c.all, _c.about]:
+				assert_gte(b.get_combined_minimum_size().y, 54.0)
+				assert_eq(b.action_mode, BaseButton.ACTION_MODE_BUTTON_PRESS)
 			_press_about()
 
 

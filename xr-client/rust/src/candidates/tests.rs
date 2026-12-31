@@ -1494,14 +1494,11 @@ fn the_questions_about_a_page_are_those_of_the_shared_fixture() {
             let most = wanted.len() + usize::from(!more);
             assert_eq!(walked(&mut m, most), wanted, "{what}");
             let shown = view(&m);
-            // One button takes the place of the desktop's two: it says what a press does.
-            let offer = m.about_page().map(|(of, more)| wording::about(of, more));
-            assert_eq!(offer.as_deref(), step["offer"].as_str(), "{what}");
-            let button = match offer {
-                Some(_) if m.is_narrowed() => wording::ALL_QUESTIONS.to_string(),
-                other => other.unwrap_or_default(),
-            };
-            assert_eq!(shown.about_button, button, "{what}");
+            assert_eq!(
+                shown.about_button,
+                step["offer"].as_str().unwrap_or_default(),
+                "{what}"
+            );
             if let Some(none) = step["none"].as_str() {
                 assert_eq!((shown.note.as_str(), shown.question.as_str()), (none, ""));
                 assert!(!shown.can_open && !shown.can_ask_again, "{what}");

@@ -167,12 +167,18 @@ impl CandidateClient {
             "can_next": view.can_next,
             "can_ask_again": view.can_ask_again,
             "about_button": view.about_button,
-            "about_hint": view.about_hint,
+            "is_narrowed": view.is_narrowed,
             "room_button": room.button,
             "room_hint": room.hint,
             "room_shown": room.shown,
             "room_note": room.note,
         }
+    }
+
+    /// The words of the button for the whole list.
+    #[func]
+    fn all_words() -> GString {
+        GString::from(wording::ALL_QUESTIONS)
     }
 
     /// The four verdicts as `[written form, words]`, in their order.
@@ -203,10 +209,10 @@ impl CandidateClient {
         }
     }
 
-    /// Between the questions about that page and all of them.
+    /// Goes through the questions about that page only, or through all of them.
     #[func]
-    fn press_about(&mut self) {
-        self.machine.show_about(!self.machine.is_narrowed());
+    fn show_about(&mut self, about: bool) {
+        self.machine.show_about(about);
         self.after_room();
     }
 
