@@ -670,10 +670,16 @@ async function nowhere(what, gone, was) {
 /** The same page as text, with its `public` line turned. */
 const turned = (text, to) => text.replace(/^public: (true|false)$/m, `public: ${to}`);
 const reloaded = () => sleep(1000);
+/** The list as it is before a part changes something: with the question that the part is about, or there is nothing
+ *  to compare with. The server may go by one listing of the corpus for up to 30 s (ADR-2281, point 10). */
+const listBefore = (candidate) => until('the list has the question of this part', async () => {
+  const was = idsOf(await listAll(ben));
+  return was.includes(idOf(candidate)) && was;
+}, 40_000, 2000);
 
 await step('4 a page turns private', async () => {
   const page = pages.turnsPrivate;
-  const was = idsOf(await listAll(ben));
+  const was = await listBefore(picked.turnsPrivate);
   const kept = (await read(ben, idOf(picked.main))).face();
   fs.writeFileSync(pageFile(page), turned(fs.readFileSync(pageFile(page), 'utf8'), false));
   same('before any sync: gone at once', (await read(ada, idOf(picked.turnsPrivate))).status, 404);
@@ -707,12 +713,13 @@ await step('4 a listing that is not complete', async () => {
   }
   await server.sync(owner);
   await reloaded();
+  // Not waited for: a listing that lacked the locked folder may not hide them once a sync has seen it all.
   same('when the page is back, so are the question and its verdicts', (await read(ben, id)).face(), before);
 }, ['5 backup']);
 
 await step('4 a page is deleted', async () => {
   const page = pages.deleted;
-  const was = idsOf(await listAll(ben));
+  const was = await listBefore(picked.deleted);
   fs.rmSync(pageFile(page));
   await server.sync(owner);
   await reloaded();
@@ -724,7 +731,7 @@ await step('4 a page is deleted', async () => {
 await step('4 a private twin of a public name', async () => {
   const page = pages.twin;
   const id = idOf(picked.twin);
-  const was = idsOf(await listAll(ben));
+  const was = await listBefore(picked.twin);
   const before = (await read(ben, id)).face();
   const twin = path.join(VAULT, 'working', `${page}.md`);
   write(twin, `${frontmatter(false, page)}Private.\n`);
