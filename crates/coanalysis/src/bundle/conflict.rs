@@ -19,9 +19,10 @@
 //! `contrasts-with` has no published semantics (ADR-2280, point 2): that it denies
 //! a parent is the corpus's own rule, `RELATION_CONTRADICTION` of `vault
 //! conflicts`, and that rule says nothing of a parent's parent, so neither does
-//! this one; that it denies `same-as` is this module's reading. `is-a` both ways would make the two one
-//! class in OWL, which is consistent; the corpus's gate refuses it as impossible
-//! (`SUBCLASS_CYCLE`).
+//! this one; that it denies `same-as` was this module's reading, and the owner
+//! confirmed it on 31 December 2026 (ADR-2275). `is-a` both ways would make the
+//! two one class in OWL, which is consistent; the corpus's gate refuses it as
+//! impossible (`SUBCLASS_CYCLE`).
 //!
 //! **What is left out.** The vocabulary cannot declare a relation asymmetric: OWL 2
 //! EL has no such axiom and the loader refuses it (ADR-2126). So no other relation
