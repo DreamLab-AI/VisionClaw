@@ -25,11 +25,44 @@ const LOCK_FILE: &str = "visionclaw-server.lock";
 /// (`ontology_generation::PublishedStorage`).
 pub(crate) const PODS_LOCK_FILE: &str = ".visionclaw-pods.lock";
 
+/// The operating system's lock (`flock`) on an open file, given back when this
+/// is dropped.
+///
+/// Closing the file is not enough for that. The lock belongs to the open file,
+/// and a child process that another thread is starting has a copy of it from
+/// its `fork` until its `exec`, so the lock would outlive its owner by that
+/// long and the next claim would be refused. Unlocking gives it back whatever
+/// copies are open. A process that is killed unlocks nothing: its lock then
+/// goes with the last copy.
+#[derive(Debug)]
+pub(crate) struct HeldLock(File);
+
+impl HeldLock {
+    /// Lock `file`, or say at once why not.
+    pub(crate) fn try_take(file: File) -> Result<Self, TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+
+    /// The copy of the open file that a child has between `fork` and `exec`.
+    #[cfg(test)]
+    pub(crate) fn as_a_child_has_it(&self) -> File {
+        self.0.try_clone().unwrap()
+    }
+}
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        // If this fails, closing the file is what is left.
+        let _ = self.0.unlock();
+    }
+}
+
 /// The claim on a directory, held until this is dropped or the process
 /// ends, however it ends.
 #[derive(Debug)]
 pub struct SoleProcess {
-    _lock: File,
+    _lock: HeldLock,
 }
 
 /// Claim `data_dir`, or say why this process must not start.
@@ -78,8 +111,8 @@ fn lock(dir: &Path, name: &str, why: &str) -> io::Result<SoleProcess> {
         .truncate(false)
         .write(true)
         .open(&path)?;
-    match lock.try_lock() {
-        Ok(()) => Ok(SoleProcess { _lock: lock }),
+    match HeldLock::try_take(lock) {
+        Ok(lock) => Ok(SoleProcess { _lock: lock }),
         Err(TryLockError::WouldBlock) => Err(io::Error::new(
             io::ErrorKind::ResourceBusy,
             format!(
@@ -120,6 +153,20 @@ mod tests {
         assert!(claim_all(&two, Some(&nowhere)).is_ok());
         drop(server);
         assert!(claim_all(&two, Some(&pods)).is_ok());
+    }
+
+    /// A child that another thread is starting has a copy of the lock file
+    /// until it runs its own program. That copy must not keep the claim.
+    #[test]
+    fn a_claim_given_back_is_free_while_a_child_has_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = claim(dir.path()).unwrap();
+        let _child = first._lock.as_a_child_has_it();
+        assert!(claim(dir.path()).is_err(), "held while its owner lives");
+        drop(first);
+        let second = claim(dir.path()).expect("free once the owner is gone");
+        assert!(claim(dir.path()).is_err(), "and held again");
+        drop(second);
     }
 
     #[test]
