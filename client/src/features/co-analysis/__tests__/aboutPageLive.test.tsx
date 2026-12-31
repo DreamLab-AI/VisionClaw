@@ -42,6 +42,8 @@ describe.skipIf(!told)('the panel with a page selected, against a running server
   it('goes through its questions and writes down what it did', async () => {
     const sent: unknown[] = [];
     connectTo(live.origin, (...request) => { sent.push(request); });
+    // As the app starts: the panel hears of nobody before that.
+    await nostrAuth.initialize();
     await withKey(live.person);
     const { container } = render(<CandidatePanel />);
     const store = () => useCandidateStore.getState();

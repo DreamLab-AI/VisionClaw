@@ -565,7 +565,7 @@ await step('3 questions about the selected page', async () => {
   const asked = picked.main.question.pages[0];
   // Not named by anything of any question, its passages and evidence included.
   const everyWord = JSON.stringify([runA, latest].map((run) => run.candidates));
-  const quiet = pageOf(nodes.find((n) => pageOf(n) && vaultNames.includes(pageOf(n)) && !everyWord.includes(pageOf(n))) ?? {});
+  const quiet = pageOf(nodes.find((n) => Number(n.id) > 0 && pageOf(n) && vaultNames.includes(pageOf(n)) && !everyWord.includes(pageOf(n))) ?? {});
   const [askedNode, quietNode] = [asked, quiet].map((page) => Number(nodes.find((n) => pageOf(n) === page)?.id));
   check('both pages are in the graph, and only one has questions',
     askedNode > 0 && quietNode > 0 && about(asked).length > 0 && about(quiet).length === 0, `${askedNode} ${quietNode} ${about(asked).length} ${about(quiet).length}`);
