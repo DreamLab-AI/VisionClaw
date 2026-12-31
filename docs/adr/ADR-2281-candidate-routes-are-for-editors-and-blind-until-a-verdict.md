@@ -154,3 +154,6 @@ that this takes a room with 6,000 pages, and that no line of the log tells of a 
 Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: `candidate_handler.rs`. A look went by a question, and by roles, that it had read before it
 waited for the corpus; both are asked after that now (point 10). The routes answer as before. The test is
 `a_look_that_takes_long_goes_by_what_is_so_at_its_end` in `tests/candidate_routes.rs`; that file was run.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. Only a screen by
+language models has run: "Directional screen by language models. No person judged anything."

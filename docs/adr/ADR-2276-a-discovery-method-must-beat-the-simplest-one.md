@@ -147,3 +147,6 @@ screen's report has published sizes and overlaps of lists of 100. The draft is s
 
 Read again at `30dd23f97` on 31 December 2026: the rules of the screen by language models gained one dated note after the run, that for any later run
 the folder in which the calls run must belong to the user alone, and that a changed one never hides a breach. The registered rules, the report, its labels and this record's reading of them are unchanged.
+
+**Owner decision of 31 December 2026.** No review by people is being prepared now. The rules for it
+(`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) stay a draft, not registered.
