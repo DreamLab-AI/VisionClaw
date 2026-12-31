@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: co-analysis, a question is back as soon as its page is
+
+- **A question no longer stays hidden for up to 30 s after a locked folder is open again.** While a folder of the vault cannot be read, the
+  server cannot list the corpus whole. It kept such a listing for 30 s like any other, so a question whose page was back answered 404, and the
+  list was empty, also after a sync had seen everything. A request now has the corpus listed again after 1 s, or later if listing takes long. A
+  complete listing is kept as before, and an incomplete one still removes nothing. ADR-2280 has the details.
+- **Found on the owner's workstation**, where `scripts/co-analysis-acceptance.sh` passed 146 of 148 checks in each of two runs at `fbc163b54`. The
+  two that failed had this one cause. The script had passed elsewhere only because a sync there took nearly 30 s. The fix has not been run on the
+  workstation yet.
+- **The acceptance script** now waits until the list has the question that a part is about before it compares the list with a later one.
+- **The GPU gate ran there too, and exited 1**: 4,732 tests passed, 0 failed, 126 ignored and 0 sanitizer errors, but 127 lint warnings against a
+  limit of 33, as many as before co-analysis was merged. ADR-2275 and ADR-2282 have all results. No real headset was used, and the time of a frame
+  with and without a question was not measured.
+
 ### 2026-12-31: A server that stops gives its data directory back at once
 
 - **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the
