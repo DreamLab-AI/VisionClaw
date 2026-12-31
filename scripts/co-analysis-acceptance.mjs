@@ -58,6 +58,12 @@ const same = (name, got, wanted) => {
   const [a, b] = [got, wanted].map((v) => JSON.stringify(v));
   return check(name, a === b, a === b ? '' : `got ${a?.slice(0, 400)}, wanted ${b?.slice(0, 400)}`);
 };
+/** The same for two lists of texts. If they differ, both are printed whole, one text to a line. */
+const sameTexts = (name, got, wanted) => {
+  const lines = (texts) => texts.map((text) => `\n        ${text}`).join('');
+  return check(name, JSON.stringify(got) === JSON.stringify(wanted),
+    `got ${got.length}:${lines(got)}\n      wanted ${wanted.length}:${lines(wanted)}`);
+};
 const skip = (name, why) => {
   rows.push({ part, name, result: 'SKIP', detail: why });
   console.log(`SKIP  [${part}] ${name}: ${why}`);
@@ -523,7 +529,7 @@ await step('3 a question in a shared room', async () => {
   check('an Editor in the room is told which question is open', shown.editor.some((text) => text.includes(id)), shown.editor.join('\n'));
   check('and that it is not any more', !shown.editor.at(-1).includes('candidate'), shown.editor.at(-1));
   check('a viewer in the room hears of the people in it', without.outsider.some((text) => text.includes(ada.pubkey)));
-  same('and gets the same bytes with the question as without it', shown.outsider, without.outsider);
+  sameTexts('and gets the same bytes with the question as without it', shown.outsider, without.outsider);
   const { reply, headset, told } = shown.inside;
   same('a verdict given there says so', reply.json().verdicts.filter((v) => v.own).map((v) => v.inRoom), [true]);
   same('one from the headset too', headset.json().verdicts.filter((v) => v.own).map((v) => [v.revision, v.inRoom]), [[false, true], [true, true]]);
