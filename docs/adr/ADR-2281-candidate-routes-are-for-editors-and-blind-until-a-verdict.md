@@ -157,3 +157,7 @@ waited for the corpus; both are asked after that now (point 10). The routes answ
 
 **Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
 candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+**Questions about the selected page, 31 December 2026 (ADR-2282, point 9).** The routes did not change. Each client picks them out of the list it got from
+`GET /api/candidates`, which has the pages of each question already, so the server is asked nothing more and is not told which page. Who gets a list, and what
+everybody else gets, is as in this record. Tested with automated tests and simulated clients only: no person and no real headset.

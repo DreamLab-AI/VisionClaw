@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: co-analysis, the questions about the selected page
+
+- **With a page selected in the graph, the list of questions can be narrowed to those that name it,** at the desk and in the headset
+  (Find > Questions): "About this page", with their number, beside "All questions". The order is that of the list, and a question opens, is
+  marked, judged and shown to a room as before (ADR-2282, point 9, proposed).
+- **Nobody else learns of it.** Each client picks them out of the list it has read already. There is no new route, the server and the room are
+  told nothing, and somebody who may not list questions sees no button and no number. The number says "so far" until the list is read to its end.
+- Part of the experiment behind `CO_ANALYSIS_EXPERIMENT`, which is off by default. **Automated tests and simulated clients only: no person
+  and no real headset.**
+
 ### 2026-12-31: A server that stops gives its data directory back at once
 
 - **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the

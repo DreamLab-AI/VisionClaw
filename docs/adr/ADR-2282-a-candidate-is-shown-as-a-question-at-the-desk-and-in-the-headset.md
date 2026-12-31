@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e2275216ea190565a95bcc8abdcbca49b8b51a8d
+verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -118,6 +118,17 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      read it", and read when the minute is over if it is still shown. What a person does themself is neither counted nor held up. If the server does not give a question, nothing is said.
    - **A verdict given there** names the room, from both clients (ADR-2281, point 7).
 8. **No claims.** No text says that the feature, the graph view or the headset improves discovery (ADR-2277).
+9. **Questions about the selected page.** While a page is selected in the graph, the list offers "About this page" with a number, beside "All
+   questions". It leaves out the questions that do not name that page, by the same rule as the mark; opening, judging and showing one are as before.
+   - **Both clients pick them out of the list they have read already.** Each entry of `GET /api/candidates` has the question with the
+     pages it names, so there is no new route and no new parameter, and the server is not told which page or that anything was picked.
+   - **Nothing new is shown.** The order is that of the list. The number counts questions the person has listed, and says "so far"
+     while the server has more. The rest is not fetched for it: the server could tell by such requests. The person reads on as before.
+   - **Who may not list questions** has no such button, no number and no text, whatever is selected.
+   - **The room is not told.** What is open stays open and shown when the choice or the selected page changes. The selection itself goes to
+     the room as it did (ADR-2260).
+   - It is kept in memory only: not after signing in as somebody else, nor after a new connection of the headset. Letting go of the page gives all questions back.
+   - "No questions about this page." is an ordinary answer. In the headset the choice is a row of two buttons for the usual ray press, with no new binding.
 
 ## Consequences
 - One wire definition for three programs, and one set of fixtures that all of them read.
@@ -209,3 +220,24 @@ gives the room's thread a little more work, which can move that moment. No diffe
 server, the order was wrong in 6 of 4,961 with a question and in 8 of 4,919 without, which is too few to rule out a small one. With the fix it was wrong in none of 9,962. On a clock that
 stands still, it was wrong at the same 2 of 401 moments of entry in both cases. The test is
 `a_desk_hears_that_it_is_in_before_it_hears_who_is` in `tests/desk_presence.rs`.
+
+Read again at `408248731` on 31 December 2026, with the questions about the selected page built (point 9). **Tested with automated tests and simulated clients only: no
+person and no real headset.** `tests/questions-about-page.json` has the words, which questions name which page, and walks through the list; both clients read it.
+The desktop's tests are in `aboutPage.test.tsx`, the headset's in `candidates/tests.rs` and `test_hud_candidates.gd`, and
+`scripts/co-analysis-acceptance.sh` has a part of its own, "questions about the selected page". The six rules it was built to, and what holds them:
+1. *Nothing new is revealed.* Order: `stay in the order of the server, whatever else a wrong reply says of them`,
+   `the_questions_about_a_page_are_those_of_the_shared_fixture`. Number: `are counted as far as the list was read, and reading on asks what it always asks`,
+   `a_list_narrowed_to_a_page_says_how_far_it_was_read`. Blind until the verdict: `are opened, marked and judged as from the whole list, blind until the verdict`,
+   `a_verdict_is_sent_and_reveals_the_same_from_a_narrowed_list`. Who may not list: `sees and causes the same whether or not the selected page has questions`,
+   `who_may_not_list_questions_is_shown_and_sends_the_same_whatever_is_selected`, `test_without_the_feature_a_selected_page_changes_nothing`,
+   `test_the_number_goes_with_the_feature`. In the acceptance run a Viewer gets the same bytes, from the routes and in the room, on a page with questions and on one without, and while an
+   Editor narrows the list or not. Times were not measured: a client without the list does no work that goes by the questions, and the server has no new path.
+2. *Nothing new leaves the client:* `send nothing by being chosen, counted or shown`, `nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed`, and in the acceptance run
+   the same requests in the same order with the whole list and the narrowed one.
+3. *The room is told what it was told:* `nobody is told that the list is narrowed, and a question of it is shown as any other`,
+   `what_is_open_stays_open_and_shown_to_the_room_whatever_the_list_has`, `test_one_of_them_is_opened_and_left_like_any_other`.
+4. *Outside the graph:* the server, the bundles and the graph's data were not changed. A deleted page: `lose those of a page that is deleted, as the whole list does`,
+   `the_questions_of_an_erased_page_leave_the_narrowed_list`.
+5. *None is ordinary:* `are said to be none in so many words, and that is no fault`, `test_the_questions_about_the_selected_page_are_one_press_away`.
+6. *Reach and legibility:* two labelled buttons in a named group at the desk, with the chosen one marked as pressed; in the headset
+   `test_the_choice_of_questions_fits_the_page`, with the usual press of a ray.
