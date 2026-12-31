@@ -189,5 +189,5 @@ Read again at `80136be44` on 30 December 2026: no file in `verified_paths` chang
 each later run that it publishes, in one list with the others that its rotation passes over, so "which it does not name either" above was true of
 `e63fbeac3` only. It still removes no such folder, and a copy of the candidates in it stays until someone deletes it. Points 11 and 12 hold as before.
 
-**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. Only a screen by
-language models has run: "Directional screen by language models. No person judged anything."
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
+candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
