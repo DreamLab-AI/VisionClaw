@@ -13,7 +13,7 @@
 //
 // Exit code 0 = every check passed, 1 = a check failed or a part was skipped, 2 = could not run.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -537,6 +537,83 @@ await step('3 a question in a shared room', async () => {
   const words = /verdict|wrong|score|revealed|method/i;
   same('nothing of a verdict is in what the room said', [...shown.editor, ...shown.outsider].filter((text) => words.test(text)), []);
   same('and it can be erased', [(await server.ask(ada, 'DELETE', MINE)).status, (await read(ada, id)).json().view], [204, 'blind']);
+}, ['3 a paired headset']);
+
+/** The desktop's own panel as `who` has it, with `page` selected: what it sent, and what was on the screen. */
+let panels = 0;
+async function panelOf(who, page, { narrowed, lists }) {
+  panels += 1;
+  const [told, seen, log] = ['told', 'seen', 'log'].map((what) => path.join(WORK, `panel-${panels}-${what}`));
+  fs.writeFileSync(told, JSON.stringify({
+    origin: server.origin, person: Buffer.from(who.secret).toString('hex'), page, narrowed, lists, seen,
+  }));
+  // Not in the way of the sockets of the room, which this process has to read meanwhile.
+  const out = fs.openSync(log, 'w');
+  const run = spawn(process.execPath, [path.join(CLIENT_DEPS, 'vitest/vitest.mjs'), 'run', 'src/features/co-analysis/__tests__/aboutPageLive.test.tsx'],
+    { cwd: path.join(ROOT, 'client'), stdio: ['ignore', out, out], env: { ...process.env, ABOUT_PAGE_LIVE: told } });
+  fs.closeSync(out);
+  const code = await new Promise((done) => { run.once('exit', done); run.once('error', done); });
+  if (code !== 0) throw new Error(`the panel of ${who.name}: ${fs.readFileSync(log, 'utf8').slice(-3000)}`);
+  return JSON.parse(fs.readFileSync(seen, 'utf8'));
+}
+
+await step('3 questions about the selected page', async () => {
+  const { nodes } = (await server.ask(owner, 'GET', '/api/graph/data')).json().data;
+  const numberOf = (page) => nodes.find((n) => (n.metadataId ?? n.metadata_id) === page)?.id;
+  const all = await listAll(ada);
+  const about = (page) => all.filter((item) => item.question.pages.includes(page));
+  const [asked, quiet] = [picked.main.question.pages[0], 'Working Filler'];
+  const [askedNode, quietNode] = [asked, quiet].map((page) => Number(numberOf(page)));
+  check('both pages are in the graph, and only one has questions',
+    askedNode > 0 && quietNode > 0 && about(asked).length > 0 && about(quiet).length === 0, `${askedNode} ${quietNode} ${about(asked).length} ${about(quiet).length}`);
+
+  /**
+   * Ada and the Viewer are in one room. Ada selects the page with questions and opens one, out of the
+   * whole list or a narrowed one; the Viewer selects `page` and asks for all there is to ask for.
+   */
+  const visit = async (narrowed, page, node) => {
+    const [editor, outsider] = [await server.enterRoom(ada, ROOM), await server.enterRoom(viewer, ROOM)];
+    await sleep(ROOM_ROUND);
+    editor.say('roomState', { selected: askedNode, held: [] });
+    outsider.say('roomState', { selected: node, held: [] });
+    await sleep(ROOM_ROUND);
+    const adas = await panelOf(ada, asked, { narrowed, lists: true });
+    const viewers = await panelOf(viewer, page, { narrowed: true, lists: false });
+    const faces = [];
+    for (const id of [UNKNOWN_ID, adas.opened]) {
+      for (const where of [LIST, `${LIST}?after=${id}`, at(id), `${at(id)}/proposal`]) {
+        const reply = await server.ask(viewer, 'GET', where);
+        faces.push(reply.face());
+        if (reply.face() !== (await server.ask(viewer, 'GET', beside(where))).face()) faces.push(`unlike an unknown path: ${where}`);
+      }
+    }
+    await sleep(ROOM_ROUND);
+    const heard = [...outsider.heard];
+    for (const who of [editor, outsider]) await who.leave();
+    await sleep(ROOM_ROUND);
+    return { adas, viewers, faces, heard };
+  };
+  const whole = await visit(false, quiet, quietNode);
+  const narrowed = await visit(true, quiet, quietNode);
+  const onAsked = await visit(true, asked, askedNode);
+
+  const wanted = about(asked);
+  same('the panel offers an Editor the questions about the page with their number',
+    [whole.adas.offer, narrowed.adas.offer], Array(2).fill(`About this page (${wanted.length})`));
+  same('the list has those and no others, or all', [narrowed.adas.shown.length, whole.adas.shown.length], [wanted.length, all.length]);
+  same('in the order of the whole list', narrowed.adas.shown,
+    whole.adas.shown.filter((_, i) => all[i].question.pages.includes(asked)));
+  same('the first of them by identifier is opened', [whole.adas.opened, narrowed.adas.opened], Array(2).fill(wanted[0].id));
+  same('narrowing it sends the server nothing that the whole list does not', narrowed.adas.sent, whole.adas.sent);
+  check('and no request names the page', !JSON.stringify(narrowed.adas.sent).includes(encodeURIComponent(asked)) && !JSON.stringify(narrowed.adas.sent).includes(asked));
+  same("the Viewer's panel is empty and holds no question", [onAsked.viewers.html, onAsked.viewers.items], ['', 0]);
+  same('and is and sends the same on a page with questions as on one without', onAsked.viewers, narrowed.viewers);
+  same('the Viewer gets the same bytes from every route on either page', onAsked.faces, narrowed.faces);
+  same('and the same while somebody else narrows the list or not', narrowed.faces, whole.faces);
+  same('each of them those of an unknown path', whole.faces.filter((face) => face.startsWith('unlike')), []);
+  check('the Viewer hears of the people in the room', whole.heard.some((text) => text.includes(ada.pubkey)));
+  sameTexts('and gets the same bytes while somebody else narrows the list or not', narrowed.heard, whole.heard);
+  sameTexts('and on a page with questions as on one without', onAsked.heard, narrowed.heard);
 }, ['3 a paired headset']);
 
 await step('3 somebody loses the role', async () => {
