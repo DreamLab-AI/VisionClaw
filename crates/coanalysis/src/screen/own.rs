@@ -4,6 +4,7 @@ use std::fs::{DirBuilder, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// Make the folder `path` with mode 0700, unless something of that name is there. A link
 /// is not followed. Its parent must exist.
@@ -26,9 +27,31 @@ pub(super) fn file() -> OpenOptions {
     options
 }
 
-/// The user of this process: the owner of a file that it makes, which has no name.
+/// The user of this process: the owner of a file that it makes, which has no name. Found
+/// once, so that no later check can fail because a file cannot be made.
 pub(super) fn user() -> Result<u32> {
-    Ok(tempfile::tempfile()?.metadata()?.uid())
+    static USER: OnceLock<u32> = OnceLock::new();
+    if let Some(&user) = USER.get() {
+        return Ok(user);
+    }
+    let user = tempfile::tempfile()?.metadata()?.uid();
+    Ok(*USER.get_or_init(|| user))
+}
+
+/// See that nobody but `user` (and root) can put something else in the place of `path`:
+/// the folder that it lies in is sticky, or belongs to `user` and no other may write to it.
+/// Without that, what [`check`] saw need not be what is entered by the same path later.
+pub(super) fn check_parent(path: &Path, user: u32) -> Result<()> {
+    let parent = path.parent().ok_or(ErrorKind::InvalidInput)?;
+    let found = std::fs::metadata(parent)?;
+    let sticky = found.mode() & 0o1000 != 0;
+    if sticky || (found.uid() == user && found.mode() & 0o022 == 0) {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorKind::PermissionDenied,
+        "others could replace it: the folder it lies in is neither sticky nor this user's alone",
+    ))
 }
 
 /// See that `path` itself, and not what a link of that name leads to, is a folder of
@@ -52,6 +75,25 @@ mod tests {
     use super::*;
     use std::fs::{set_permissions, Permissions};
     use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn a_folder_that_others_could_replace_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder, user) = (dir.path().join("folder"), user().unwrap());
+        for (mode, owner, good) in [
+            (0o700, user, true),
+            (0o755, user, true),
+            (0o1777, user, true),
+            (0o1777, user + 1, true),
+            (0o755, user + 1, false),
+            (0o777, user, false),
+            (0o770, user, false),
+            (0o702, user, false),
+        ] {
+            set_permissions(dir.path(), Permissions::from_mode(mode)).unwrap();
+            assert_eq!(check_parent(&folder, owner).is_ok(), good, "{mode:o}");
+        }
+    }
 
     #[test]
     fn only_a_folder_of_this_user_alone_is_taken() {

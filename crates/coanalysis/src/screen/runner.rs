@@ -395,6 +395,7 @@ impl Program {
         let io = |e| Error::Io(folder.to_path_buf(), e);
         let user = own::user().map_err(io)?;
         own::check(folder, user).map_err(io)?;
+        own::check_parent(folder, user).map_err(io)?;
         if std::fs::read_dir(folder).map_err(io)?.next().is_some() {
             return Err(Error::Refused("the folder of the calls is not empty"));
         }
@@ -422,6 +423,9 @@ impl Program {
     /// Make one call in `folder`, made if it is missing. Nothing is asked unless it is as
     /// it must be. How it is after the call is told beside what was printed, which has to
     /// be judged first: see [`unless_changed`].
+    ///
+    /// The folder is checked and then entered by its path. That is safe only because
+    /// [`Self::check`] also sees that nobody else can replace it.
     fn call_in(&self, folder: &Path, model: &str, request: &Request) -> Result<Printed, Error> {
         let wait = || std::thread::sleep(SHORT_WAIT);
         own::make(folder).map_err(|e| Error::Io(folder.to_path_buf(), e))?;
@@ -1041,6 +1045,13 @@ mod tests {
             let error = call(&clean, name).unwrap_err().to_string();
             assert!(error.contains(why), "{error}");
         }
+        // Nor in one that others could replace between the check and the call.
+        set_permissions(dir.path(), Permissions::from_mode(0o777)).unwrap();
+        let error = call(&clean, "good").unwrap_err().to_string();
+        assert!(error.contains("replace"), "{error}");
+        set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(asked(), 2);
+
         // It is seen if the folder was changed meanwhile.
         for (name, body) in [
             ("left", "echo x > note"),
