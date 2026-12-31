@@ -1635,9 +1635,11 @@ fn nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed() {
     let mut m = narrowed_to("Ash Lamp", m);
     assert_eq!(m.answered(200, &rest_of_list()), None);
     assert_eq!(m.opened(), Some(&id(LINK)), "what is open stays so");
-    // The whole list has no such button.
-    m.close();
+    // The whole list has no such button, also while the server has more of it.
+    let mut m = narrowed_to("Ash Lamp", begin());
+    assert!(m.has_more());
     m.show_about(false);
+    assert!(m.about_page().unwrap().1);
     assert_eq!((view(&m).more_button, m.read_more()), ("", None));
 }
 
