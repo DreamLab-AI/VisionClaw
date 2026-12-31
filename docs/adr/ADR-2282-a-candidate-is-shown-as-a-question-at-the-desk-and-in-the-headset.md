@@ -216,9 +216,22 @@ growing; the list has its room from the start now. Only the test and a comment i
 **Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
 candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
 
-**Not run, 31 December 2026.** The owner decided that the sprint closes without two measurements, which have never run for
-co-analysis. The GPU gate on the owner's workstation: **NOT RUN**. Any real headset: **NOT RUN**. Both can be run later.
-Nothing in this record says that either passed.
+**On the owner's workstation, 31 December 2026, at `fbc163b54`** (an RTX 6000 Ada, made-up data, no headset on; as reported by the session
+that ran it). This replaces the statement of the same day that the GPU gate had not run.
+- **The four co-analysis test programs** (`candidate_erasure`, `candidate_routes`, `co_analysis_flag`, `desk_presence`): 68 passed, 0 failed.
+- **The GPU gate, `scripts/gpu-physics-gate.sh`: it EXITED 1, so it did not pass.** Its tests: 4,732 passed, 0 failed, 126 ignored; the
+  compute sanitizer found 0 errors. It stopped at its lint limit, with 127 clippy warnings against a limit of 33. The commit just before
+  co-analysis was first merged (`2f93d49b7`) gives 127 too, so the count did not rise with co-analysis. The limit and the count are a matter for
+  the repository as a whole and are not settled here. The check of the ADR index, which the gate did not reach, was run by itself and passed.
+- **`scripts/co-analysis-acceptance.sh`: 146 of 148 in each of two runs.** The same two failed both times: "when the page is back, so are the
+  question and its verdicts", and, for a deleted page, "the list has all the others and no gap". Both have one cause, a fault in the server:
+  it went for 30 s by a listing of the corpus made while a folder was locked (ADR-2280, Verification). That was reproduced here on fast
+  storage, with the same two failures; it is inferred for the workstation, whose sync times were not reported.
+  The script had a part in the second: it took the empty list for the one to compare with. Both are changed in `ea6608948` and `e9aebd783`.
+  **The fix has NOT been run on the workstation.**
+- **Not measured:** the time of a frame or of a layout step with and without a question shown.
+
+Any real headset: **NOT RUN**. The owner decided that the sprint closes without it; it can be run later. Nothing in this record says that it passed.
 
 **Order at entry, 31 December 2026 (point 7).** Everybody at a desk gets `roomJoined` before the first `roomParticipants`, with a question
 open or without. This is a guarantee since `03de36ab7`; before, the two could change places when a round of the room fell between its answer to the join and the
