@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 5dfbc4a6f1d9217c75aebe42b74a6274f606516b
+verified_commit: dacf72b3e351315b6c28a4afabc5b4e729059aeb
 verified_paths: [src/services/ontology_generation.rs, .github/workflows/ontology-publish.yml, src/services/ontology_pull.rs, src/main.rs, scripts/ontology/pack-pod-resources.py, env.example, scripts/ontology/build-local-release.sh, docker-compose.unified.yml]
 owner: jjohare
 review_trigger: A pod that becomes reachable from CI (self-hosted runner or public endpoint); a change to the /public/ontology/ resource set; the release channel moving off GitHub (e.g. to the Loom or narrativegoldmine.com).
@@ -203,7 +203,10 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`3a22be55e`, one comment (read on 2026-12-30).** `docker-compose.unified.yml` alone changed among the cited files: in a comment on `DISTILL_BACKEND_URL`, a private network address became `<lan-host>`. No setting changed. The clauses hold as before.
 - **`2e2e68f98`, one comment (read on 2026-12-30).** The comment on `STRATUM_DECISIONS` in `env.example`, the only cited file that changed, now says that the provider can also be in the checkout that `STRATUM_EXTENSIONS_DIR` names. No setting changed. The clauses hold as before.
 - **`5dfbc4a6f`, one commented line in the example (read on 2026-12-31).** `env.example` gains a commented-out `CO_ANALYSIS_EXPERIMENT`
-  (ADR-2275). The four `ONTOLOGY_PULL_*` variables are documented as before. The clauses hold as before.
+  (ADR-2279). The four `ONTOLOGY_PULL_*` variables are documented as before. The clauses hold as before.
+- **`dacf72b3e`, the record that the example cites (read on 2026-12-31).** In `env.example` the comment on
+  `CO_ANALYSIS_EXPERIMENT` cites ADR-2279, which defines the flag, where it cited ADR-2275; the line above is corrected
+  to match. No setting changed. The clauses hold as before.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
