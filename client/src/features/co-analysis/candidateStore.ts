@@ -52,10 +52,17 @@ interface Everything {
   notice: string | null;
   trouble: Trouble | null;
   open: OpenQuestion | null;
+  /** Of the list, only the questions about the selected page are shown (`aboutPage.ts`). */
+  about: boolean;
 }
 
 interface CandidateState extends Everything {
   person: string | null;
+  /** The page selected in the graph, whoever is signed in. It is sent nowhere from here. */
+  page: string | null;
+  selectPage(page: string | null): void;
+  /** Show only the questions about that page, or all. */
+  showAbout(about: boolean): void;
   /** Somebody signed in, or nobody any more. Asks once whether there is anything for them. */
   signedInAs(person: string | null): Promise<void>;
   /** Read the list from its start. */
@@ -81,6 +88,7 @@ const NOTHING: Everything = {
   notice: null,
   trouble: null,
   open: null,
+  about: false,
 };
 
 /** The person's own latest verdict. The server lists each person's in the order they were given. */
@@ -159,6 +167,16 @@ export const useCandidateStore = create<CandidateState>((set, get) => {
   return {
     ...NOTHING,
     person: null,
+    page: null,
+
+    // Without a page there is nothing to narrow the list to, and the next page begins with all of it.
+    selectPage: (page) => {
+      if (page !== get().page) set({ page, ...(page === null && { about: false }) });
+    },
+
+    showAbout: (about) => {
+      if (get().page !== null) set({ about });
+    },
 
     signedInAs: async (person) => {
       const { person: was, feature, busy } = get();

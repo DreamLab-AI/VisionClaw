@@ -1,0 +1,50 @@
+{
+  "comment": "ADR-2282, point 9: which questions of the list are about the page that a person has selected, in which order and words. Read by client/src/features/co-analysis/__tests__/aboutPage.test.tsx and xr-client/rust/src/candidates/tests.rs, so that the desk and the headset agree. The questions are those of `list[0]` in tests/candidate-replies.json, named here by the number their identifier ends with. `names` is which of them name a page, the pages of a claim included. In `walks` a person selects a page (null: lets it go), switches to the questions about it or to all, and a question is erased; after each step `shown` is the list and `offer` is what the button for the page says (null: there is none).",
+  "words": {
+    "all": "All questions",
+    "about": "About this page ({n})",
+    "aboutSoFar": "About this page ({n} so far)",
+    "more": "More questions",
+    "none": "No questions about this page.",
+    "noneSoFar": "None of the questions read so far is about this page."
+  },
+  "names": [
+    { "page": "Copper Kettle", "questions": [1, 2, 3, 5, 6, 7, 8, 9] },
+    { "page": "Moss Teapot", "questions": [1, 5, 6, 7, 8, 9] },
+    { "page": "Iron Stove", "questions": [5, 8, 9] },
+    { "page": "Kiln Notes", "questions": [3, 4] },
+    { "page": "Salt Spoon", "questions": [3] },
+    { "page": "copper kettle", "questions": [] },
+    { "page": "The Copper Kettle", "questions": [] },
+    { "page": "Copper", "questions": [] },
+    { "page": "Ash Lamp", "questions": [] }
+  ],
+  "walks": [
+    {
+      "what": "the whole list was read",
+      "more": false,
+      "steps": [
+        { "do": { "about": true }, "shown": [1, 2, 3, 4, 5, 6, 7, 8, 9], "offer": null },
+        { "do": { "select": "Iron Stove" }, "shown": [1, 2, 3, 4, 5, 6, 7, 8, 9], "offer": "About this page (3)" },
+        { "do": { "about": true }, "shown": [5, 8, 9], "offer": "About this page (3)" },
+        { "do": { "select": "Kiln Notes" }, "shown": [3, 4], "offer": "About this page (2)" },
+        { "do": { "erased": 3 }, "shown": [4], "offer": "About this page (1)" },
+        { "do": { "select": "Salt Spoon" }, "shown": [], "offer": "About this page (0)", "none": "No questions about this page." },
+        { "do": { "about": false }, "shown": [1, 2, 4, 5, 6, 7, 8, 9], "offer": "About this page (0)" },
+        { "do": { "select": "Moss Teapot" }, "shown": [1, 2, 4, 5, 6, 7, 8, 9], "offer": "About this page (6)" },
+        { "do": { "about": true }, "shown": [1, 5, 6, 7, 8, 9], "offer": "About this page (6)" },
+        { "do": { "select": null }, "shown": [1, 2, 4, 5, 6, 7, 8, 9], "offer": null },
+        { "do": { "select": "Moss Teapot" }, "shown": [1, 2, 4, 5, 6, 7, 8, 9], "offer": "About this page (6)" }
+      ]
+    },
+    {
+      "what": "the server has more than was read",
+      "more": true,
+      "steps": [
+        { "do": { "select": "Kiln Notes" }, "shown": [1, 2, 3, 4, 5, 6, 7, 8, 9], "offer": "About this page (2 so far)" },
+        { "do": { "about": true }, "shown": [3, 4], "offer": "About this page (2 so far)" },
+        { "do": { "select": "Ash Lamp" }, "shown": [], "offer": "About this page (0 so far)", "none": "None of the questions read so far is about this page." }
+      ]
+    }
+  ]
+}

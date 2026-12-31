@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: staged
 supersedes: []
 superseded_by: []
-verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
+verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
 verified_paths: [crates/visionclaw-splat/src/manifest.rs, xr-client/rust/src/splat_loader.rs, xr-client/scripts/space_portals.gd, xr-client/scripts/splat_volume.gd, xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_show_pages.gd, xr-client/scripts/xr_prefs.gd]
 owner: jjohare
 review_trigger: The first headset session in the merged space, a second staged asset, or any change to ADR-2170's placement or budget rules.
@@ -93,5 +93,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-25, `c149ba9b8`.** `space_portals.gd`, `graph_scene.gd`: both grips move, turn and scale this space too, and a step of the viewer scale keeps that. `hud.gd`: the words of a hint. Placement, the guest and the stored multiplier are untouched; item 3 is amended.
 - **2026-12-25, `21ba01c35`.** `graph_scene.gd`: both grips turn and scale about the middle of the boxes at any size, and end when the space changes, the view goes dark, the server changes or the headset is taken off or loses focus; one must open before they start again. `space_portals.gd`: another server clears what was done to this space, and one that is stood in goes back in the dark. Placement, the guest and the stored multiplier are untouched.
 - **2026-12-25, `3f1100cc0`.** The scanned scene keeps its 6 m as a room of its own, and the merged space its life size: neither follows the new room setting. The panel gains a Room size row on Show › In view. In the merged space names, flight and teleports go by its width as it stands.
+- **2026-12-31, `408248731`.** `graph_scene.gd`: selecting a node, or letting it go, tells the page Find > Questions which page it stands for (ADR-2282, point 9). The merged space, its placement and its scale are untouched.
 
 **Earlier wording.** This entry replaced 57 sections on 2026-12-26; 43 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2178-a-staged-splat-scene-and-the-ontology-merge-into-one-walkable-space.md`; a pointer elsewhere in this record to a re-verification means that text.

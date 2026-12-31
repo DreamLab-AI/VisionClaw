@@ -45,6 +45,13 @@ var middle: Button = null
 var next: Button = null
 ## The shared room's: shows the open question there, takes that back, or opens somebody else's.
 var room: Button = null
+## All questions, or those about the page selected in the graph (ADR-2282, point 9). There only while a
+## page is selected and no question is open, so it takes the room of the evidence.
+var which_row: HBoxContainer = null
+var all: Widgets.StateButton = null
+var about: Widgets.StateButton = null
+## Reads more of the list while it is narrowed. Next goes only through what was read then.
+var more: Button = null
 var leaf_row: HBoxContainer = null
 var heading: Label = null
 var leaf: Label = null
@@ -89,6 +96,16 @@ func build(w: Widgets) -> Dictionary:
 	room = w.button("", _press_room, "")
 	ways.add_child(room)
 	page.add_child(ways)
+	which_row = w.row("Which")
+	all = w.state(client.all_words(), client.show_about.bind(false), "Goes through every question")
+	about = w.state("", client.show_about.bind(true), "Goes through the questions that name the page selected in the graph")
+	which_row.add_child(all)
+	which_row.add_child(about)
+	more = w.button("", client.read_more, "Asks the server for the next questions of the whole list")
+	which_row.add_child(more)
+	for b: Button in [all, about, more]:
+		b.add_theme_font_size_override("font_size", Widgets.SMALL)  # three of them fit beside the rail
+	page.add_child(which_row)
 	page.add_child(_build_leaf(w))
 	verdict_row = w.row("Verdicts")
 	for v: PackedStringArray in client.verdicts():
@@ -159,6 +176,11 @@ func set_room(room_urn: String) -> void:
 	client.set_room(room_urn)
 
 
+## The page of the node selected in the graph, by its name; "" for none. Nothing is sent because of it.
+func set_page(page_name: String) -> void:
+	client.select_page(page_name)
+
+
 ## Everybody else in the room (`participants_changed`): which question each of them shows.
 func set_people(people: Array) -> void:
 	var ids := PackedStringArray()
@@ -212,6 +234,8 @@ func _refresh() -> void:
 	if not is_there():
 		for l: Label in [label, question, heading, leaf, note]:
 			l.text = ""  # nothing of the last server is kept
+		about.text = ""
+		which_row.hide()
 		return
 	label.text = _view["label"]
 	question.text = _view["question"]
@@ -224,6 +248,13 @@ func _refresh() -> void:
 	room.text = _view["room_button"]
 	room.visible = room.text != ""
 	room.set_meta(Widgets.HINT_META, _view["room_hint"])
+	about.text = _view["about_button"]
+	about.show_on(_view["is_narrowed"])
+	all.show_on(not _view["is_narrowed"])
+	more.text = _view["more_button"]
+	more.visible = more.text != ""
+	more.disabled = not _view["can_read_more"]
+	which_row.visible = about.text != ""
 	leaf_row.visible = not _view["headings"].is_empty()
 	verdict_row.visible = leaf_row.visible
 	_refresh_leaf()

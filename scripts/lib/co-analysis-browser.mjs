@@ -70,6 +70,19 @@ export async function useDesk({ chromium, front, who, evidence, candidate, id, r
       await more.click();
       await page.waitForFunction((n) => document.querySelectorAll('[data-testid=questions-panel] ul[aria-label=Questions] button').length > n, had);
     }
+    // The graph says which node was clicked with this event. Here it is said for it: no node is clicked.
+    const select = (metadataId) => page.evaluate((id) => window.dispatchEvent(new CustomEvent('visionclaw:node-selected',
+      { detail: id && { nodeId: '1', metadataId: id, metadata: {} } })), metadataId);
+    await select(candidate.question.pages[0]);
+    const about = panel.getByRole('button', { name: /^About this page/ });
+    await about.click();
+    const narrowed = await list.getByRole('button').allInnerTexts();
+    check('with its page selected, the questions about the page are one press away and no others are shown',
+      narrowed.length > 0 && narrowed.every((entryText) => entryText.includes(candidate.question.pages[0])) && (await entry.count()) > 0
+        && (await about.innerText()).startsWith(`About this page (${narrowed.length}`), narrowed.join('\n'));
+    await shot('about-page.png');
+    await select(null);
+    check('and all are back when it is let go', (await list.getByRole('button').count()) > narrowed.length && (await about.count()) === 0);
     await page.waitForTimeout(3000);
     const without = await markPixels(page);
     await entry.first().click();
