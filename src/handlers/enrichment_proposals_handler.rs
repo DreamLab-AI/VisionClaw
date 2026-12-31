@@ -50,6 +50,7 @@ use crate::services::signed_decision::{
     UNSIGNED_ADMINISTRATIVE_LABEL,
 };
 use crate::uri;
+use crate::utils::log_filter::{forum_addresses, stored_reason};
 use crate::AppState;
 use nostr_bbs_core::event::NostrEvent;
 use std::collections::BTreeSet;
@@ -1992,7 +1993,40 @@ impl From<&StoredDecision> for AgentOnlyRow {
     }
 }
 
-/// The case-history body for `case_id`.
+/// Take the addresses in `addresses` out of the stored reasons in `body`, a finished answer
+/// ([`stored_reason`]). Done last: the class of a failure and what may be tried again are read
+/// from the reasons as they are stored. What a person signed (`reasoning`) is not touched.
+fn show_stored_reasons(body: &mut serde_json::Value, addresses: &[String]) {
+    use serde_json::Value;
+    match body {
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| show_stored_reasons(item, addresses)),
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                match (name.as_str(), value) {
+                    (
+                        "reason" | "status_reason" | "detail" | "forum_forward",
+                        Value::String(reason),
+                    ) => *reason = stored_reason(addresses, reason),
+                    // In the history: the outcome of each decision, by its event id.
+                    ("forum_forward", Value::Object(outcomes)) => {
+                        for outcome in outcomes.values_mut() {
+                            if let Value::String(outcome) = outcome {
+                                *outcome = stored_reason(addresses, outcome);
+                            }
+                        }
+                    }
+                    (_, value) => show_stored_reasons(value, addresses),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The case-history body for `case_id`. Its reasons are shown without the forum's addresses
+/// ([`show_stored_reasons`]).
 pub(crate) async fn case_history_body(
     repo: &SqliteEnrichmentRepository,
     case_id: &str,
@@ -2065,7 +2099,7 @@ pub(crate) async fn case_history_body(
             "only an elevation case is applied".to_string(),
         ))
     };
-    Ok(serde_json::json!({
+    let mut body = serde_json::json!({
         "case_id": case_id,
         "status": status,
         "status_reason": status_reason,
@@ -2090,7 +2124,9 @@ pub(crate) async fn case_history_body(
         "supersession_inbox": inbox,
         "superseded_pending_review": superseded_pending_review,
         "transitions": transitions,
-    }))
+    });
+    show_stored_reasons(&mut body, forum_addresses());
+    Ok(body)
 }
 
 /// The lifecycle status body: the state machine itself, and every elevation
@@ -2118,7 +2154,8 @@ pub(crate) async fn lifecycle_status_body(
 /// [`lifecycle_status_body`] with the forum confirmation's `health` (tests
 /// give each fake forum its own): its top-level `forum_confirmation` says
 /// whether applying is enabled and, when not, why,
-/// and counts answers that did not verify.
+/// and counts answers that did not verify. The reasons are shown without the
+/// forum's addresses ([`show_stored_reasons`]).
 pub(crate) async fn lifecycle_status_body_with(
     repo: &SqliteEnrichmentRepository,
     health: &crate::services::acsp::forum_confirmation::ForumHealth,
@@ -2251,7 +2288,7 @@ pub(crate) async fn lifecycle_status_body_with(
         })
         .collect();
     let not_now = crate::actors::elevation_sight::NOT_NOW;
-    Ok(serde_json::json!({
+    let mut body = serde_json::json!({
         "forum_confirmation": health.snapshot(),
         // Why the elevation actor opens no cases now, if it cannot.
         "nothing_proposed": repo.proposes_nothing().then_some(not_now),
@@ -2272,7 +2309,9 @@ pub(crate) async fn lifecycle_status_body_with(
         "forum_forward_not_published": forwards,
         "pending_unconfirmed": pending_unconfirmed,
         "unreadable_cases": unreadable,
-    }))
+    });
+    show_stored_reasons(&mut body, forum_addresses());
+    Ok(body)
 }
 
 /// Add `exact_reason` to what a view says of a case whose text was not
@@ -3898,6 +3937,138 @@ mod signed_decision_tests {
         );
         assert!(status["unreadable_cases"][0]["error"].as_str().is_some());
         assert_eq!(status["pending_unconfirmed"][0]["case_id"], "vc-elev-u1");
+    }
+
+    /// Reasons stored before new ones left the addresses out: both routes show them without, and
+    /// the store, the class of a failure and what a person signed stay as they are.
+    #[tokio::test]
+    async fn old_reasons_are_shown_without_the_forums_addresses() {
+        use crate::adapters::sqlite_enrichment_repository::lifecycle::ParkedSupersession;
+        const RELAY: &str = "wss://made-up-user:made-up-pass@relay.example/made-up-path";
+        const API: &str = "https://forum.example/?key=made-up-key";
+        const IRI: &str = "https://classes.example/tide#Table";
+        let addresses = [RELAY.to_owned(), API.to_owned()];
+        let dir = tempfile::tempdir().unwrap();
+        let (onto, enrich) = repos(dir.path()).await;
+        let (agent, human) = (Keys::generate(), Keys::generate());
+
+        // A failed case with a forward and a supersession that were refused.
+        let failed = "vc-elev-old-failed";
+        let auth = authority(&[&human], &[], &[&agent], AgentOnlyPolicy::refused());
+        decide_signed(&enrich, &onto, failed, &agent, &human, auth)
+            .await
+            .unwrap();
+        let decision = enrich.decisions_for(failed).await.unwrap()[0]
+            .decision_event_id
+            .clone()
+            .unwrap();
+        let forward = format!("refused: forum rejected: blocked: not at {RELAY}");
+        enrich
+            .record_forum_forward(&decision, &forward)
+            .await
+            .unwrap();
+        assert!(enrich.claim_application(failed).await.unwrap());
+        let reason = format!("forum_unconfirmed: [not-held] GET {API}&limit=200 answered 503");
+        assert!(enrich
+            .mark_application_failed(failed, &reason)
+            .await
+            .unwrap());
+        let signed = format!(r#"{{"content":"signed about {API}"}}"#);
+        let parked = ParkedSupersession {
+            superseding_event_id: "5".repeat(64),
+            case_id: failed.into(),
+            superseded_event_id: "6".repeat(64),
+            event_json: signed.clone(),
+            signed_at_s: 1,
+            received_at_ms: 1,
+            state: "refused".into(),
+            reason: None,
+        };
+        enrich
+            .insert_raw_refusal(&parked, &format!("decision_malformed: from {RELAY}"))
+            .await
+            .unwrap();
+        // One the relay may not have, and two whose publication was refused, one of them without
+        // an address of the forum.
+        let relayed = format!("no answer from {RELAY}");
+        let plain = format!("forum rejected: blocked: no such class {IRI}");
+        for (id, reason) in [
+            ("vc-elev-old-waits", &relayed),
+            ("vc-elev-old-refused", &relayed),
+            ("vc-elev-old-plain", &plain),
+        ] {
+            let mut c = stored_case(None);
+            c.case_id = id.into();
+            enrich.open_case(&c).await.unwrap();
+            let done = if id.ends_with("waits") {
+                let request = "1".repeat(64);
+                enrich
+                    .stamp_unconfirmed_request(id, &request, reason)
+                    .await
+                    .unwrap()
+            } else {
+                enrich.mark_publish_failed(id, reason).await.unwrap()
+            };
+            assert!(done, "{id}");
+        }
+        let before = enrich.transitions_for(failed).await.unwrap();
+
+        // An address with an `@` needs no configuration to be cut, so this shows that the routes
+        // use the rule. The addresses of a process are read once: the test names its own.
+        let mut status = lifecycle_status_body(&enrich).await.unwrap();
+        let mut history = case_history_body(&enrich, failed).await.unwrap();
+        let waits = case_history_body(&enrich, "vc-elev-old-waits")
+            .await
+            .unwrap();
+        for body in [&status, &history, &waits] {
+            assert!(!body.to_string().contains("made-up-pass"), "{body:#}");
+        }
+        assert_eq!(
+            waits["request_unconfirmed"]["reason"],
+            "no answer from wss://relay.example"
+        );
+        show_stored_reasons(&mut status, &addresses);
+        show_stored_reasons(&mut history, &addresses);
+
+        let shown = "forum_unconfirmed: [not-held] GET https://forum.example answered 503";
+        assert_eq!(status["failed"][0]["reason"], shown);
+        assert_eq!(
+            status["failed"][0]["forum_unconfirmed"]["class"],
+            "not-held"
+        );
+        assert_eq!(history["status_reason"], shown);
+        let last = history["transitions"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["reason"], shown);
+        let forward = "refused: forum rejected: blocked: not at wss://relay.example";
+        assert_eq!(history["forum_forward"][&decision], forward);
+        assert_eq!(
+            status["forum_forward_not_published"][0]["forum_forward"],
+            forward
+        );
+        let refusal = "decision_malformed: from wss://relay.example";
+        assert_eq!(history["supersession_inbox"][0]["reason"], refusal);
+        assert_eq!(status["supersessions_refused"][0]["reason"], refusal);
+        assert_eq!(status["supersessions_refused"][0]["event_json"], signed);
+        assert_eq!(
+            status["pending_unconfirmed"][0]["reason"],
+            "no answer from wss://relay.example"
+        );
+        let refused = status["publish_failed"].as_array().unwrap();
+        let of = |id: &str| refused.iter().find(|c| c["case_id"] == id).unwrap();
+        assert_eq!(
+            of("vc-elev-old-refused")["reason"],
+            "no answer from wss://relay.example"
+        );
+        assert_eq!(of("vc-elev-old-plain")["reason"], plain);
+        assert_eq!(of("vc-elev-old-plain")["reason_class"], "refused");
+
+        // Shown twice is shown the same, and nothing was written.
+        let once = (status.clone(), history.clone());
+        show_stored_reasons(&mut status, &addresses);
+        show_stored_reasons(&mut history, &addresses);
+        assert_eq!((status, history), once);
+        assert_eq!(enrich.transitions_for(failed).await.unwrap(), before);
+        assert_eq!(before.last().unwrap().reason, Some(reason));
     }
 
     #[tokio::test]

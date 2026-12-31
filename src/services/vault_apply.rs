@@ -91,7 +91,7 @@ use crate::services::vault_files::{
     fault_point, sweep_temporary_files, write_page, Swept, VaultLock,
 };
 use crate::services::vault_verify::check_stamp;
-use crate::utils::log_filter::{origin, origins_only};
+use crate::utils::log_filter::{forum_addresses, origin, origins_only, stored_reason};
 use crate::utils::sole_process::HeldLock;
 
 /// The category a vault case is stored under.
@@ -1410,12 +1410,16 @@ impl VaultApplier<'_> {
         ))
     }
 
+    /// Why `case_id` is where it is, for the answer and for the reason of
+    /// another case, which is stored: without the forum's addresses that one
+    /// stored earlier can hold.
     async fn last_reason(&self, case_id: &str) -> String {
         self.repo
             .transitions_for(case_id)
             .await
             .ok()
             .and_then(|t| t.into_iter().rev().find_map(|t| t.reason))
+            .map(|reason| stored_reason(forum_addresses(), &reason))
             .unwrap_or_else(|| format!("case {case_id} cannot be applied"))
     }
 
@@ -3093,6 +3097,33 @@ mod tests {
                 .any(|n| n.to_string_lossy().ends_with(TEMPORARY_SUFFIX)),
             "{left:?}"
         );
+    }
+
+    /// It goes into the reason of another case, so an address that was stored earlier must not
+    /// come with it.
+    #[tokio::test]
+    async fn an_old_reason_is_quoted_without_the_address_in_it() {
+        let w = World::new().await;
+        let (request, case_id) = w.propose(&proposal());
+        w.decide(&human(), &request, "approve");
+        w.run(&case_id).await;
+        let old = "blocked: not at wss://made-up-user:made-up-pass@relay.example/made-up";
+        let other = EnrichmentProposal {
+            case_id: format!("{case_id}-other"),
+            ..w.repo.get(&case_id).await.unwrap().unwrap()
+        };
+        w.repo.open_case(&other).await.unwrap();
+        assert!(w
+            .repo
+            .mark_publish_failed(&other.case_id, old)
+            .await
+            .unwrap());
+        assert_eq!(
+            w.applier().last_reason(&other.case_id).await,
+            "blocked: not at wss://relay.example"
+        );
+        let log = w.repo.transitions_for(&other.case_id).await.unwrap();
+        assert_eq!(log.last().unwrap().reason.as_deref(), Some(old));
     }
 
     #[tokio::test]
