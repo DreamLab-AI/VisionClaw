@@ -207,8 +207,10 @@ kept. So after the folder was open again and a sync had seen everything, each qu
   the next sync, an erasure is put off, deleted pages stay in the graph, and a full sync does not clear the store.
 - **Independent review, 31 December 2026.** It found no route by which an incomplete listing, or a listing made by a request, can erase anything.
   It made 40,000 listings as a sync does beside four other listers, while the folder was locked and opened: none was short but called complete.
-- **What it may cost on GitHub, calculated by that review and not measured.** A corpus whose listings are always incomplete, asked about without a
-  pause, would take about 1,640 to 3,300 calls an hour at worst, against the usual allowance of 5,000.
+- **What it may cost on GitHub, calculated by that review and not measured**, for listings that are always incomplete and asked for without a
+  pause. The one-call tree listing takes about 1,640 calls an hour if it takes 0.2 s (before: at most 120). The folder-by-folder fallback takes
+  about 3,300 at 0.1 s a call while a listing takes under 3 s. Longer listings cost what they did before this change, which for a corpus of 100
+  folders or more can exceed the usual allowance of 5,000. These are examples and not a worst case.
 - **Known limit, of this change:** an incomplete listing that took 3 s or more to make can still hide what it lacks for up to 30 s.
 - **Known limit, older than this change:** a base path that is absent for a moment, because it is unmounted or replaced by a rename, counts as one
   that is not mounted. If another base path has pages, the listing passes for complete and hides the absent one's pages for up to 30 s after it
