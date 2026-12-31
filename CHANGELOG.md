@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2026-12-31: co-analysis, a question is back soon after its page is
+
+- **A question no longer stays hidden for up to 30 s after a locked folder is open again.** While a folder of the vault cannot be read, the
+  server cannot list the corpus whole. It kept such a listing for 30 s like any other, so a question whose page was back answered 404, and the
+  list was empty, also after a sync had seen everything. A request now goes by such a
+  listing for 1 s, or for ten times as long as it took to make if that is longer. **The limit is still 30 s**: one that took 3 s or more, as may
+  happen with a corpus on GitHub, can hide a question for that long. A complete listing is kept as before, and an incomplete one still
+  removes nothing: an independent review found no way in which it could. ADR-2280 has the details.
+- **Found on the owner's workstation**, where `scripts/co-analysis-acceptance.sh` passed 146 of 148 checks in each of two runs at `fbc163b54`. The
+  cause of the two that failed was reproduced here on fast storage; it is inferred for the workstation, whose sync times were not reported.
+  Here the script had passed only because a sync took nearly 30 s. The fix has not been run on the workstation yet.
+- **The acceptance script** now waits until the list has the question that a part is about before it compares the list with a later one, and
+  says how long it waited if that was more than a second.
+- **The GPU gate ran there too, and exited 1**: 4,732 tests passed, 0 failed, 126 ignored and 0 sanitizer errors, but 127 lint warnings against a
+  limit of 33, as many as before co-analysis was merged. ADR-2275 and ADR-2282 have all results. No real headset was used, and the time of a frame
+  with and without a question was not measured.
+
 ### 2026-12-31: A server that stops gives its data directory back at once
 
 - **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the
