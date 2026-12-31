@@ -54,7 +54,7 @@ pub const REPORT: &str = "fusion-report";
 /// How many lists there are.
 pub const LISTS: usize = 8;
 
-/// The fused lists that get a label, the primary one first.
+/// The fused lists: that of the registered comparison, then one that is only reported.
 pub const FUSED: [List; 2] = [List::SnKw, List::SnTs];
 
 /// One way to order the pool.
@@ -75,7 +75,7 @@ pub enum List {
     /// SN and KW fused ([`rank`]): the primary list.
     #[serde(rename = "SN+KW")]
     SnKw,
-    /// SN and TS fused: the registered rival.
+    /// SN and TS fused: reported without a label.
     #[serde(rename = "SN+TS")]
     SnTs,
     /// SN, with KW only to order its ties. A control without a label.

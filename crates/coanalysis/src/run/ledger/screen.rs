@@ -81,6 +81,8 @@ const ACTIVITY: &str = "https://api.github.com/repos/DreamLab-AI/VisionClaw/acti
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum State {
+    /// A freeze was made. Only the fusion test logs it, so that every one is seen.
+    Frozen,
     /// The list may be made. Public before it is.
     Listing,
     /// A check failed: no model was asked.
@@ -100,6 +102,7 @@ impl State {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
+            Self::Frozen => "frozen",
             Self::Listing => "listing",
             Self::ChecksFailed => "checks-failed",
             Self::Asking => "asking",
@@ -296,9 +299,7 @@ impl Log {
             return Ok(None);
         };
         let commit = registering(git, self.of.rules)?;
-        let answer = pushes(self.of.branch).map_err(|e| {
-            LedgerError::Repository(format!("GitHub does not say when it was pushed: {e}"))
-        })?;
+        let answer = pushes(self.of.branch)?;
         let pushed = first_push(&answer, &commit, |after| git.is_ancestor(&commit, after))
             .map_err(|why| LedgerError::Repository(why.into()))?;
         let commits = registering_commits(git, self.of.rules, &answer)?;
@@ -454,6 +455,28 @@ fn last_change(git: &Git, tip: &str, paths: &[String]) -> Result<String, LedgerE
     git.run(&last)
 }
 
+/// The last commit of the checkout that holds `inside` that changed the code of a
+/// question: the frozen sources and the shared crates, but no rules of its own. The
+/// made-up vaults of its table take their seed from it.
+///
+/// # Errors
+/// If git fails, or the code here is not as committed.
+pub fn code_commit(inside: &Path) -> Result<String, LedgerError> {
+    let git = Git::on_any_branch(inside, REMOTE, "", BRANCH)?;
+    let paths = registered_paths(FROZEN[0]).split_off(1);
+    let mut status = vec!["status", "--porcelain", "--"];
+    status.extend(paths.iter().map(String::as_str));
+    if !git.run(&status)?.is_empty() {
+        let why = "the code here holds changes that are not committed";
+        return Err(LedgerError::Repository(why.into()));
+    }
+    let commit = last_change(&git, "HEAD", &paths)?;
+    if commit.is_empty() {
+        return Err(LedgerError::Repository("no commit has the code".into()));
+    }
+    Ok(commit)
+}
+
 /// How many commits were ever the registering one after a push: each could have given a
 /// seed.
 fn registering_commits(git: &Git, rules: &str, pushes: &[Push]) -> Result<usize, LedgerError> {
@@ -503,25 +526,39 @@ fn registering(git: &mut Git, rules: &str) -> Result<String, LedgerError> {
 
 /// A push as GitHub tells of it.
 #[derive(Debug, Deserialize)]
-struct Push {
-    after: String,
-    timestamp: String,
-    activity_type: String,
+pub(super) struct Push {
+    pub(super) after: String,
+    pub(super) timestamp: String,
+    pub(super) activity_type: String,
 }
 
 /// Most pushes that one answer of GitHub tells of.
-const MOST_PUSHES: usize = 100;
+pub(super) const MOST_PUSHES: usize = 100;
 
-/// The last hundred pushes to a branch, as GitHub saw them.
-fn pushes(branch: &str) -> Result<Vec<Push>, ureq::Error> {
-    ureq::get(ACTIVITY)
+/// What GitHub answers when asked for the last hundred pushes to a branch, as it saw
+/// them: the text, as it came. `token` is needed for a repository that is not public.
+pub(super) fn activity(
+    address: &str,
+    branch: &str,
+    token: Option<&str>,
+) -> Result<String, ureq::Error> {
+    let mut request = ureq::get(address)
         .query("ref", format!("refs/heads/{branch}"))
         .query("per_page", MOST_PUSHES.to_string())
         .header("User-Agent", "coanalysis")
-        .header("Accept", "application/vnd.github+json")
-        .call()?
-        .body_mut()
-        .read_json()
+        .header("Accept", "application/vnd.github+json");
+    if let Some(token) = token {
+        request = request.header("Authorization", format!("Bearer {token}"));
+    }
+    request.call()?.body_mut().read_to_string()
+}
+
+/// The last hundred pushes to a branch of the public repository.
+fn pushes(branch: &str) -> Result<Vec<Push>, LedgerError> {
+    let refuse =
+        |e: String| LedgerError::Repository(format!("GitHub does not say when it was pushed: {e}"));
+    let answer = activity(ACTIVITY, branch, None).map_err(|e| refuse(e.to_string()))?;
+    serde_json::from_str(&answer).map_err(|e| refuse(e.to_string()))
 }
 
 /// The time of the first push after which the branch held `commit`. Times of one form
@@ -646,7 +683,8 @@ pub fn may_go_on(
 /// # Errors
 /// [`LedgerError::Forbidden`] with the rule.
 pub fn may_score(log: &[Line], freeze: &str, draw: &str) -> Result<(), LedgerError> {
-    let rule = match log.last() {
+    let last = log.iter().rfind(|l| l.state != State::Frozen);
+    let rule = match last {
         Some(l) if l.state == State::Complete => "its report is complete",
         Some(l) if l.state == State::Void => "it was given up, and is not repeated",
         Some(l) if ![State::Listing, State::Scoring].contains(&l.state) => {
@@ -657,14 +695,14 @@ pub fn may_score(log: &[Line], freeze: &str, draw: &str) -> Result<(), LedgerErr
             "scoring began with another draw"
         }
         Some(_) => return Ok(()),
-        None => "the log is empty",
+        None => "no list was allowed",
     };
     Err(LedgerError::Forbidden(rule))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::State::{Asking, ChecksFailed, Complete, Listing, Scoring, Void};
+    use super::State::{Asking, ChecksFailed, Complete, Frozen, Listing, Scoring, Void};
     use super::*;
 
     fn log(lines: &[(State, &str)]) -> Vec<Line> {
@@ -718,6 +756,8 @@ mod tests {
             );
         }
         assert!(!may(&[], "list"));
+        assert!(!may(&[(Frozen, "now")], "list"), "a freeze allows nothing");
+        assert!(may(&[(Listing, "now"), (Frozen, "later")], "list"));
     }
 
     #[test]
@@ -922,6 +962,18 @@ mod tests {
         assert_eq!(registering_commits(&remote, RULES, &pushes).unwrap(), 1);
         pushes.extend(changes.iter().map(|c| push(c, "2026-12-30T09:00:00Z")));
         assert_eq!(registering_commits(&remote, RULES, &pushes).unwrap(), 3);
+    }
+
+    #[test]
+    fn the_commit_of_the_code_is_that_of_its_last_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let (here, _) = checkout(dir.path());
+        let code = commit(&here, "crates/coanalysis/src/a.rs", "code");
+        commit(&here, RULES, "rules anew");
+        commit(&here, "other", "something else");
+        assert_eq!(code_commit(&here).unwrap(), code);
+        std::fs::write(here.join("crates/coanalysis/src/a.rs"), "more").unwrap();
+        assert!(code_commit(&here).is_err());
     }
 
     /// If the branch must have another name, the code and the rules change together.

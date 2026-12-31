@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use coanalysis::fusion::flow::{Fusion, GivenUp, Step, Subject};
-use coanalysis::fusion::freeze::{check_table, is_registered, table_text, FusionFreeze};
+use coanalysis::fusion::flow::{frozen, Fusion, GivenUp, Step, Subject};
+use coanalysis::fusion::freeze::{
+    check_table, fresh_seed, is_registered, table_text, FusionFreeze,
+};
 use coanalysis::fusion::recovery::Scale;
 use coanalysis::fusion::synthetic::{self, Effort, Row};
 use coanalysis::fusion::{power, REGISTRATION};
-use coanalysis::run::screen_log::{Log, Registration};
-use coanalysis::run::source::Source;
+use coanalysis::run::screen_log::{code_commit, Log, Registration};
+use coanalysis::run::source::{self, Source};
 use coanalysis::run::{crates_dir, synthetic as vaults, Freeze, REGISTERED_SNAPSHOT};
 use coanalysis::screen::beacon::{due, Beacon};
 use coanalysis::screen::freeze::Seed;
@@ -29,15 +31,18 @@ steps on real data refuse before they read any.
   source
       After the registering push, once its round of the beacon is due: print the second
       that chooses the commit of the corpus.
-  freeze --snapshot <dir> --seen <file>
-      Write fusion-freeze.json. Needs the rules, with the digest of --seen, and this very
+  freeze --snapshot <dir> --old <dir> --seen <file> --private <dir>
+      Write fusion-freeze.json, and the line `frozen` into the log. Needs the rules, with the digest of --seen, and this very
       code on the remote branch, fusion-synthetic-tests.md of this code, and the round of
-      the beacon. <dir> is a whole clone of the corpus repository, checked out at the
-      commit that `source` chooses, with no other file in it. Commit and push what this writes.
-  prepare --snapshot <dir> --seen <file> --private <dir>
+      the beacon. --snapshot is a whole clone of the corpus repository, checked out at the
+      commit that `source` chooses, with no other file in it; --old is the snapshot of the
+      recovery test. GitHub's answer about the pushes is kept in --private. Commit and push
+      what this writes.
+  prepare --snapshot <dir> --old <dir> --seen <file> --private <dir>
       Needs the line `listing` on the remote; if it is not there, writes it for you to
-      push. Then draws the links to hide and checks them. Nothing is scored.
-  score --snapshot <dir> --seen <file> --private <dir>
+      push. Then draws the links to hide and checks them. Nothing is scored. If there are
+      too few links, the test ends, and the program pushes the line `void`.
+  score --snapshot <dir> --old <dir> --seen <file> --private <dir>
       Push the line `scoring`, score, make the report, and push it with the line
       `complete`. It pushes by itself, and the checkout must be at the tip of the remote
       branch. If it stops on the way, give the same command again.
@@ -50,11 +55,13 @@ On made-up data, with a throwaway log inside the private folder and no git:
   vault --row <row> --out <empty dir> [--size full|small]
       Write the made-up vault of a row of synthetic-tests.
   prepare|score --rehearsal <vault> --private <dir> [--size full|small] [--seen <file>]
+                [--old <vault>]
   void --made-up --private <dir> --reason <reason>
-  synthetic-tests [--rows <row>,<row>] [--size full|small] [--out <file>]
-      The rows of section 6 as a Markdown table.
-  power [--hidden <n>,<n>] [--trials <n>]
-      How often each label comes, by the size of the true gain.
+  synthetic-tests [--rows <row>,<row>] [--size full|small] [--fresh] [--out <file>]
+      The rows of section 6 as a Markdown table. With --fresh the vaults have the seed of
+      the last commit that changed the code, as registration asks.
+  power [--hidden <n>] [--clean <share>] [--trials <n>]
+      How often each label comes and the claim holds, by the size of the true gain.
 ";
 
 fn root() -> PathBuf {
@@ -87,41 +94,52 @@ fn seed(log: &mut Log) -> Result<Seed, Failure> {
     Ok(seed)
 }
 
-fn source(options: Options) -> Result<ExitCode, Failure> {
+fn chosen(options: Options) -> Result<ExitCode, Failure> {
     options.end()?;
     rules()?;
     let seed = seed(&mut public_log()?)?;
-    let second = due(seed.beacon.round);
+    let source = Source::at(due(seed.beacon.round), &source::ask()?)?;
     println!(
-        "round {} was due at second {second} of 1970. In a whole clone of the corpus \
-         repository, fetched now:\n\n  git checkout --detach \\\n    \
-         $(git rev-list --first-parent -1 --min-age={second} origin/main)",
-        seed.beacon.round
+        "round {} was due at {}. The corpus was then at the push that GitHub recorded at {}. In a \
+         whole clone of the corpus repository:\n\n  git checkout --detach {}",
+        seed.beacon.round, source.due, source.pushed, source.commit
     );
     Ok(ExitCode::SUCCESS)
 }
 
 fn freeze(mut options: Options) -> Result<ExitCode, Failure> {
     let snapshot = PathBuf::from(options.need("--snapshot")?);
+    let old = PathBuf::from(options.need("--old")?);
     let seen = options.need("--seen")?;
+    let folder = PathBuf::from(options.need("--private")?);
     options.end()?;
     let rules = rules()?;
     let seen = Seen::load(Path::new(&seen))?;
     seen.is_named_in(&rules)?;
     // The log sees that the rules here are those of the remote.
-    let seed = seed(&mut public_log()?)?;
+    let mut log = public_log()?;
+    let seed = seed(&mut log)?;
     let commits = seed.registered.commits;
-    let source = Source::of(&snapshot, due(seed.beacon.round))?;
-    let subject = Subject::real(&snapshot, &rules)?;
+    let answer = source::ask()?;
+    let source = Source::at(due(seed.beacon.round), &answer)?;
+    source.check(&snapshot)?;
+    let subject = Subject::real(&snapshot, &old, &rules)?;
     let freeze = FusionFreeze::compute(subject.digest(), &seen, Some(seed), Some(source))?;
     let tests = std::fs::read_to_string(root().join(REGISTRATION.tests));
-    check_table(&tests.unwrap_or_default(), &freeze.code)?;
+    let code = code_commit(&crates_dir())?;
+    check_table(&tests.unwrap_or_default(), &freeze.code, &code)?;
+    let kept = Fusion::open(&folder, Some(&snapshot))?.keep_answer(&answer)?;
     let path = root().join(REGISTRATION.freeze);
     std::fs::write(&path, freeze.to_json())?;
+    log.on_remote(&frozen(&freeze))?;
     println!(
-        "{}\nfreeze digest {}\nregistering commits pushed to the branch so far: {commits}",
+        "{}\nfreeze digest {}\nGitHub's answer is in {}\nregistering commits pushed to the branch \
+         so far, drafts among them: {commits}\nCommit and push the freeze and the line `frozen` \
+         of {}.",
         path.display(),
-        freeze.digest()
+        freeze.digest(),
+        kept.display(),
+        REGISTRATION.log
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -146,9 +164,10 @@ fn given(mut options: Options) -> Result<Given, Failure> {
             None => Seen::none(),
             Some(file) => Seen::load(Path::new(&file))?,
         };
+        let old = options.take("--old").map(PathBuf::from);
         options.end()?;
         let vault = Path::new(&vault);
-        let subject = Subject::rehearsal(vault, scale)?;
+        let subject = Subject::rehearsal(vault, old.as_deref(), scale)?;
         return Ok(Given {
             freeze: FusionFreeze::compute(subject.digest(), &seen, None, None)?,
             fusion: Fusion::open(&folder, Some(vault))?,
@@ -158,6 +177,7 @@ fn given(mut options: Options) -> Result<Given, Failure> {
         });
     }
     let snapshot = PathBuf::from(options.need("--snapshot")?);
+    let old = PathBuf::from(options.need("--old")?);
     let seen = options.need("--seen")?;
     options.end()?;
     let rules = rules()?;
@@ -165,7 +185,7 @@ fn given(mut options: Options) -> Result<Given, Failure> {
     let mut log = public_log()?;
     let public = log.published(REGISTRATION.freeze)?;
     let public: FusionFreeze = serde_json::from_str(&public.ok_or("the freeze is not public")?)?;
-    let subject = Subject::real(&snapshot, &rules)?;
+    let subject = Subject::real(&snapshot, &old, &rules)?;
     // Everything but the seed and the source is worked out again.
     Ok(Given {
         freeze: FusionFreeze::compute(subject.digest(), &seen, public.seed, public.source)?,
@@ -193,6 +213,10 @@ fn prepare(options: Options) -> Result<ExitCode, Failure> {
                  Commit it, push it to {branch}, and give the same command again."
             );
             ExitCode::from(4)
+        }
+        Step::TooFewLinks => {
+            println!("there are too few links to hide: the test is over, and the log says so");
+            ExitCode::from(5)
         }
         Step::ChecksFailed(why) => {
             println!("the checks failed, nothing was kept: {why}\nCommit and push {log}.");
@@ -244,16 +268,21 @@ fn synthetic_tests(mut options: Options) -> Result<ExitCode, Failure> {
         Some(other) => return Err(format!("no size {other}").into()),
     };
     let out = options.take("--out");
+    let commit = if options.switch("--fresh") {
+        Some(code_commit(&crates_dir())?)
+    } else {
+        None
+    };
     options.end()?;
     let code = Freeze::compute(REGISTERED_SNAPSHOT)?.code;
     let mut outcomes = Vec::new();
     for row in rows {
-        let outcome = synthetic::run(row, &effort)?;
+        let outcome = synthetic::run(row, &effort, commit.as_deref().map(fresh_seed))?;
         let passed = if outcome.passes { "passes" } else { "FAILS" };
         eprintln!("{} {passed}", row.name());
         outcomes.push(outcome);
     }
-    let table = table_text(&code, &synthetic::table(&outcomes));
+    let table = table_text(&code, commit.as_deref(), &synthetic::table(&outcomes));
     match out {
         Some(path) => {
             if let Some(dir) = Path::new(&path).parent() {
@@ -277,7 +306,7 @@ pub fn command(arguments: &[String]) -> Result<ExitCode, Failure> {
     };
     let mut options = Options::parse(rest)?;
     match step.as_str() {
-        "source" => source(options),
+        "source" => chosen(options),
         "freeze" => freeze(options),
         "prepare" => prepare(options),
         "score" => score(options),
@@ -293,16 +322,16 @@ pub fn command(arguments: &[String]) -> Result<ExitCode, Failure> {
             Ok(ExitCode::SUCCESS)
         }
         "power" => {
-            let hidden = options.take("--hidden").unwrap_or("15000".into());
-            let hidden: Vec<usize> = hidden
-                .split(',')
-                .map(str::parse)
-                .collect::<Result<_, _>>()?;
+            let hidden = options.take("--hidden").map_or(Ok(19_500), |n| n.parse())?;
+            let clean = options.take("--clean").map_or(Ok(0.4), |x| x.parse())?;
             let trials = options.take("--trials").map_or(Ok(1_000), |n| n.parse())?;
             options.end()?;
+            if !(0.0..=1.0).contains(&clean) {
+                return Err("--clean is a share from 0 to 1".into());
+            }
             print!(
                 "{}",
-                power::table(&Scale::Registered.sizes(), &hidden, trials)
+                power::table(&Scale::Registered.sizes(), hidden, clean, trials)
             );
             Ok(ExitCode::SUCCESS)
         }

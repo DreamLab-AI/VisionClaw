@@ -83,7 +83,8 @@ that name is loaded again or they are erased";
 type Failure = Box<dyn std::error::Error>;
 
 /// Options that take no value.
-const SWITCHES: [&str; 3] = [
+const SWITCHES: [&str; 4] = [
+    "--fresh",
     "--synthetic",
     "--i-know-this-is-the-real-corpus",
     "--made-up",

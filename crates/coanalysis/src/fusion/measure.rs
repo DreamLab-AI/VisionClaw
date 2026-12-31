@@ -6,18 +6,20 @@ use serde::{Deserialize, Serialize};
 use super::{List, FUSED, LISTS};
 use crate::screen::measure::clustered;
 
-/// Standard errors to a lower end: the one-sided 98.75% point of the normal
-/// distribution, 5% shared by the four registered comparisons. The fused list must beat
-/// each of its two parts, so nothing more is shared between those.
-pub const Z_ABOVE: f64 = 2.241_402_727_604_947;
-/// Standard errors to an upper end: the 99.375% point. To be worse than one of the two
-/// parts is enough, so the 1.25% is shared by them.
-pub const Z_BELOW: f64 = 2.497_705_474_412_374;
+/// Standard errors to a lower end: the one-sided 97.5% point of the normal distribution,
+/// for the one registered comparison. The fused list must beat each of its two parts, so
+/// nothing is shared between those.
+pub const Z_ABOVE: f64 = 1.959_963_984_540_054;
+/// Standard errors to an upper end: the 98.75% point. To be worse than one of the two
+/// parts is enough, so the 2.5% is shared by them.
+pub const Z_BELOW: f64 = 2.241_402_727_604_947;
+/// Which of the two lengths decides: the longer.
+pub const PRIMARY: usize = 1;
 /// The smallest gain worth having: a fifth more finds in as many places.
 pub const RATIO: f64 = 1.2;
 
 /// One hidden link and which lists found it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
     /// Its two pages.
@@ -30,11 +32,20 @@ pub struct Link {
     pub in_pool: bool,
     /// For each of [`List::ALL`], whether it was in the served list, for each length.
     pub found: [[bool; 2]; LISTS],
+    /// For each of [`FUSED`], the share of its shuffled lists that found it, for each
+    /// length: the same fusion with the second part exchanged among like pairs.
+    pub shuffled: [[f64; 2]; 2],
 }
 
 impl Link {
     fn finds(&self, list: List, length: usize) -> f64 {
         f64::from(u8::from(self.found[list as usize][length]))
+    }
+
+    /// The mean finds of the shuffled lists of a fused one.
+    fn shuffled(&self, list: List, length: usize) -> f64 {
+        let at = FUSED.iter().position(|fused| *fused == list);
+        self.shuffled[at.expect("a fused list")][length]
     }
 }
 
@@ -77,8 +88,14 @@ impl Gain {
 /// links compete for the same places.
 #[must_use]
 pub fn gain(links: &[Link], list: List, other: List, times: f64, length: usize) -> Gain {
-    let of = |link: &Link| link.finds(list, length) - times * link.finds(other, length);
-    let value: f64 = links.iter().map(of).sum();
+    sum(links, |link| {
+        link.finds(list, length) - times * link.finds(other, length)
+    })
+}
+
+/// The sum of what each link contributes, with its ends as in [`gain`].
+fn sum(links: &[Link], of: impl Fn(&Link) -> f64) -> Gain {
+    let value: f64 = links.iter().map(&of).sum();
     let mean = value / links.len().max(1) as f64;
     let centred: Vec<([u32; 2], f64)> = links.iter().map(|l| (l.pages, of(l) - mean)).collect();
     let rounds = links.iter().map(|l| l.round + 1).max().unwrap_or(0);
@@ -110,7 +127,11 @@ pub enum Label {
     Worse,
     /// Both lower ends are above 0 after [`RATIO`] times the finds of the part.
     WorthHaving,
-    /// Both lower ends are above 0.
+    /// Both lower ends are above 0, and the upper end after [`RATIO`] times the finds of
+    /// one part is below 0: a gain, and one shown to be smaller than the least worth
+    /// having.
+    BetterByLess,
+    /// Both lower ends are above 0, and nothing more is known.
     BetterOnly,
     /// The upper end after [`RATIO`] times the finds of one part is below 0: whatever
     /// gain there is, is smaller than the least worth having.
@@ -121,10 +142,11 @@ pub enum Label {
 
 impl Label {
     /// Every label.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::TooFew,
         Self::Worse,
         Self::WorthHaving,
+        Self::BetterByLess,
         Self::BetterOnly,
         Self::NoGain,
         Self::Undecided,
@@ -142,6 +164,8 @@ impl Label {
             Self::Worse
         } else if above(beyond) {
             Self::WorthHaving
+        } else if above(plain) && below(beyond) {
+            Self::BetterByLess
         } else if above(plain) {
             Self::BetterOnly
         } else if below(beyond) {
@@ -156,20 +180,22 @@ impl Label {
     pub fn text(self) -> &'static str {
         match self {
             Self::TooFew => "too few found to compare",
-            Self::Worse => "worse than its best part at the served list",
-            Self::WorthHaving => "better by the minimum gain at the served list",
-            Self::BetterOnly => {
-                "better at the served list, but not shown to be by the minimum gain"
-            }
-            Self::NoGain => "no gain worth having at the served list",
+            Self::Worse => "worse than its best part",
+            Self::WorthHaving => "better by the minimum gain",
+            Self::BetterByLess => "better, but by less than the minimum gain",
+            Self::BetterOnly => "better, but not shown to be by the minimum gain",
+            Self::NoGain => "no gain worth having",
             Self::Undecided => "undecided",
         }
     }
 
-    /// Whether it claims a gain. Only then does a mark take anything away.
+    /// Whether it says that there is a gain. Only then does a mark take anything away.
     #[must_use]
     pub fn is_gain(self) -> bool {
-        matches!(self, Self::WorthHaving | Self::BetterOnly)
+        matches!(
+            self,
+            Self::WorthHaving | Self::BetterByLess | Self::BetterOnly
+        )
     }
 }
 
@@ -177,7 +203,10 @@ impl Label {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mark {
-    /// On the links whose hiding took no text, it is not above both parts.
+    /// With the second part exchanged among like pairs, the fused list does as well.
+    WordsAddNothing,
+    /// On the links whose hiding took no text, the relative gain over a part is less than
+    /// half of that on all links.
     LeftoverWording,
     /// It is not above every other simple method.
     NotTheBest,
@@ -190,6 +219,7 @@ impl Mark {
     #[must_use]
     pub fn text(self) -> &'static str {
         match self {
+            Self::WordsAddNothing => "the words are not shown to add to it",
             Self::LeftoverWording => "may rest on leftover wording",
             Self::NotTheBest => "not the best simple method",
             Self::CorpusTrace => "may be a trace of how the corpus was made",
@@ -210,7 +240,33 @@ pub struct Against {
     pub beyond: Gain,
 }
 
-/// One registered comparison.
+/// Whether the relative gain on the links that lost no text is less than half of that on
+/// all links, each given as the finds of the fused list and of one part. A part that
+/// found nothing leaves the fused list any gain it likes, if that found something.
+fn leans_on_wording(clean: [usize; 2], all: [usize; 2]) -> bool {
+    let relative = |[fused, part]: [usize; 2]| match (fused, part) {
+        (0, 0) => 0.0,
+        (_, 0) => f64::INFINITY,
+        (fused, part) => fused as f64 / part as f64 - 1.0,
+    };
+    let (clean, all) = (relative(clean), relative(all));
+    // Of two endless gains neither is the smaller.
+    clean < all / 2.0
+}
+
+/// The fused list against the same list with its second part exchanged at random among
+/// pairs of equal SN and of the same band of NL.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Control {
+    /// The mean finds of the shuffled lists.
+    pub finds: f64,
+    /// The gain over them.
+    pub gain: Gain,
+}
+
+/// A fused list against its parts and its control. One such comparison is registered
+/// ([`Comparison::is_primary`]); the others are figures, and their labels are not given
+/// out.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Comparison {
     /// The fused list.
@@ -221,19 +277,30 @@ pub struct Comparison {
     pub finds: usize,
     /// Against its two parts.
     pub parts: [Against; 2],
+    /// Against the shuffled lists.
+    pub control: Control,
+    /// Finds on the links that lost no text: of the fused list, then of its parts.
+    pub clean: [usize; 3],
     /// The label.
     pub label: Label,
-    /// Its marks. A gain with a mark does not count.
+    /// Its marks. With one, the claim does not hold.
     pub marks: Vec<Mark>,
 }
 
 impl Comparison {
-    /// Compare a fused list with its parts. `trace` is the outcome of the shuffle.
+    /// Compare a fused list with its parts and its control. `trace` is the outcome of the
+    /// shuffle of links, `None` if it is not known.
     ///
     /// # Panics
     /// If `list` is not a fused one.
     #[must_use]
-    pub fn new(links: &[Link], list: List, length: usize, fewest: usize, trace: bool) -> Self {
+    pub fn new(
+        links: &[Link],
+        list: List,
+        length: usize,
+        fewest: usize,
+        trace: Option<bool>,
+    ) -> Self {
         let parts = list.parts().expect("a fused list");
         let against = parts.map(|part| Against {
             part,
@@ -249,18 +316,28 @@ impl Comparison {
             of(|a| a.plain),
             of(|a| a.beyond),
         );
-        let above = |links: &[Link], other| gain(links, list, other, 1.0, length).lower > 0.0;
+        let control = Control {
+            finds: links.iter().map(|l| l.shuffled(list, length)).sum(),
+            gain: sum(links, |l| l.finds(list, length) - l.shuffled(list, length)),
+        };
+        let whole: Vec<Link> = links.iter().filter(|l| l.no_text_lost).cloned().collect();
+        let clean = [list, parts[0], parts[1]].map(|list| finds(&whole, list, length));
+        let above = |other| gain(links, list, other, 1.0, length).lower > 0.0;
         let mut marks = Vec::new();
         if label.is_gain() {
-            let whole: Vec<Link> = links.iter().filter(|l| l.no_text_lost).cloned().collect();
-            if !parts.iter().all(|&part| above(&whole, part)) {
+            if control.gain.lower <= 0.0 {
+                marks.push(Mark::WordsAddNothing);
+            }
+            let leans =
+                |(a, &part): (&Against, &usize)| leans_on_wording([clean[0], part], [own, a.finds]);
+            if against.iter().zip(&clean[1..]).any(leans) {
                 marks.push(Mark::LeftoverWording);
             }
             let others = List::SINGLE.iter().filter(|single| !parts.contains(single));
-            if !others.into_iter().all(|&other| above(links, other)) {
+            if !others.into_iter().all(|&other| above(other)) {
                 marks.push(Mark::NotTheBest);
             }
-            if trace {
+            if trace == Some(true) {
                 marks.push(Mark::CorpusTrace);
             }
         }
@@ -269,24 +346,55 @@ impl Comparison {
             length,
             finds: own,
             parts: against,
+            control,
+            clean,
             label,
             marks,
         }
     }
 
-    /// The four registered comparisons, the primary one first.
+    /// The registered comparison, then the three that are only figures.
     #[must_use]
-    pub fn all(links: &[Link], fewest: usize, trace: bool) -> Vec<Self> {
-        FUSED
-            .into_iter()
-            .flat_map(|list| [0, 1].map(|length| Self::new(links, list, length, fewest, trace)))
-            .collect()
+    pub fn all(links: &[Link], fewest: usize, trace: Option<bool>) -> Vec<Self> {
+        [
+            (FUSED[0], PRIMARY),
+            (FUSED[0], 0),
+            (FUSED[1], PRIMARY),
+            (FUSED[1], 0),
+        ]
+        .map(|(list, length)| Self::new(links, list, length, fewest, trace))
+        .into()
     }
 
-    /// Whether it shows a gain that counts.
+    /// Whether this is the registered comparison: SN+KW at the longer length.
+    #[must_use]
+    pub fn is_primary(&self) -> bool {
+        (self.list, self.length) == (FUSED[0], PRIMARY)
+    }
+
+    /// Whether it says without a mark that there is a gain, of whatever size.
+    #[must_use]
+    pub fn is_unmarked_gain(&self) -> bool {
+        self.label.is_gain() && self.marks.is_empty()
+    }
+
+    /// Whether the claim holds: better by the minimum gain, without a mark.
     #[must_use]
     pub fn counts(&self) -> bool {
-        self.label.is_gain() && self.marks.is_empty()
+        self.label == Label::WorthHaving && self.marks.is_empty()
+    }
+
+    /// Whether some links would show how few there are of a sort, if the intervals of
+    /// part `at` were given out: fewer than 5 found by the one list alone, by the other
+    /// alone, or by both. The variance gives those numbers away.
+    #[must_use]
+    pub fn gives_few_away(&self, links: &[Link], at: usize) -> bool {
+        let mut seen = [0_usize; 4];
+        for link in links {
+            let of = |list: List| usize::from(link.found[list as usize][self.length]);
+            seen[2 * of(self.list) + of(self.parts[at].part)] += 1;
+        }
+        seen[1..].iter().any(|&count| count < 5)
     }
 }
 
@@ -304,6 +412,7 @@ mod tests {
                 no_text_lost: (i / 10).is_multiple_of(2),
                 in_pool: true,
                 found: [[false; 2]; LISTS],
+                shuffled: [[0.0; 2]; 2],
             };
             for list in found(i) {
                 link.found[list as usize] = [true; 2];
@@ -314,7 +423,16 @@ mod tests {
     }
 
     fn label(links: &[Link]) -> Label {
-        Comparison::new(links, List::SnKw, 0, 50, false).label
+        Comparison::new(links, List::SnKw, 0, 50, None).label
+    }
+
+    /// Against the normal distribution, integrated: a looser end is a wrong end.
+    #[test]
+    fn the_ends_are_at_their_levels() {
+        for (z, above) in [(Z_ABOVE, 0.025), (Z_BELOW, 0.0125)] {
+            let point = crate::screen::power::threshold(above);
+            assert!((z - point).abs() < 1e-7, "{z} is not {point}");
+        }
     }
 
     #[test]
@@ -335,7 +453,7 @@ mod tests {
     #[test]
     fn links_of_one_page_or_one_round_widen_the_interval() {
         let found = |i: u32| if i < 40 { vec![List::SnKw] } else { vec![] };
-        let apart = links(5_000, found);
+        let apart = links(5000, found);
         let width = |links: &[Link]| {
             let gain = gain(links, List::SnKw, List::Sn, 1.0, 0);
             gain.upper - gain.lower
@@ -362,7 +480,8 @@ mod tests {
             })
         };
         assert_eq!(label(&with(900, 500, 400)), Label::WorthHaving);
-        assert_eq!(label(&with(600, 500, 400)), Label::BetterOnly);
+        assert_eq!(label(&with(620, 500, 400)), Label::BetterOnly);
+        assert_eq!(label(&with(530, 500, 400)), Label::BetterByLess);
         assert_eq!(label(&with(500, 500, 400)), Label::NoGain);
         assert_eq!(label(&with(300, 500, 100)), Label::Worse);
         let apart = links(20_000, |i| match i {
@@ -389,22 +508,88 @@ mod tests {
         };
         let good = links(20_000, base);
         let of = |links: &[Link], trace| Comparison::new(links, List::SnKw, 0, 50, trace);
-        assert!(of(&good, false).counts());
-        assert_eq!(of(&good, true).marks, [Mark::CorpusTrace]);
+        for trace in [None, Some(false)] {
+            assert!(of(&good, trace).counts());
+        }
+        assert_eq!(of(&good, Some(true)).marks, [Mark::CorpusTrace]);
         // The gain is all on links that lost text.
         let mut worded = good.clone();
         for link in &mut worded[400..1_200] {
             link.no_text_lost = false;
         }
-        let worded = of(&worded, false);
+        let worded = of(&worded, None);
         assert!(worded.label.is_gain() && !worded.counts());
         assert_eq!(worded.marks, [Mark::LeftoverWording]);
+        assert_eq!(worded.clean, [200, 200, 200]);
+        // The second part exchanged among like pairs does as well.
+        let mut like = good.clone();
+        for link in &mut like[30..1_220] {
+            link.shuffled[0] = [1.0, 0.0];
+        }
+        let like = of(&like, None);
+        assert_eq!(like.marks, [Mark::WordsAddNothing]);
+        assert_eq!(
+            (like.control.finds, like.control.gain.value),
+            (1_190.0, 10.0)
+        );
+        assert!(!like.counts() && !like.is_unmarked_gain());
         // Text similarity finds as much.
         let mut other = good;
         for link in &mut other[..1_200] {
             link.found[List::Ts as usize] = [true; 2];
         }
-        assert_eq!(of(&other, false).marks, [Mark::NotTheBest]);
+        assert_eq!(of(&other, None).marks, [Mark::NotTheBest]);
+    }
+
+    #[test]
+    fn a_gain_below_the_minimum_does_not_count() {
+        let of = |fused| {
+            let links = links(20_000, move |i| {
+                let lists = [(List::SnKw, fused), (List::Sn, 500), (List::Kw, 400)];
+                let one = |(list, limit)| (i < limit).then_some(list);
+                lists.into_iter().filter_map(one).collect()
+            });
+            Comparison::new(&links, List::SnKw, 0, 50, None)
+        };
+        for (fused, counts) in [(530, false), (620, false), (900, true)] {
+            let of = of(fused);
+            assert!(of.is_unmarked_gain(), "{of:?}");
+            assert_eq!(of.counts(), counts, "{of:?}");
+        }
+    }
+
+    #[test]
+    fn a_clean_gain_of_half_the_size_is_enough() {
+        // All links: 150 for 100. Half of that gain is 25 per 100.
+        assert!(!leans_on_wording([50, 40], [150, 100]));
+        assert!(leans_on_wording([49, 40], [150, 100]));
+        assert!(leans_on_wording([0, 0], [150, 100]));
+        assert!(!leans_on_wording([3, 0], [150, 100]));
+        assert!(!leans_on_wording([3, 0], [150, 0]));
+        assert!(leans_on_wording([0, 0], [150, 0]));
+    }
+
+    #[test]
+    fn few_links_that_two_lists_share_or_do_not_share_are_noticed() {
+        let of = |both: u32, fused: u32, part: u32| {
+            let links = links(1_000, |i| match i {
+                i if i < both => vec![List::SnKw, List::Sn],
+                i if i < both + fused => vec![List::SnKw],
+                i if i < both + fused + part => vec![List::Sn],
+                _ => vec![],
+            });
+            Comparison::new(&links, List::SnKw, 1, 50, None).gives_few_away(&links, 0)
+        };
+        assert!(!of(5, 5, 5));
+        assert!(of(4, 60, 60) && of(60, 4, 60) && of(60, 60, 4) && of(60, 60, 0));
+    }
+
+    #[test]
+    fn one_comparison_is_registered() {
+        let all = Comparison::all(&links(100, |_| vec![]), 50, None);
+        let which: Vec<bool> = all.iter().map(Comparison::is_primary).collect();
+        assert_eq!(which, [true, false, false, false]);
+        assert_eq!((all[0].list, all[0].length), (List::SnKw, 1));
     }
 
     #[test]
@@ -413,7 +598,7 @@ mod tests {
             0..=499 => vec![List::SnKw, List::Sn, List::Ts],
             _ => vec![],
         });
-        let of = Comparison::new(&none, List::SnKw, 0, 50, true);
+        let of = Comparison::new(&none, List::SnKw, 0, 50, Some(true));
         assert_eq!((of.label, of.marks.len()), (Label::NoGain, 0));
     }
 }

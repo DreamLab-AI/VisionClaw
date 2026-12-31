@@ -4,7 +4,7 @@
 
 use rand::Rng;
 
-use super::measure::{Comparison, Label, Link};
+use super::measure::{Comparison, Label, Link, PRIMARY};
 use super::recovery::Sizes;
 use super::{List, LISTS};
 use crate::screen::power::{normal, threshold, PAGES, PAGE_SHARE};
@@ -14,6 +14,9 @@ use crate::seeds::{ChaCha20Rng, Seeds};
 /// common with each part. The two parts share nothing else with each other, as they rank
 /// by links and by words.
 const COMMON: f64 = 0.5;
+
+/// Shuffled lists of a round, as registered.
+const EXCHANGES: u32 = 20;
 
 /// One setting.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,23 +33,36 @@ pub struct Setting {
     pub weaker: f64,
     /// Finds of the fused list, as a share of those of the better part.
     pub ratio: f64,
+    /// Share of the gain over the better part that the shuffled lists have too: 0 if all
+    /// of it is due to the words of the pairs, 1 if nothing is.
+    pub control: f64,
+    /// Share of the links whose hiding takes no text. They are found like the others.
+    pub clean: f64,
 }
 
-/// How often each label came, in the order of [`Label::ALL`].
+/// How often each label came, and each mark on a gain.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Found(pub [f64; Label::ALL.len()]);
+pub struct Found {
+    /// In the order of [`Label::ALL`].
+    pub labels: [f64; Label::ALL.len()],
+    /// Tests in which the claim holds: better by the minimum gain, without a mark.
+    pub counts: f64,
+    /// Tests with a gain of any size and no mark.
+    pub unmarked: f64,
+}
 
 impl Found {
     /// The share of a label.
     #[must_use]
     pub fn share(&self, label: Label) -> f64 {
-        self.0[label as usize]
+        self.labels[label as usize]
     }
 
-    /// The share of the two labels that claim a gain.
+    /// The share of the labels that say that there is a gain.
     #[must_use]
     pub fn better(&self) -> f64 {
-        self.share(Label::WorthHaving) + self.share(Label::BetterOnly)
+        let gains = Label::ALL.into_iter().filter(|label| label.is_gain());
+        gains.map(|label| self.share(label)).sum()
     }
 }
 
@@ -55,6 +71,7 @@ fn draw(rng: &mut ChaCha20Rng, setting: &Setting) -> Vec<Link> {
     let finds = setting.per_hundred * (setting.places * setting.rounds) as f64 / 100.0;
     let limit = |share: f64| threshold(share * finds / setting.hidden as f64);
     let limits = [limit(setting.ratio), limit(1.0), limit(setting.weaker)];
+    let shuffled = limit(1.0 + setting.control * (setting.ratio - 1.0));
     let effect: Vec<f64> = (0..PAGES).map(|_| normal(rng)).collect();
     let (own, rest) = (PAGE_SHARE.sqrt(), (1.0 - PAGE_SHARE).sqrt());
     let mut link = |i: usize| {
@@ -67,15 +84,24 @@ fn draw(rng: &mut ChaCha20Rng, setting: &Setting) -> Vec<Link> {
         let mut link = Link {
             pages: [p, q],
             round: i % setting.rounds,
-            no_text_lost: true,
+            no_text_lost: rng.gen_bool(setting.clean),
             in_pool: true,
             found: [[false; 2]; LISTS],
+            shuffled: [[0.0; 2]; 2],
         };
         for ((list, value), limit) in [(List::SnKw, both), (List::Sn, sn), (List::Kw, kw)]
             .into_iter()
             .zip(limits)
         {
             link.found[list as usize] = [own * pages + rest * value > limit; 2];
+        }
+        // A shuffled list knows the pages and SN as the fused one does, and nothing of the
+        // pair's words. Few links come near the limit; the others need no draws.
+        let known = own * pages + rest * (COMMON / 2.0).sqrt() * sn;
+        let open = rest * (1.0 - COMMON / 2.0).sqrt();
+        if known + 5.0 * open > shuffled {
+            let hits = (0..EXCHANGES).filter(|_| known + open * normal(rng) > shuffled);
+            link.shuffled[0] = [hits.count() as f64 / f64::from(EXCHANGES); 2];
         }
         link
     };
@@ -84,60 +110,70 @@ fn draw(rng: &mut ChaCha20Rng, setting: &Setting) -> Vec<Link> {
 
 /// Label `trials` drawn tests.
 #[must_use]
-pub fn trials(setting: &Setting, sizes: &Sizes, trials: u32) -> Found {
+pub fn trials(setting: &Setting, sizes: &Sizes, trials: u32, seeds: &Seeds) -> Found {
     use rayon::prelude::*;
-    let seeds = Seeds::rehearsal();
-    let labels: Vec<Label> = (0..u64::from(trials))
+    let tests: Vec<Comparison> = (0..u64::from(trials))
         .into_par_iter()
         .map(|trial| {
             let links = draw(&mut seeds.indexed("fusion/power", trial), setting);
-            Comparison::new(&links, List::SnKw, 0, sizes.fewest_finds, false).label
+            Comparison::new(&links, List::SnKw, PRIMARY, sizes.fewest_finds, None)
         })
         .collect();
-    let share = |label| {
-        let count = labels.iter().filter(|&&found| found == label).count();
-        count as f64 / f64::from(trials)
+    let share = |of: &dyn Fn(&Comparison) -> bool| {
+        tests.iter().filter(|test| of(test)).count() as f64 / f64::from(trials)
     };
-    Found(Label::ALL.map(share))
+    Found {
+        labels: Label::ALL.map(|label| share(&|test| test.label == label)),
+        counts: share(&Comparison::counts),
+        unmarked: share(&Comparison::is_unmarked_gain),
+    }
 }
 
-/// The table of section 6: labels by true gain, for both lengths.
+/// The table of section 6 for the registered comparison: how often each label comes and
+/// how often the claim holds, by the true gain and by the share of it that the control
+/// has too. The marks that ask for another method and for the shuffle of links are not
+/// simulated.
 #[must_use]
-pub fn table(sizes: &Sizes, hidden: &[usize], count: u32) -> String {
+pub fn table(sizes: &Sizes, hidden: usize, clean: f64, count: u32) -> String {
     use std::fmt::Write as _;
     let mut text = String::from(
-        "| Hidden | Places | Finds per 100, better part | True ratio | Better | By the minimum \
-         gain | No gain worth having | Worse | Undecided or too few |\n\
+        "| Finds per 100, better part | True ratio | Control has of the gain | Better, any label | \
+         By the minimum gain | No gain worth having | Worse | Better, no mark | **The claim holds** |\n\
          |---|---|---|---|---|---|---|---|---|\n",
     );
-    for &hidden in hidden {
-        for (places, rates) in sizes
-            .lengths
-            .into_iter()
-            .zip([[3.0, 5.0, 15.0], [2.0, 4.0, 8.0]])
-        {
-            for per_hundred in rates {
-                for ratio in [0.8, 1.0, 1.1, 1.2, 1.3, 1.5] {
-                    let setting = Setting {
-                        hidden,
-                        places,
-                        rounds: sizes.rounds,
-                        per_hundred,
-                        weaker: 0.8,
-                        ratio,
-                    };
-                    let found = trials(&setting, sizes, count);
-                    let _ = writeln!(
-                        text,
-                        "| {hidden} | {places} | {per_hundred} | {ratio} | {:.2} | {:.2} | {:.2} | \
-                         {:.2} | {:.2} |",
-                        found.better(),
-                        found.share(Label::WorthHaving),
-                        found.share(Label::NoGain),
-                        found.share(Label::Worse),
-                        found.share(Label::Undecided) + found.share(Label::TooFew),
-                    );
+    for per_hundred in [2.0, 4.0] {
+        for ratio in [1.0, 1.2, 1.3, 1.5] {
+            for control in [0.0, 0.4, 0.7] {
+                if ratio == 1.0 && control > 0.0 {
+                    continue;
                 }
+                let setting = Setting {
+                    hidden,
+                    places: sizes.lengths[PRIMARY],
+                    rounds: sizes.rounds,
+                    per_hundred,
+                    weaker: 0.8,
+                    ratio,
+                    control,
+                    clean,
+                };
+                let found = trials(&setting, sizes, count, &Seeds::rehearsal());
+                let of = if ratio == 1.0 {
+                    "–".to_owned()
+                } else {
+                    format!("{control}")
+                };
+                let _ = writeln!(
+                    text,
+                    "| {per_hundred} | {ratio:.1} | {of} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | \
+                     **{:.2}** |",
+                    found.better(),
+                    found.share(Label::WorthHaving),
+                    found.share(Label::NoGain),
+                    found.share(Label::Worse),
+                    found.unmarked,
+                    found.counts,
+                );
             }
         }
     }
@@ -152,22 +188,31 @@ mod tests {
     #[test]
     fn a_label_is_seldom_false_and_a_large_gain_is_seen() {
         let sizes = Scale::Registered.sizes();
-        let at = |ratio, weaker| Setting {
-            hidden: 15_000,
+        let at = |ratio, control| Setting {
+            hidden: 19_500,
             places: 1_000,
             rounds: 20,
             per_hundred: 8.0,
-            weaker,
+            weaker: 0.8,
             ratio,
+            control,
+            clean: 0.4,
         };
-        // With both parts alike the fused list must beat both, so the chance is less.
-        let none = trials(&at(1.0, 0.8), &sizes, 1_000);
-        assert!(none.better() <= 0.025, "{none:?}");
-        assert!(none.share(Label::Worse) <= 0.0225, "{none:?}");
-        let least = trials(&at(1.2, 0.8), &sizes, 1_000);
-        assert!(least.share(Label::WorthHaving) <= 0.025, "{least:?}");
-        assert!(least.share(Label::NoGain) <= 0.0225, "{least:?}");
-        assert!(trials(&at(1.5, 0.8), &sizes, 200).share(Label::WorthHaving) > 0.8);
-        assert!(trials(&at(0.7, 0.8), &sizes, 200).share(Label::Worse) > 0.8);
+        let seeds = Seeds::rehearsal();
+        let of = |setting: Setting, count| trials(&setting, &sizes, count, &seeds);
+        // 2.5% of 1,000, and four standard errors.
+        let none = of(at(1.0, 0.0), 1_000);
+        assert!(none.better() <= 0.045, "{none:?}");
+        assert!(none.share(Label::Worse) <= 0.045, "{none:?}");
+        let least = of(at(1.2, 0.0), 1_000);
+        assert!(least.share(Label::WorthHaving) <= 0.045, "{least:?}");
+        assert!(least.share(Label::NoGain) <= 0.045, "{least:?}");
+        let much = of(at(1.5, 0.0), 200);
+        assert!(much.counts > 0.8, "{much:?}");
+        assert!(of(at(0.7, 0.0), 200).share(Label::Worse) > 0.8);
+        // A gain that the control has too is marked, however large.
+        let words_say_nothing = of(at(1.5, 1.0), 1_000);
+        assert!(words_say_nothing.better() > 0.95, "{words_say_nothing:?}");
+        assert!(words_say_nothing.unmarked <= 0.045, "{words_say_nothing:?}");
     }
 }

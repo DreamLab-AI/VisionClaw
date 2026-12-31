@@ -118,22 +118,46 @@ fn code_line(code: &str) -> String {
     format!("Code `{code}`, as in `fusion-freeze.json`. Nothing here comes from the corpus.")
 }
 
-/// The text of the table of synthetic tests.
+fn seed_line(commit: &str) -> String {
+    format!("Vault seeds from commit `{commit}`, the last that changed the code.")
+}
+
+/// The master seed of made-up vaults that nobody has seen before: the first 8 bytes of
+/// SHA-256 of `coanalysis-fusion-1 vaults|<commit>`, with the last commit that changed
+/// the code.
 #[must_use]
-pub fn table_text(code: &str, table: &str) -> String {
+pub fn fresh_seed(commit: &str) -> u64 {
+    let digest = Sha256::digest(format!("{QUESTION} vaults|{commit}"));
+    u64::from_be_bytes(digest[..8].try_into().expect("eight of 32 bytes"))
+}
+
+/// The text of the table of synthetic tests. `commit` is what [`fresh_seed`] was made
+/// of; a table without it, on the vaults of the tests, counts for nothing.
+#[must_use]
+pub fn table_text(code: &str, commit: Option<&str>, table: &str) -> String {
+    let seeds = commit.map_or_else(
+        || "Vault seeds of the tests: this table is not for a registration.".to_owned(),
+        seed_line,
+    );
     format!(
-        "# Synthetic tests of `PROTOCOL-FUSION.md` section 6\n\n**{HEADLINE}**\n\n{}\n\n{table}",
+        "# Synthetic tests of `PROTOCOL-FUSION.md` section 6\n\n**{HEADLINE}**\n\n{}\n{seeds}\n\n{table}",
         code_line(code)
     )
 }
 
-/// Check that a table is of this code and that every row passed at full size.
+/// Check that a table is of this code, on vaults with the seed of `commit`, and that
+/// every row passed at full size.
 ///
 /// # Errors
 /// [`FreezeError::Tests`].
-pub fn check_table(text: &str, code: &str) -> Result<(), FreezeError> {
-    if !text.lines().any(|line| line == code_line(code)) {
+pub fn check_table(text: &str, code: &str, commit: &str) -> Result<(), FreezeError> {
+    let has = |wanted: String| text.lines().any(|line| line == wanted);
+    if !has(code_line(code)) {
         return Err(FreezeError::Tests("they are not of this code".into()));
+    }
+    if !has(seed_line(commit)) {
+        let why = "their vaults have not the seed of the last commit of the code";
+        return Err(FreezeError::Tests(why.into()));
     }
     for row in Row::ALL {
         let start = format!("| {} | {} |", row.name(), row.pages());
@@ -182,11 +206,15 @@ mod tests {
     fn a_table_must_be_whole_and_of_this_code() {
         let line = |row: Row| format!("| {} | {} | x | yes |\n", row.name(), row.pages());
         let whole: String = Row::ALL.map(line).concat();
-        let text = table_text("code", &whole);
-        check_table(&text, "code").unwrap();
-        assert!(check_table(&text, "other").is_err());
-        assert!(check_table(&text.replacen("| yes |", "| **no** |", 1), "code").is_err());
-        assert!(check_table(&text.replacen("9900", "2000", 1), "code").is_err());
-        assert!(check_table("", "code").is_err());
+        let text = table_text("code", Some("commit"), &whole);
+        let check = |text: &str| check_table(text, "code", "commit");
+        check(&text).unwrap();
+        assert!(check_table(&text, "other", "commit").is_err());
+        assert!(check_table(&text, "code", "other").is_err());
+        assert!(check(&table_text("code", None, &whole)).is_err());
+        assert!(check(&text.replacen("| yes |", "| **no** |", 1)).is_err());
+        assert!(check(&text.replacen("9900", "2000", 1)).is_err());
+        assert!(check("").is_err());
+        assert_ne!(fresh_seed("a"), fresh_seed("b"));
     }
 }

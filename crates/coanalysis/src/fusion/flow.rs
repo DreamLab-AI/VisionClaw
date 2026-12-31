@@ -22,8 +22,9 @@ use super::{QUESTION, REGISTRATION, REPORT};
 use crate::corpus::Snapshot;
 use crate::eligible::Ground;
 use crate::leaks::Failure;
-use crate::run::screen_log::{may_list, may_score, Line, Log, State};
-use crate::run::{now, FreezeError, REGISTERED_SNAPSHOT, SYNTHETIC_MARK};
+use crate::run::screen_log::{code_commit, may_list, may_score, Line, Log, Registered, State};
+use crate::run::source::is_corpus_clone;
+use crate::run::{crates_dir, now, FreezeError, REGISTERED_SNAPSHOT, SYNTHETIC_MARK};
 use crate::screen::calls::digest;
 use crate::screen::flow::{outside, parsed, pretty, read, report_digest, right_log, write};
 use crate::screen::seen::Seen;
@@ -41,6 +42,9 @@ pub enum Step {
     PushFirst,
     /// The checks failed, by these names. Nothing may be scored.
     ChecksFailed(String),
+    /// There are too few links to hide. That is no failed check, and no repair helps:
+    /// the test is over, and `void` says so in the log.
+    TooFewLinks,
 }
 
 /// Why a test is given up. Fixed words, so that nothing private gets into the log.
@@ -52,11 +56,18 @@ pub enum GivenUp {
     DataLost,
     /// The owner ends it.
     OwnerEndsIt,
+    /// The snapshot has too few links that may be hidden. The program finds that itself.
+    TooFewLinks,
 }
 
 impl GivenUp {
     /// Every reason.
-    pub const ALL: [Self; 3] = [Self::ProgramFails, Self::DataLost, Self::OwnerEndsIt];
+    pub const ALL: [Self; 4] = [
+        Self::ProgramFails,
+        Self::DataLost,
+        Self::OwnerEndsIt,
+        Self::TooFewLinks,
+    ];
 
     /// The words of the log.
     #[must_use]
@@ -65,6 +76,7 @@ impl GivenUp {
             Self::ProgramFails => "program-fails",
             Self::DataLost => "data-lost",
             Self::OwnerEndsIt => "owner-ends-it",
+            Self::TooFewLinks => "too-few-links",
         }
     }
 }
@@ -73,49 +85,93 @@ impl GivenUp {
 #[derive(Debug)]
 pub struct Subject {
     snapshot: Snapshot,
+    /// The links of an earlier snapshot, by page ids. Only these may be hidden.
+    old: Option<Vec<[String; 2]>>,
     synthetic: bool,
     scale: Scale,
 }
 
+fn load(root: &Path) -> Result<Snapshot, Error> {
+    Snapshot::load(root).map_err(|e| Error::Load(e.to_string()))
+}
+
+fn links_of(snapshot: &Snapshot) -> Vec<[String; 2]> {
+    let id = |page: usize| snapshot.corpus.pages[page].id.clone();
+    let pairs = snapshot.corpus.pairs.iter();
+    pairs.map(|pair| [id(pair.a), id(pair.b)]).collect()
+}
+
+/// Pages and linked pairs of the snapshot of the recovery test, as its census gives
+/// them. The made-up vaults of full size have as many pages, and about 6% more links.
+const KNOWN: [usize; 2] = [9_900, 101_051];
+
+/// Whether a corpus has the size of the real one to 2%: a copy with a few changes, which
+/// has another digest.
+fn is_of_known_size(pages: usize, links: usize) -> bool {
+    let near = |(found, known): (usize, usize)| 50 * found.abs_diff(known) <= known;
+    [pages, links].into_iter().zip(KNOWN).all(near)
+}
+
 impl Subject {
     /// A real corpus, at the registered size: a new snapshot, for rules that are
-    /// registered. Nothing is read otherwise.
+    /// registered, with the snapshot of the recovery test in `old`, whose links alone may
+    /// be hidden. Nothing is read otherwise.
     ///
     /// # Errors
     /// [`Error::Refused`] for a draft, for a made-up vault and for the snapshot that the
-    /// recovery test has spent, or [`Error::Load`].
-    pub fn real(root: &Path, rules: &str) -> Result<Self, Error> {
+    /// recovery test has spent, and if `old` is not that one; or [`Error::Load`].
+    pub fn real(root: &Path, old: &Path, rules: &str) -> Result<Self, Error> {
         is_registered(rules)?;
         if root.join(SYNTHETIC_MARK).is_file() {
             return Err(Error::Refused("this is a made-up vault: use --rehearsal"));
         }
-        let snapshot = Snapshot::load(root).map_err(|e| Error::Load(e.to_string()))?;
+        let snapshot = load(root)?;
         if snapshot.input_digest == REGISTERED_SNAPSHOT {
             return Err(Error::Refused(
                 "this is the snapshot of the recovery test, which is spent",
             ));
         }
+        let old = load(old)?;
+        if old.input_digest != REGISTERED_SNAPSHOT {
+            return Err(Error::Refused(
+                "the old snapshot is not that of the recovery test",
+            ));
+        }
         Ok(Self {
             snapshot,
+            old: Some(links_of(&old)),
             synthetic: false,
             scale: Scale::Registered,
         })
     }
 
-    /// A made-up vault, which holds the file [`SYNTHETIC_MARK`].
+    /// A made-up vault, which holds the file [`SYNTHETIC_MARK`], and perhaps an earlier
+    /// state of it. The mark can be put anywhere, so a folder in a clone of the corpus
+    /// is refused, as is the known snapshot and whatever is of its size. That stops a
+    /// mistake; a copy without its git folder that has grown or shrunk passes.
     ///
     /// # Errors
     /// [`Error::Load`], or [`Error::Refused`] for any other vault.
-    pub fn rehearsal(root: &Path, scale: Scale) -> Result<Self, Error> {
+    pub fn rehearsal(root: &Path, old: Option<&Path>, scale: Scale) -> Result<Self, Error> {
         if !root.join(SYNTHETIC_MARK).is_file() {
             return Err(Error::Refused("a rehearsal needs a made-up vault"));
         }
-        let snapshot = Snapshot::load(root).map_err(|e| Error::Load(e.to_string()))?;
-        if snapshot.input_digest == REGISTERED_SNAPSHOT {
-            return Err(Error::Refused("this is the registered real snapshot"));
+        if is_corpus_clone(root)? {
+            return Err(Error::Refused(
+                "this is a clone of the real corpus, whatever it is marked as",
+            ));
         }
+        let snapshot = load(root)?;
+        let (pages, links) = (snapshot.corpus.pages.len(), snapshot.corpus.pairs.len());
+        if snapshot.input_digest == REGISTERED_SNAPSHOT || is_of_known_size(pages, links) {
+            return Err(Error::Refused(
+                "this is the known real snapshot, or of its size",
+            ));
+        }
+        let old = old.map(load).transpose()?;
         Ok(Self {
             snapshot,
+            old: old.as_ref().map(links_of),
             synthetic: true,
             scale,
         })
@@ -144,6 +200,7 @@ impl Subject {
             &texts,
             &ground,
             seen,
+            self.old.as_deref(),
             seeds,
             self.scale.sizes(),
         )?)
@@ -197,6 +254,17 @@ impl Fusion {
         &self.folder
     }
 
+    /// Keep GitHub's answer about the pushes to the corpus beside the folder of the test.
+    /// The freeze has its digest; the text names people, and stays here.
+    ///
+    /// # Errors
+    /// [`Error::Io`].
+    pub fn keep_answer(&self, answer: &str) -> Result<PathBuf, Error> {
+        let path = self.folder.with_extension("pushes.json");
+        write(&path, answer)?;
+        Ok(path)
+    }
+
     /// Draw the links to hide and check them, once `listing` is public.
     ///
     /// # Errors
@@ -225,14 +293,14 @@ impl Fusion {
         let (seeds, sizes) = (Seeds::new(freeze.master()), subject.scale.sizes());
         let (counts, text, failures) = subject.with_draw(&seeds, seen, |drawn| {
             // Checks on too few pairs would say nothing.
-            let failures = if drawn.counts.hidden < sizes.fewest_hidden {
-                vec!["too few links to hide".to_owned()]
-            } else {
-                let failures = drawn.check(&seeds);
-                failures.iter().map(name_of).collect()
-            };
+            let failures = (drawn.counts.hidden >= sizes.fewest_hidden)
+                .then(|| drawn.check(&seeds).iter().map(name_of).collect::<Vec<_>>());
             Ok((drawn.counts.clone(), drawn.text(), failures))
         })?;
+        let Some(failures) = failures else {
+            self.give_up(GivenUp::TooFewLinks, log)?;
+            return Ok(Step::TooFewLinks);
+        };
         if !failures.is_empty() {
             let reasons = failures.join("; ");
             let mut line = line(State::ChecksFailed);
@@ -352,8 +420,8 @@ impl Fusion {
         files.into_iter().collect::<Result<_, _>>().map(Some)
     }
 
-    /// Push the line that the test is given up. If a report was made, it is published
-    /// with the line.
+    /// Push the line that the test is given up, from the first freeze on. If a report was
+    /// made, it is published with the line.
     ///
     /// # Errors
     /// [`Error::Refused`] if no test is open, or if the push fails.
@@ -363,7 +431,7 @@ impl Fusion {
             right_log(about.synthetic, log)?;
         }
         let mut line = match log.lines()?.pop() {
-            Some(l) if [State::Listing, State::Scoring].contains(&l.state) => l,
+            Some(l) if ![State::Complete, State::Void].contains(&l.state) => l,
             _ => return Err(Error::Refused("no test is open")),
         };
         let files = self.result()?.unwrap_or_default();
@@ -400,10 +468,68 @@ fn is_public_freeze(freeze: &FusionFreeze, seen: &Seen, log: &mut Log) -> Result
     if source.due != crate::run::utc(crate::screen::beacon::due(seed.beacon.round)) {
         return Err(FreezeError::Differs("second that chooses the source").into());
     }
-    if log.registered()?.as_ref() != Some(&seed.registered) {
-        return Err(FreezeError::Differs("registering commit").into());
+    if !log.lines()?.iter().any(|line| is_frozen(line, freeze)) {
+        let why = "its line `frozen` is not in the public log";
+        return Err(FreezeError::Missing(why.into()).into());
     }
+    is_still_registered(log.registered()?.as_ref(), &seed.registered)?;
     seen.is_named_in(&rules)?;
     let table = log.published(REGISTRATION.tests)?;
-    Ok(check_table(&table.unwrap_or_default(), &freeze.code)?)
+    Ok(check_table(
+        &table.unwrap_or_default(),
+        &freeze.code,
+        &code_commit(&crates_dir())?,
+    )?)
+}
+
+/// The line that says that a freeze was made. Every freeze is in the public log.
+#[must_use]
+pub fn frozen(freeze: &FusionFreeze) -> Line {
+    Line::new(QUESTION, &freeze.snapshot, &freeze.digest(), State::Frozen)
+}
+
+fn is_frozen(line: &Line, freeze: &FusionFreeze) -> bool {
+    line.state == State::Frozen && line.freeze == freeze.digest()
+}
+
+/// The registering commit must not move once the test is frozen.
+fn is_still_registered(now: Option<&Registered>, frozen: &Registered) -> Result<(), Error> {
+    if now == Some(frozen) {
+        return Ok(());
+    }
+    Err(Error::Refused(
+        "the rules or the code were changed on the branch since the freeze, perhaps by a \
+         merge of main, which the rules forbid",
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_registration_that_moved_blocks_the_test() {
+        let of = |commit: &str| Registered {
+            commit: commit.to_owned(),
+            pushed: "2026-12-31T10:00:00Z".to_owned(),
+            commits: 1,
+        };
+        assert!(is_still_registered(Some(&of("a")), &of("a")).is_ok());
+        let moved = is_still_registered(Some(&of("b")), &of("a")).unwrap_err();
+        assert!(moved.to_string().contains("merge of main"), "{moved}");
+        assert!(is_still_registered(None, &of("a")).is_err());
+    }
+
+    #[test]
+    fn what_is_of_the_real_size_is_no_made_up_vault() {
+        for (pages, links, known) in [
+            (9_900, 101_051, true),
+            (9_950, 102_000, true),
+            (9_900, 107_157, false),
+            (2_000, 101_051, false),
+            (12_000, 130_000, false),
+        ] {
+            assert_eq!(is_of_known_size(pages, links), known, "{pages} {links}");
+        }
+    }
 }

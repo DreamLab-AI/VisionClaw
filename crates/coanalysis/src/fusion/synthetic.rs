@@ -4,11 +4,10 @@
 
 use super::flow::Subject;
 use super::freeze::FusionFreeze;
-use super::measure::{Comparison, Label, Mark};
+use super::measure::{Comparison, Label, Mark, PRIMARY};
 use super::power::{trials, Setting};
 use super::recovery::{Scale, Scored};
-use super::FUSED;
-use crate::run::synthetic::write;
+use crate::run::synthetic::write_with;
 use crate::screen::seen::Seen;
 use crate::screen::Error;
 use crate::seeds::Seeds;
@@ -19,7 +18,8 @@ use crate::synth::{Size, Spec};
 pub enum Row {
     /// Links that follow both shared neighbours and shared words: a gain.
     Gain,
-    /// Links that follow communities alone: fusing with a method of words does harm.
+    /// Links that follow communities alone: fusing with a method of words does harm, and
+    /// no gain without a mark may show at either length.
     Harm,
     /// Links that follow degree and domain alone: nothing to find.
     NoSignal,
@@ -145,17 +145,23 @@ pub struct Outcome {
     pub passes: bool,
 }
 
-/// A made-up vault, drawn, checked and scored.
+/// A made-up vault, drawn, checked and scored. `fresh` is the master seed of the vault
+/// and of every draw; without it they have the seeds of the tests.
 ///
 /// # Errors
 /// If the vault cannot be written, loaded or scored.
-pub fn score(spec: &Spec, scale: Scale) -> Result<(Vec<String>, Scored), Error> {
+pub fn score(
+    spec: &Spec,
+    scale: Scale,
+    fresh: Option<u64>,
+) -> Result<(Vec<String>, Scored), Error> {
     let dir = tempfile::tempdir().map_err(|e| Error::Io(std::env::temp_dir(), e))?;
-    write(spec, dir.path()).map_err(|e| Error::Io(dir.path().to_path_buf(), e))?;
-    let subject = Subject::rehearsal(dir.path(), scale)?;
+    let vault = fresh.map_or_else(Seeds::default, Seeds::new);
+    write_with(spec, dir.path(), &vault).map_err(|e| Error::Io(dir.path().to_path_buf(), e))?;
+    let subject = Subject::rehearsal(dir.path(), None, scale)?;
     let seen = Seen::none();
     let freeze = FusionFreeze::compute(subject.digest(), &seen, None, None)?;
-    let seeds = Seeds::new(freeze.master());
+    let seeds = Seeds::new(fresh.unwrap_or(freeze.master()));
     subject.with_draw(&seeds, &seen, |drawn| {
         let failures = drawn.check(&seeds);
         let failures = failures.iter().map(|f| format!("{f:?}")).collect();
@@ -163,6 +169,8 @@ pub fn score(spec: &Spec, scale: Scale) -> Result<(Vec<String>, Scored), Error> 
     })
 }
 
+/// A comparison in words. The label is given for every one, as if each were registered:
+/// the vaults are made up, and a gain where none was planted must show at any length.
 fn in_words(of: &Comparison, scale: Scale) -> String {
     let sizes = scale.sizes();
     let marks: Vec<&str> = of.marks.iter().map(|mark| mark.text()).collect();
@@ -173,7 +181,8 @@ fn in_words(of: &Comparison, scale: Scale) -> String {
     };
     let [one, two] = of.parts;
     format!(
-        "{} at {}: {} found, {} {}, {} {}: {}{marks}",
+        "{} at {}: {} found, {} {}, {} {}, shuffled {:.0}; without loss of text {}, {} and {}: \
+         {}{marks}",
         of.list.name(),
         sizes.lengths[of.length],
         of.finds,
@@ -181,20 +190,24 @@ fn in_words(of: &Comparison, scale: Scale) -> String {
         one.finds,
         two.part.name(),
         two.finds,
+        of.control.finds,
+        of.clean[0],
+        of.clean[1],
+        of.clean[2],
         of.label.text()
     )
 }
 
-/// Run one row.
+/// Run one row, with the seeds of [`score`].
 ///
 /// # Errors
 /// As [`score`].
-pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
+pub fn run(row: Row, effort: &Effort, fresh: Option<u64>) -> Result<Outcome, Error> {
     let mut figures = Vec::new();
     let mut pages = 0;
     if let Some(spec) = row.spec(effort.size) {
         pages = spec.size.pages();
-        let (failures, scored) = score(&spec, effort.scale)?;
+        let (failures, scored) = score(&spec, effort.scale, fresh)?;
         figures.push((
             format!("leak checks failed: {failures:?}"),
             Some(failures.is_empty()),
@@ -213,7 +226,7 @@ pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
             figures.push((in_words(of, effort.scale), expected(row, of)));
         }
     } else {
-        drawn(row, effort, &mut figures);
+        drawn(row, effort, fresh, &mut figures);
     }
     Ok(Outcome {
         row,
@@ -223,25 +236,23 @@ pub fn run(row: Row, effort: &Effort) -> Result<Outcome, Error> {
     })
 }
 
-fn is_marked(of: &Comparison) -> bool {
-    of.marks.contains(&Mark::LeftoverWording)
-}
-
-/// Whether a comparison came out as planted; `None` if nothing is asked of it.
+/// Whether a comparison came out as planted; `None` if nothing is asked of it. A gain
+/// that carries no mark, of whatever size and at either length, is wrong wherever none
+/// was planted.
 fn expected(row: Row, of: &Comparison) -> Option<bool> {
-    let primary = of.list == FUSED[0];
+    let worded = of.label.is_gain() && of.marks.contains(&Mark::LeftoverWording);
     match row {
-        Row::Gain => (primary && of.length == 1).then(|| of.counts()),
-        Row::Harm => (of.length == 1).then_some(of.label == Label::Worse),
-        Row::NoSignal => Some(!of.counts()),
-        Row::Leak if primary && of.length == 1 => Some(of.label.is_gain() && is_marked(of)),
-        Row::Leak => Some(!of.label.is_gain() || is_marked(of)),
+        Row::Gain => of.is_primary().then(|| of.counts()),
+        Row::Harm if of.length == PRIMARY => Some(of.label == Label::Worse),
+        Row::Harm | Row::NoSignal => Some(!of.is_unmarked_gain()),
+        Row::Leak if of.is_primary() => Some(worded),
+        Row::Leak => Some(!of.is_unmarked_gain()),
         _ => None,
     }
 }
 
 /// The rows of drawn outcomes, at the longer length.
-fn drawn(row: Row, effort: &Effort, figures: &mut Vec<(String, Option<bool>)>) {
+fn drawn(row: Row, effort: &Effort, fresh: Option<u64>, figures: &mut Vec<(String, Option<bool>)>) {
     let ratio = match row {
         Row::DrawnNone => 1.0,
         Row::DrawnLeast => super::measure::RATIO,
@@ -250,15 +261,20 @@ fn drawn(row: Row, effort: &Effort, figures: &mut Vec<(String, Option<bool>)>) {
     };
     let sizes = Scale::Registered.sizes();
     let setting = Setting {
-        hidden: 15_000,
-        places: sizes.lengths[1],
+        hidden: 19_500,
+        places: sizes.lengths[PRIMARY],
         rounds: sizes.rounds,
         per_hundred: 4.0,
         weaker: 0.8,
         ratio,
+        // No gain comes from anything but the words, and none from leftover ones.
+        control: 0.0,
+        clean: 1.0,
     };
-    let found = trials(&setting, &sizes, effort.trials);
-    // 1.25% and 0.625% are allowed; four standard errors of the trials are added.
+    let seeds = fresh.map_or_else(Seeds::rehearsal, Seeds::new);
+    let found = trials(&setting, &sizes, effort.trials, &seeds);
+    // 2.5% are allowed for both sorts of claim; four standard errors of the trials are
+    // added.
     let at_most = |allowed: f64| {
         allowed + 4.0 * (allowed * (1.0 - allowed) / f64::from(effort.trials)).sqrt()
     };
@@ -269,20 +285,20 @@ fn drawn(row: Row, effort: &Effort, figures: &mut Vec<(String, Option<bool>)>) {
     let (none, worse) = (found.share(Label::NoGain), found.share(Label::Worse));
     match row {
         Row::DrawnNone => {
-            say("called better", better, Some(better <= at_most(0.0125)));
-            say("called worse", worse, Some(worse <= at_most(0.0125)));
+            say("called better", better, Some(better <= at_most(0.025)));
+            say("called worse", worse, Some(worse <= at_most(0.025)));
             say("called no gain worth having", none, None);
         }
         Row::DrawnLeast => {
             say(
                 "called better by the minimum gain",
                 least,
-                Some(least <= at_most(0.0125)),
+                Some(least <= at_most(0.025)),
             );
             say(
                 "called no gain worth having",
                 none,
-                Some(none <= at_most(0.0125)),
+                Some(none <= at_most(0.025)),
             );
             say("called better", better, None);
         }
@@ -325,20 +341,56 @@ pub fn table(outcomes: &[Outcome]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::measure::Link;
+    use super::super::{FUSED, LISTS};
     use super::*;
 
     #[test]
     fn drawn_outcomes_come_out_as_planted() {
         for row in Row::ALL.into_iter().filter(|row| row.pages() == 0) {
-            let outcome = run(row, &Effort::small()).unwrap();
+            let outcome = run(row, &Effort::small(), None).unwrap();
             assert!(outcome.passes, "{outcome:?}");
             assert!(outcome.figures.iter().any(|(_, holds)| holds.is_some()));
         }
     }
 
+    /// A gain where none was planted fails its row at either length, unless it is marked.
+    #[test]
+    fn a_false_gain_fails_its_row_at_both_lengths() {
+        // The fused lists find 200 links and nothing else does. The
+        // control finds the same links, or none.
+        let all = |control: f64| {
+            let link = |i: u32| {
+                let mut found = [[false; 2]; LISTS];
+                for list in FUSED {
+                    found[list as usize] = [i < 200; 2];
+                }
+                Link {
+                    pages: [2 * i, 2 * i + 1],
+                    round: i as usize % 20,
+                    no_text_lost: true,
+                    in_pool: true,
+                    found,
+                    shuffled: [[if i < 200 { control } else { 0.0 }; 2]; 2],
+                }
+            };
+            let links: Vec<Link> = (0..10_000).map(link).collect();
+            Comparison::all(&links, 50, None)
+        };
+        for of in all(0.0) {
+            for row in [Row::Harm, Row::NoSignal, Row::Leak] {
+                assert_eq!(expected(row, &of), Some(false), "{row:?} {of:?}");
+            }
+            assert_eq!(expected(Row::Gain, &of), of.is_primary().then_some(true));
+        }
+        for of in all(1.0).iter().filter(|of| of.length != PRIMARY) {
+            assert_eq!(expected(Row::Harm, of), Some(true), "{of:?}");
+        }
+    }
+
     #[test]
     fn a_vault_without_a_signal_gives_no_gain() {
-        let outcome = run(Row::NoSignal, &Effort::small()).unwrap();
+        let outcome = run(Row::NoSignal, &Effort::small(), None).unwrap();
         assert!(outcome.passes, "{outcome:?}");
     }
 }

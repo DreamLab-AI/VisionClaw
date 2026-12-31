@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::measure::{Comparison, Link};
@@ -11,7 +12,7 @@ use super::serve::{rounds, serve};
 use super::{List, LISTS};
 use crate::bundle::blind::{Blind, Round};
 use crate::corpus::Snapshot;
-use crate::eligible::{page_pair, Eligible, Ground, PagePair};
+use crate::eligible::{page_pair, Derivations, Eligible, Ground, PagePair};
 use crate::gaps::GapTexts;
 use crate::leaks::{self, Edited, Failure};
 use crate::linksonly;
@@ -48,8 +49,10 @@ pub struct Sizes {
     pub rounds: usize,
     /// Most links hidden in one round.
     pub room: usize,
-    /// The two lengths `K` at which lists are served.
+    /// The two lengths `K` at which lists are served. The longer decides.
     pub lengths: [usize; 2],
+    /// Shuffled lists for each fused list and round.
+    pub exchanges: usize,
     /// Most pairs of one page in a served list.
     pub cap: usize,
     /// Fewest links that the fused list or a part must find, over all rounds, for a
@@ -70,6 +73,7 @@ impl Scale {
                 rounds: 20,
                 room: 1_000,
                 lengths: [100, 1_000],
+                exchanges: 20,
                 cap: 5,
                 fewest_finds: 50,
                 design: Design::default(),
@@ -80,6 +84,7 @@ impl Scale {
                 rounds: 4,
                 room: 200,
                 lengths: [50, 200],
+                exchanges: 20,
                 cap: 5,
                 fewest_finds: 20,
                 design: Design::small(),
@@ -98,8 +103,12 @@ pub struct Counts {
     pub linked: usize,
     /// Of those, the ones that may be hidden (`PROTOCOL.md` 4.3).
     pub eligible: usize,
-    /// Of those, the ones that nobody has scored or tried before.
+    /// Of those, the ones that nobody has scored or tried before and that the snapshot of
+    /// the recovery test had. Only these can be hidden.
     pub fresh: usize,
+    /// Eligible links that nobody has scored or tried and that were added since that
+    /// snapshot. They may come from the methods under test, so they are not hidden.
+    pub added: usize,
     /// Pairs on the list of those seen before of which a page is not found.
     pub seen_not_found: usize,
     /// Pairs on that list.
@@ -144,8 +153,9 @@ pub struct Scored {
     pub lists: Lists,
     /// The four registered comparisons.
     pub comparisons: Vec<Comparison>,
-    /// Whether shared neighbours do as well on shuffled links (`PROTOCOL.md` 8.3, S3).
-    pub trace: bool,
+    /// Whether shared neighbours do as well on shuffled links (`PROTOCOL.md` 8.3, S3);
+    /// `None` if the shuffle did not mix, so that nothing is known.
+    pub trace: Option<bool>,
     /// The secondary measure.
     pub overall: Overall,
 }
@@ -162,7 +172,7 @@ pub struct Overall {
 
 impl<'a> Drawn<'a> {
     /// Draw the links to hide: eligible links that are not on the list of those seen
-    /// before, in random order, matched as in `PROTOCOL.md` 5, then placed into rounds.
+    /// before and that are among `old`, the links of an earlier snapshot, if it is given, in random order, matched as in `PROTOCOL.md` 5, then placed into rounds.
     ///
     /// # Errors
     /// [`Error::Input`] if the list of seen pairs names one page twice.
@@ -171,6 +181,7 @@ impl<'a> Drawn<'a> {
         texts: &'a Texts,
         ground: &'a Ground<'a>,
         seen: &Seen,
+        old: Option<&[[String; 2]]>,
         seeds: &Seeds,
         sizes: Sizes,
     ) -> Result<Self, Error> {
@@ -179,6 +190,11 @@ impl<'a> Drawn<'a> {
         let mut eligible = ground.eligible();
         let all = eligible.pairs.len();
         eligible.pairs.retain(|pair| !before.contains(&pair.pages));
+        let unseen = eligible.pairs.len();
+        if let Some(old) = old {
+            let (old, _) = known(corpus, old)?;
+            eligible.pairs.retain(|pair| old.contains(&pair.pages));
+        }
         let matching = Matching::run(
             ground,
             &eligible,
@@ -195,6 +211,7 @@ impl<'a> Drawn<'a> {
             linked: ground.graph().edges().len(),
             eligible: all,
             fresh: eligible.pairs.len(),
+            added: unseen - eligible.pairs.len(),
             seen: seen.pairs().len(),
             seen_not_found: gone,
             matched: links.len(),
@@ -262,11 +279,14 @@ impl<'a> Drawn<'a> {
             &sizes.design.shuffles,
         )
         .map_err(|_| Error::Input("the shuffles failed"))?;
+        let decides = shuffled.shuffles.iter().find(|s| s.shuffle == "S3");
+        let known = decides.is_some_and(|s| s.all.sn.label.is_some());
+        let trace = known.then_some(shuffled.trace);
         let alone = self.alone()?;
         Ok(Scored {
-            comparisons: Comparison::all(&lists.links, sizes.fewest_finds, shuffled.trace),
+            comparisons: Comparison::all(&lists.links, sizes.fewest_finds, trace),
             overall: self.overall(&alone, seeds).map_err(statistic)?,
-            trace: shuffled.trace,
+            trace,
             lists,
         })
     }
@@ -296,6 +316,7 @@ impl<'a> Drawn<'a> {
                 no_text_lost: item.loses_no_text(),
                 in_pool: false,
                 found: [[false; 2]; LISTS],
+                shuffled: [[0.0; 2]; 2],
             };
             links.insert(pair, (item.id, link));
         }
@@ -320,7 +341,10 @@ impl<'a> Drawn<'a> {
                     return Err(Error::Input(why));
                 }
             }
-            for (list, served) in self.served(&round, hidden) {
+            let hidden: HashSet<PagePair> = hidden.iter().copied().collect();
+            // What is derivable with the hidden links in place would give them away.
+            let derivations = self.ground.derivations().without(&hidden);
+            for (list, served) in self.served(&round, &derivations) {
                 let at = list as usize;
                 shortest[at] = shortest[at].min(served.len());
                 for (place, pair) in served.iter().enumerate() {
@@ -329,10 +353,27 @@ impl<'a> Drawn<'a> {
                     }
                 }
             }
+            for (at, served) in self.shuffled(&round, &derivations, seeds, number) {
+                for (place, pair) in served.iter().enumerate() {
+                    if let Some((_, link)) = links.get_mut(pair) {
+                        for (share, length) in link.shuffled[at].iter_mut().zip(sizes.lengths) {
+                            if place < length {
+                                *share += 1.0;
+                            }
+                        }
+                    }
+                }
+            }
         }
         let mut links: Vec<(usize, Link)> = links.into_values().collect();
         links.sort_unstable_by_key(|(id, _)| *id);
-        let links: Vec<Link> = links.into_iter().map(|(_, link)| link).collect();
+        let mean = |mut link: Link| {
+            for share in link.shuffled.iter_mut().flatten() {
+                *share /= sizes.exchanges as f64;
+            }
+            link
+        };
+        let links: Vec<Link> = links.into_iter().map(|(_, link)| mean(link)).collect();
         Ok(Lists {
             links,
             smallest_pool,
@@ -340,22 +381,53 @@ impl<'a> Drawn<'a> {
         })
     }
 
-    /// The served lists of a round.
-    fn served(&self, round: &Round, hidden: &[PagePair]) -> Vec<(List, Vec<PagePair>)> {
+    /// Whether `PROTOCOL.md` 4.3 excludes a pair, with `derivations` for its last rule.
+    fn excluded(&self, derivations: &Derivations, pair: PagePair) -> bool {
+        let reason = self.ground.exclusion_by(derivations, pair.0, pair.1);
+        reason.is_some()
+    }
+
+    /// The control: for each fused list, by its place in [`super::FUSED`], the lists
+    /// served when its second part is exchanged at random among pairs of equal SN and of
+    /// the same band of NL.
+    fn shuffled(
+        &self,
+        round: &Round,
+        derivations: &Derivations,
+        seeds: &Seeds,
+        number: usize,
+    ) -> Vec<(usize, Vec<PagePair>)> {
         let sizes = &self.sizes;
-        let hidden: HashSet<PagePair> = hidden.iter().copied().collect();
-        // What is derivable with the hidden links in place would give them away.
-        let derivations = self.ground.derivations().without(&hidden);
+        let of = |list: List| -> Vec<stats::Score> { column(round, list) };
+        let cells = rank::cells(&of(List::Sn), &of(List::Nl));
+        let mut all = Vec::new();
+        for (at, list) in super::FUSED.into_iter().enumerate() {
+            let [one, two] = list
+                .parts()
+                .expect("a fused list")
+                .map(|p| rank::part(&of(p)));
+            let purpose = format!("fusion/exchange/{}", list.name());
+            let served = (0..sizes.exchanges).into_par_iter().map(|k| {
+                let stream = (number * sizes.exchanges + k) as u64;
+                let two = rank::exchanged(&cells, &two, &mut seeds.indexed(&purpose, stream));
+                let order = round.ranked(rank::join(&one, &two).into_iter());
+                let forbidden = |pair| self.excluded(derivations, pair);
+                (at, serve(order, forbidden, sizes.cap, sizes.lengths[1]))
+            });
+            all.extend(served.collect::<Vec<_>>());
+        }
+        all
+    }
+
+    /// The served lists of a round.
+    fn served(&self, round: &Round, derivations: &Derivations) -> Vec<(List, Vec<PagePair>)> {
+        let sizes = &self.sizes;
         let mut known: HashMap<PagePair, bool> = HashMap::new();
         let mut forbidden = |pair: PagePair| {
-            let excluded = || self.ground.exclusion_by(&derivations, pair.0, pair.1);
-            *known.entry(pair).or_insert_with(|| excluded().is_some())
+            let excluded = || self.excluded(derivations, pair);
+            *known.entry(pair).or_insert_with(excluded)
         };
-        let of = |list: List| {
-            let method = list.method().expect("a single method");
-            let scores = round.scores.iter().map(|s| s[method]);
-            scores.collect::<Vec<_>>()
-        };
+        let of = |list: List| -> Vec<stats::Score> { column(round, list) };
         let longest = sizes.lengths[1];
         let mut cut = |list: List| {
             let mut take = |order: &mut dyn Iterator<Item = [usize; 2]>| {
@@ -446,6 +518,12 @@ impl<'a> Drawn<'a> {
         }
         Ok(overall)
     }
+}
+
+/// What one method gives every pair of a round.
+fn column(round: &Round, list: List) -> Vec<stats::Score> {
+    let method = list.method().expect("a single method");
+    round.scores.iter().map(|s| s[method]).collect()
 }
 
 /// The scores of one method.
