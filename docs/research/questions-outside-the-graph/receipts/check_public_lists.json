@@ -1,0 +1,158 @@
+{
+ "what": "Computed afterwards from the published list of finds of coanalysis-fusion-public-1, not part of the kit's report: finds in the first 1,000 places, 20 rounds; 95% intervals by the kit's method, not corrected for the number of comparisons. Counts only",
+ "links": 16286,
+ "kit_ratios_reproduced": 6,
+ "pairs": [
+  {
+   "better_auc": "SN",
+   "other": "KW",
+   "finds": [
+    494,
+    220
+   ],
+   "ratio_of_finds": {
+    "value": 2.245,
+    "lower": 1.802,
+    "upper": 2.789
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  },
+  {
+   "better_auc": "TS",
+   "other": "SN",
+   "finds": [
+    439,
+    494
+   ],
+   "ratio_of_finds": {
+    "value": 0.889,
+    "lower": 0.748,
+    "upper": 1.068
+   },
+   "auc_and_finds_disagree": true,
+   "clear_of_chance": false
+  },
+  {
+   "better_auc": "SN+KW",
+   "other": "SN",
+   "finds": [
+    447,
+    494
+   ],
+   "ratio_of_finds": {
+    "value": 0.905,
+    "lower": 0.771,
+    "upper": 1.067
+   },
+   "auc_and_finds_disagree": true,
+   "clear_of_chance": false
+  },
+  {
+   "better_auc": "SN+TS",
+   "other": "SN",
+   "finds": [
+    554,
+    494
+   ],
+   "ratio_of_finds": {
+    "value": 1.121,
+    "lower": 1.002,
+    "upper": 1.264
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  },
+  {
+   "better_auc": "TS",
+   "other": "KW",
+   "finds": [
+    439,
+    220
+   ],
+   "ratio_of_finds": {
+    "value": 1.995,
+    "lower": 1.687,
+    "upper": 2.38
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  },
+  {
+   "better_auc": "SN+KW",
+   "other": "KW",
+   "finds": [
+    447,
+    220
+   ],
+   "ratio_of_finds": {
+    "value": 2.032,
+    "lower": 1.709,
+    "upper": 2.42
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  },
+  {
+   "better_auc": "SN+TS",
+   "other": "KW",
+   "finds": [
+    554,
+    220
+   ],
+   "ratio_of_finds": {
+    "value": 2.518,
+    "lower": 2.097,
+    "upper": 3.035
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  },
+  {
+   "better_auc": "SN+KW",
+   "other": "TS",
+   "finds": [
+    447,
+    439
+   ],
+   "ratio_of_finds": {
+    "value": 1.018,
+    "lower": 0.87,
+    "upper": 1.184
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": false
+  },
+  {
+   "better_auc": "SN+TS",
+   "other": "TS",
+   "finds": [
+    554,
+    439
+   ],
+   "ratio_of_finds": {
+    "value": 1.262,
+    "lower": 1.103,
+    "upper": 1.438
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  },
+  {
+   "better_auc": "SN+TS",
+   "other": "SN+KW",
+   "finds": [
+    554,
+    447
+   ],
+   "ratio_of_finds": {
+    "value": 1.239,
+    "lower": 1.094,
+    "upper": 1.408
+   },
+   "auc_and_finds_disagree": false,
+   "clear_of_chance": true
+  }
+ ],
+ "nl_finds_first_100": 1
+}

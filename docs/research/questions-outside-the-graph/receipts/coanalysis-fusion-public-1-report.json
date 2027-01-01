@@ -1,0 +1,399 @@
+{
+  "headline": "Development test. Rules written before the run; not a preregistered study. Recovery of hidden recorded links. No person judged anything, no new link was found, and nothing is promoted by it.",
+  "made_up": false,
+  "freeze": {
+    "question": "coanalysis-fusion-public-1",
+    "rules_commit": "56771c85855dbe057a18697fb5f6358436292f15",
+    "source": null,
+    "rules": "43a1b173da0656379bfa312c3a4307d182fda49c440883cdd96961f8debaa361",
+    "code": "9d7316a2f807bcac4835b1340884575452414cb0baf1b64ce95dd2cedf0c32b8",
+    "shared": "d8e6745ed93d3d9ad7bc1f3eaa7e8f265afdcc026569334c2808cedf15b8693d",
+    "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13); binary: rustc; commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67; commit-date: 2026-10-13; host: x86_64-unknown-linux-gnu; release: 1.99.1; LLVM version: 23.1.1",
+    "build": "release for x86_64-unknown-linux-gnu; optimisation 3; target features fxsr,sse,sse2; flags none",
+    "maths": "a53227c76b533a6670cfa4752bf077d481ee46e7db27cb250aafb4b7816cfd53",
+    "snapshot": "baf8205272de9338fdad137b7208f56fecae8b1cf8ed4863f809c34ae8509202",
+    "seen": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+  },
+  "freeze_digest": "86c3b5ee0b9f704232266f0eb40ef3c5419f4b457765c5ca398dc4aacaf2327d",
+  "sample": {
+    "pages": 11823,
+    "linked": 91968,
+    "eligible": 82364,
+    "added": 0,
+    "seen_not_found_percent": 0,
+    "matched": 20000,
+    "hidden": 16286,
+    "no_text_lost": 0,
+    "in_pool": 14837,
+    "rounds": 20,
+    "smallest_pool": 3726300
+  },
+  "comparisons": [
+    {
+      "list": "SN+KW",
+      "places": 1000,
+      "label": "no-gain",
+      "text": "no gain shown",
+      "marks": [],
+      "parts": [
+        {
+          "part": "SN",
+          "gain": {
+            "value": -0.235,
+            "lower": -0.616,
+            "upper": 0.201
+          },
+          "ratio": {
+            "value": 0.905,
+            "lower": 0.771,
+            "upper": 1.067
+          },
+          "clean": 0
+        },
+        {
+          "part": "KW",
+          "gain": {
+            "value": 1.135,
+            "lower": 0.819,
+            "upper": 1.497
+          },
+          "ratio": {
+            "value": 2.032,
+            "lower": 1.709,
+            "upper": 2.42
+          },
+          "clean": 0
+        }
+      ],
+      "control": {
+        "finds": 248.7,
+        "gain": {
+          "value": 0.992,
+          "lower": 0.736,
+          "upper": 1.285
+        }
+      },
+      "control_ratio": {
+        "value": 1.798,
+        "lower": 1.591,
+        "upper": 2.025
+      },
+      "clean": 0
+    },
+    {
+      "list": "SN+KW",
+      "places": 100,
+      "label": null,
+      "text": null,
+      "marks": null,
+      "parts": [
+        {
+          "part": "SN",
+          "gain": {
+            "value": 1.9,
+            "lower": 0.576,
+            "upper": 3.414
+          },
+          "ratio": {
+            "value": 1.864,
+            "lower": 1.224,
+            "upper": 3.031
+          },
+          "clean": 0
+        },
+        {
+          "part": "KW",
+          "gain": null,
+          "ratio": null,
+          "clean": 0
+        }
+      ],
+      "control": {
+        "finds": 65.4,
+        "gain": {
+          "value": 0.83,
+          "lower": 0.006,
+          "upper": 1.772
+        }
+      },
+      "control_ratio": {
+        "value": 1.254,
+        "lower": 1.002,
+        "upper": 1.511
+      },
+      "clean": 0
+    },
+    {
+      "list": "SN+TS",
+      "places": 1000,
+      "label": null,
+      "text": null,
+      "marks": null,
+      "parts": [
+        {
+          "part": "SN",
+          "gain": {
+            "value": 0.3,
+            "lower": 0.006,
+            "upper": 0.636
+          },
+          "ratio": {
+            "value": 1.121,
+            "lower": 1.002,
+            "upper": 1.264
+          },
+          "clean": 0
+        },
+        {
+          "part": "TS",
+          "gain": {
+            "value": 0.575,
+            "lower": 0.232,
+            "upper": 0.967
+          },
+          "ratio": {
+            "value": 1.262,
+            "lower": 1.103,
+            "upper": 1.438
+          },
+          "clean": 0
+        }
+      ],
+      "control": {
+        "finds": 334.3,
+        "gain": {
+          "value": 1.099,
+          "lower": 0.848,
+          "upper": 1.385
+        }
+      },
+      "control_ratio": {
+        "value": 1.657,
+        "lower": 1.511,
+        "upper": 1.82
+      },
+      "clean": 0
+    },
+    {
+      "list": "SN+TS",
+      "places": 100,
+      "label": null,
+      "text": null,
+      "marks": null,
+      "parts": [
+        {
+          "part": "SN",
+          "gain": {
+            "value": 2.15,
+            "lower": 0.783,
+            "upper": 3.713
+          },
+          "ratio": {
+            "value": 1.977,
+            "lower": 1.316,
+            "upper": 3.137
+          },
+          "clean": 0
+        },
+        {
+          "part": "TS",
+          "gain": null,
+          "ratio": null,
+          "clean": 0
+        }
+      ],
+      "control": {
+        "finds": 68.4,
+        "gain": {
+          "value": 0.93,
+          "lower": 0.117,
+          "upper": 1.86
+        }
+      },
+      "control_ratio": {
+        "value": 1.272,
+        "lower": 1.037,
+        "upper": 1.513
+      },
+      "clean": 0
+    }
+  ],
+  "lists": [
+    {
+      "list": "NL",
+      "finds": [
+        "<5",
+        27
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "SN",
+      "finds": [
+        44,
+        494
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "KW",
+      "finds": [
+        17,
+        220
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "TS",
+      "finds": [
+        26,
+        439
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "SN+KW",
+      "finds": [
+        82,
+        447
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "SN+TS",
+      "finds": [
+        87,
+        554
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "SN, ties by KW",
+      "finds": [
+        43,
+        501
+      ],
+      "shortest": 1000
+    },
+    {
+      "list": "KW, ties by SN",
+      "finds": [
+        17,
+        220
+      ],
+      "shortest": 1000
+    }
+  ],
+  "overall": {
+    "a": [
+      [
+        "NL",
+        {
+          "value": 0.50103001,
+          "interval": {
+            "lower": 0.49024209789777523,
+            "upper": 0.5117894954212809
+          }
+        }
+      ],
+      [
+        "SN",
+        {
+          "value": 0.71729693125,
+          "interval": {
+            "lower": 0.7062594755683327,
+            "upper": 0.7282432033620035
+          }
+        }
+      ],
+      [
+        "KW",
+        {
+          "value": 0.68198242375,
+          "interval": {
+            "lower": 0.6703926681209013,
+            "upper": 0.6935197101796046
+          }
+        }
+      ],
+      [
+        "TS",
+        {
+          "value": 0.7401305975,
+          "interval": {
+            "lower": 0.7296865060819234,
+            "upper": 0.7506978524575659
+          }
+        }
+      ],
+      [
+        "SN+KW",
+        {
+          "value": 0.74556169625,
+          "interval": {
+            "lower": 0.734838276066838,
+            "upper": 0.7562357520863822
+          }
+        }
+      ],
+      [
+        "SN+TS",
+        {
+          "value": 0.75347864,
+          "interval": {
+            "lower": 0.7429640054016469,
+            "upper": 0.76421860886693
+          }
+        }
+      ]
+    ],
+    "gains": [
+      [
+        "SN+KW",
+        "SN",
+        {
+          "value": 0.02826476499999997,
+          "interval": {
+            "lower": 0.021587531821999573,
+            "upper": 0.03468487426002009
+          }
+        }
+      ],
+      [
+        "SN+KW",
+        "KW",
+        {
+          "value": 0.06357927250000006,
+          "interval": {
+            "lower": 0.05553191188855444,
+            "upper": 0.07191699972884669
+          }
+        }
+      ],
+      [
+        "SN+TS",
+        "SN",
+        {
+          "value": 0.03618170874999993,
+          "interval": {
+            "lower": 0.031047909295386367,
+            "upper": 0.04154871252129444
+          }
+        }
+      ],
+      [
+        "SN+TS",
+        "TS",
+        {
+          "value": 0.01334804249999999,
+          "interval": {
+            "lower": 0.008230308571133604,
+            "upper": 0.01845052666748692
+          }
+        }
+      ]
+    ]
+  },
+  "trace": false,
+  "outcome": "Nothing is changed. This says nothing for or against fusion, and it is no reason for another run."
+}
