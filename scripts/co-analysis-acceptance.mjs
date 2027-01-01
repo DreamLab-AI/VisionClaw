@@ -99,12 +99,19 @@ const write = (file, text) => {
 const frontmatter = (isPublic, title) => `---\ntype: Class\npublic: ${isPublic}\ntitle: ${title}\n---\n`;
 
 /** A bundle of the vault as it is now. The text is what gets sent: its digest is over these bytes. */
-function bundle(name) {
+function bundle(name, kind = 'open-chain') {
   const file = path.join(WORK, `${name}.json`);
-  offline('bundle', '--snapshot', VAULT, '--synthetic', '--method', 'KW', '--kind', 'open-chain',
+  offline('bundle', '--snapshot', VAULT, '--synthetic', '--method', 'KW', '--kind', kind,
     '--k', '40', '--seed', '1', '--out', file);
   const text = fs.readFileSync(file, 'utf8');
   return { file, text, ...JSON.parse(text).content };
+}
+
+/** The same bundle with the mark of the real corpus, and the digest that goes with it. */
+function asReal({ text }) {
+  const start = text.indexOf('"content":') + '"content":'.length;
+  const content = text.slice(start, text.lastIndexOf('}')).replace('"synthetic":true', '"synthetic":false');
+  return `{"digest":"${sha256(content)}","content":${content}}`;
 }
 
 const keyOf = ({ kind, pages }) => JSON.stringify([kind, pages]);
@@ -362,6 +369,8 @@ await step('3 development, flag on', async () => {
   const planted = runA.text.replace('"open-chain"', `"${CANARY}"`);
   const refused = await server.ask(admin, 'POST', RUNS, { body: planted });
   check('a bundle that was changed is refused without a quote', refused.status === 422 && !refused.text.includes(CANARY), refused.text);
+  const real = await server.ask(admin, 'POST', RUNS, { body: asReal(runA) });
+  same("one of the real corpus is refused without the owner's trial", [real.status, real.json()], [422, { error: 'bundle-not-synthetic' }]);
   const unsignedBody = await server.ask(admin, 'POST', RUNS, { body: runA.text, payload: false });
   same('one whose signature leaves the body out is refused', [unsignedBody.status, unsignedBody.json().error], [401, 'body-not-signed']);
   const loaded = await server.ask(admin, 'POST', RUNS, { body: runA.text });
@@ -887,6 +896,23 @@ await step('5 an old copy is put back', async () => {
   }
   await outsiders(401);
 }, ['4 a page turns private', '4 a page is deleted']);
+
+await step("5 the owner's trial", async () => {
+  await server.stop();
+  await server.start({ ...experiment, CO_ANALYSIS_OWNER_TRIAL: '1' });
+  await server.firstSync();
+  const was = await listAll(ben);
+  // Of another kind: what the store has from a made-up corpus is not replaced.
+  const real = bundle('run-real', 'missing-link');
+  const loaded = await server.ask(admin, 'POST', RUNS, { body: asReal(real) });
+  same('an Admin loads a bundle with the mark of the real corpus', [loaded.status, loaded.text], [204, '']);
+  const now = await listAll(ben);
+  const marked = now.filter((item) => !item.synthetic);
+  check('its questions are listed, and say that they are not made up', real.candidates.length > 0 && marked.length === real.candidates.length, `${marked.length} of ${real.candidates.length}`);
+  same('and the others are as before', now.filter((item) => item.synthetic), was);
+  const blind = (await read(ben, marked[0].id)).json();
+  same('one of them is read blind, with the same mark', [blind.view, blind.synthetic], ['blind', false]);
+}, ['5 an old copy is put back']);
 
 // --- 7 --------------------------------------------------------------------------------------------------
 
