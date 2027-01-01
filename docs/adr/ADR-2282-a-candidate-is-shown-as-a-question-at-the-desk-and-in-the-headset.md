@@ -287,3 +287,31 @@ of the note of 31 December has now been run there.
   the folder was locked; 30 s is how long a listing was kept. With that wait all 148 checks passed.
 - **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). **Still not run:** the time of a frame or of a layout step with and
   without a question shown, and any real headset.
+
+**On the owner's workstation, 1 January 2027, at `4000f3fc6`** (an RTX 6000 Ada, made-up data, headset not worn; as reported by the session
+that ran it; a development measurement, not a benchmark study: one machine, one session, three or four rounds of 30 s per condition, with
+the workstation's other development services sharing the card). This adds to the note at `424ca4c36`: the time of a frame and of a layout
+step has now been measured in this limited sense, and the scene has been run on a real headset, unworn and mostly in standby. Intervals are
+rough 95 % intervals over rounds.
+- **Layout step on the server** (the time the server already records, without readback). At 2,000 nodes the median was 1.091 ms without a
+  question and 1.088 ms with one shown to the room; at 9,900 nodes 4.098 ms and 4.089 ms. The differences are within noise: the mean differences
+  were +0.03 ms [-0.08, +0.14] and -0.13 ms [-0.43, +0.17]. The layout was still moving.
+- **Desktop page** (headless Chromium on the card, not a headed browser on a monitor), camera still. At 2,000 nodes the median time of a
+  frame was 1.410 ms without a question, 1.420 ms with a question and its mark, and 1.420 ms narrowed to the selected page; at 9,900 nodes
+  1.695, 1.695 and 1.700 ms. The mean cost was about 1 % with a question and about 1 to 2 % narrowed, which also opens the page's own panel.
+  With the camera still, the interval excludes zero only for the narrowed case: +0.015 ms [+0.005, +0.025] at 2,000 nodes and +0.047 ms
+  [+0.036, +0.059] at 9,900. With a question and not narrowed they were +0.007 ms [-0.004, +0.019] and +0.029 ms [-0.016, +0.075]. In a slow
+  orbit at 2,000 nodes both did: +0.011 ms [+0.003, +0.018] with a question and +0.018 ms [+0.006, +0.029] narrowed. So a small cost, about
+  1 %, is probably real with a question too. No correction was made for the number of comparisons. Capped at 60 Hz the three were alike
+  (2,000 nodes).
+- **Real headset at 90 Hz** (SteamVR's own frame timing). The app's GPU time per frame had a median of 2.280 ms without a question, 2.325 ms
+  with one and 2.284 ms narrowed, of 11.1 ms. The mean difference with a question was +0.003 ms [-0.022, +0.028], and narrowed +0.048 ms
+  [-0.076, +0.173]. There were 90 frames a second in every block and none was reprojected. The mark adds one draw call and about 320 triangles.
+- **The headset lay still and, by SteamVR's log, was mostly in standby. It was NOT worn.** The scene was made-up content filled in directly,
+  with no server connection. No head movement, controllers or comfort was judged.
+- **Missed client frames** (over 16.7 ms) were 0.9 % without a question, 1.7 % with one and 0.3 % narrowed with one open. With a question it
+  was higher than without in all three rounds, but narrowed, also with a question open, had the fewest, and blocks of one condition differed
+  widely. So this is not evidence that a question causes them, and three rounds cannot rule out a small effect. SteamVR did not count them
+  as reprojected, and that disagreement is unexplained.
+- **Still not done:** a headset being worn and moved and connected to a server; the desktop page in a headed browser on a monitor; a settled
+  layout; any judgement by a person.
