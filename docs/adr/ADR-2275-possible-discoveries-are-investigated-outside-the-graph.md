@@ -164,3 +164,15 @@ that ran it). This replaces the statement of the same day that the GPU gate had 
 - **Not measured:** the time of a frame or of a layout step with and without a question shown.
 
 Any real headset: **NOT RUN**. The owner decided that the sprint closes without it; it can be run later. Nothing in this record says that it passed.
+
+**On the owner's workstation, 1 January 2027, at `424ca4c36`** (made-up data, no headset on; as reported by the session that ran it).
+This adds to the note of 31 December 2026: the fix has now been run there.
+- **`scripts/co-analysis-acceptance.sh`: 171 of 171 in each of two runs.** It had 148 checks at the commit run before and has grown since with the
+  questions about the selected page (pull request #255). The two checks that failed on 31 December pass. The sync after the lock took 19.7 s and
+  20.2 s, under 30 s, so both runs exercise the fix.
+- **Three of the candidate test programs** (`an_incomplete_listing_removes_nothing`, `candidate_erasure`, `candidate_routes`): 56 of 56 passed.
+- **The cause is now confirmed by timing on the workstation, not inferred.** In an extra run of the version before the fix (`fbc163b54`), with
+  the script changed only to ask every 2 s, the question came back 9 to 11 s after the sync answered. That is 29 to 31 s after the listing made
+  while the folder was locked, and 30 s is how long a listing was kept. With that wait all 148 checks passed.
+- **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33, as recorded above). **Still not run:** the time of a frame or of a layout
+  step with and without a question shown, and any real headset.

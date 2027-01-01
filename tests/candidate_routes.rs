@@ -1555,8 +1555,8 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
 /// What was listed while a folder was locked hid every question for up to 30 s, also after the folder
 /// was open again and a sync had seen the whole corpus. Two checks of
 /// `scripts/co-analysis-acceptance.sh` failed on the owner's workstation. That this was the cause was
-/// reproduced here on fast storage, where the sync takes less than 30 s; it is inferred for the
-/// workstation, whose sync times were not reported.
+/// reproduced here on fast storage, where the sync takes less than 30 s, and confirmed by timing on
+/// the workstation on 1 January 2027, where that sync takes about 20 s.
 #[cfg(unix)]
 #[actix_web::test]
 async fn once_a_locked_folder_is_open_again_the_questions_are_back() {
