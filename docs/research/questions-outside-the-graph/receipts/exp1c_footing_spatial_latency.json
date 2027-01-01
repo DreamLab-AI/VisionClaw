@@ -1,0 +1,36 @@
+{
+  "footing_latency": {
+    "n_nodes": 9909,
+    "n_edges": 179996,
+    "n_nodes_with_needs": 5022,
+    "cold_index_ms": 256.54,
+    "n_queried": 500,
+    "warm_p50_ms": 1.392,
+    "warm_p95_ms": 3.526,
+    "warm_p99_ms": 7.018,
+    "warm_max_ms": 10.085
+  },
+  "spatial_recorded_prerequisites": {
+    "n_pairs": 1762,
+    "median_dist": 211.15,
+    "mean_dist": 259.81,
+    "median_pct_of_graph": 30.62,
+    "p25": 82.59,
+    "p75": 376.13,
+    "cross_domain_rate": 0.4631,
+    "median_occluders_r60": 282.5,
+    "p90_occluders_r60": 1032.1
+  },
+  "spatial_footing_top3_suggestions": {
+    "n_pairs": 1500,
+    "median_dist": 211.49,
+    "mean_dist": 263.38,
+    "median_pct_of_graph": 30.77,
+    "p25": 92.52,
+    "p75": 368.7,
+    "cross_domain_rate": 0.484,
+    "median_occluders_r60": 318.5,
+    "p90_occluders_r60": 1002.5
+  },
+  "bg_median_dist": 280.55
+}
