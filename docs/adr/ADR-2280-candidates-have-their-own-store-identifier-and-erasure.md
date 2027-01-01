@@ -222,3 +222,12 @@ further ordinary run was stopped part way. The change has **not** been run on th
 
 **Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
 candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+**On the owner's workstation, 1 January 2027, at `424ca4c36`** (made-up data, no headset on; as reported by the session that ran it). The
+change has now been run there. `scripts/co-analysis-acceptance.sh` passed 171 of 171 in each of two runs; it had 148 checks at the commit run
+before and grew with pull request #255. The two checks that failed pass. The sync after the lock took 19.7 s and 20.2 s, under 30 s, so both runs
+exercise the change. `tests/an_incomplete_listing_removes_nothing.rs`, `tests/candidate_erasure.rs` and `tests/candidate_routes.rs` passed 56 of 56.
+In an extra run of the version before the change (`fbc163b54`), with the script changed only to ask every 2 s, the question came back 9 to 11 s
+after the sync answered, 29 to 31 s after the listing made while the folder was locked; 30 s is how long a listing was kept. With that wait all
+148 checks passed. So the cause is now confirmed by timing on the workstation, not inferred. Still not run: the full GPU gate (it stops at its lint
+limit, 127 warnings against 33), the time of a frame or of a layout step with and without a question shown, and any real headset.
