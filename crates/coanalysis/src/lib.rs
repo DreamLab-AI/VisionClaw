@@ -43,6 +43,13 @@
 //! [`bundle`] is apart from the run: it writes the candidate bundle that the
 //! server loads (ADR-2280), with a simple method or a rule for each kind.
 //!
+//! [`screen`] is the kit of a directional screen of missing links by language models,
+//! under rules of its own (`PROTOCOL-MODEL-SCREEN.md`). It changes nothing of the
+//! registered run.
+//!
+//! [`fusion`] is the kit of a test of one fused ranking against its parts, on lists as
+//! they are served (`PROTOCOL-FUSION.md`, a draft). It has its own rules and log too.
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
@@ -54,6 +61,7 @@ pub mod census;
 pub mod communities;
 pub mod corpus;
 pub mod eligible;
+pub mod fusion;
 pub mod gapclf;
 pub mod gaps;
 pub mod inferred;
@@ -66,6 +74,7 @@ pub mod report;
 pub mod residue;
 pub mod run;
 pub mod scores;
+pub mod screen;
 pub mod seeds;
 pub mod shuffle;
 pub mod stats;

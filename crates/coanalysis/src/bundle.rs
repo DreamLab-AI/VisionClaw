@@ -66,14 +66,17 @@
 //! [`page_name_from_repo_path`]. If two pages of the vault, public or not, get
 //! one name, no candidate names either.
 
+pub(crate) mod blind;
 mod conflict;
+pub(crate) mod pool;
 mod statement;
 mod step;
 mod unexpected;
 mod walk;
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
 use std::path::Path as FsPath;
@@ -90,7 +93,7 @@ use visionclaw_candidate::{
 use visionclaw_domain::vault::page_name_from_repo_path;
 
 use crate::corpus::{PageIx, Pair, PairRelation, RelationIx, Snapshot};
-use crate::eligible::{Ground, Rule};
+use crate::eligible::{Ground, PagePair, Rule};
 use crate::methods::{self, ItemView};
 use crate::names::fold_tokens;
 use crate::run::{crates_dir, LogLine, State, LOG_PATH, REGISTERED_SNAPSHOT, SYNTHETIC_MARK};
@@ -437,15 +440,34 @@ impl Counts {
 type Scores = [crate::stats::Score; 5];
 
 /// The two pages of one pair, as a method sees them. If they are linked, the link
-/// is left out: neither counts as a neighbour of the other. Their bodies are read
-/// as they are, also where one names the other.
+/// is left out: neither counts as a neighbour of the other. `df` and `avgdl` are those
+/// of the unedited bodies, whatever text of the two pages is shown.
 struct PairView<'a> {
     counts: &'a Counts,
-    texts: &'a Texts,
     pair: [PageIx; 2],
+    neighbours: [&'a [u32]; 2],
+    text: [Cow<'a, [String]>; 2],
+    /// Whether the text of each page names the other.
+    names: [bool; 2],
 }
 
-impl PairView<'_> {
+impl<'a> PairView<'a> {
+    /// The pages as they are, also where one names the other.
+    fn unedited(counts: &'a Counts, texts: &Texts, pair: [PageIx; 2]) -> Self {
+        let [p, q] = pair;
+        Self {
+            counts,
+            pair,
+            neighbours: pair.map(|page| counts.neighbours[page].as_slice()),
+            text: pair.map(|page| Cow::Borrowed(counts.text[page].as_slice())),
+            names: [(p, q), (q, p)].map(|(page, other)| !texts.page(page).naming(other).is_empty()),
+        }
+    }
+
+    fn end(&self, p: u32) -> usize {
+        usize::from(self.pair[0] != p as PageIx)
+    }
+
     fn scores(&self) -> Result<Scores, crate::stats::Error> {
         let [p, q] = self.pair;
         methods::score_all(self, p as u32, q as u32)
@@ -454,20 +476,20 @@ impl PairView<'_> {
 
 impl ItemView for PairView<'_> {
     fn degree(&self, p: u32) -> u32 {
-        let own = &self.counts.neighbours[p as usize];
-        let [a, b] = self.pair.map(|page| page as u32);
-        let other = if p == a { b } else { a };
+        let end = self.end(p);
+        let own = self.neighbours[end];
+        let other = self.pair[1 - end] as u32;
         own.len() as u32 - u32::from(own.binary_search(&other).is_ok())
     }
 
     // Holds the other page if they are linked. That page is never a shared
     // neighbour, as no page is its own.
     fn neighbours(&self, p: u32) -> &[u32] {
-        &self.counts.neighbours[p as usize]
+        self.neighbours[self.end(p)]
     }
 
     fn text(&self, p: u32) -> &[String] {
-        &self.counts.text[p as usize]
+        &self.text[self.end(p)]
     }
 
     fn title_tokens(&self, p: u32) -> &[String] {
@@ -495,9 +517,7 @@ impl ItemView for PairView<'_> {
     }
 
     fn names_other(&self, p: u32) -> bool {
-        let p = p as usize;
-        let other = self.pair[usize::from(self.pair[0] == p)];
-        !self.texts.page(p).naming(other).is_empty()
+        self.names[self.end(p)]
     }
 }
 
@@ -526,14 +546,7 @@ impl<'s> Work<'s> {
         let (counts, texts) = (&self.counts, self.texts);
         pairs
             .par_iter()
-            .map(|&pair| {
-                PairView {
-                    counts,
-                    texts,
-                    pair,
-                }
-                .scores()
-            })
+            .map(|&pair| PairView::unedited(counts, texts, pair).scores())
             .collect()
     }
 
@@ -561,9 +574,21 @@ impl<'s> Work<'s> {
 
     /// The candidate set of the module's head, as `(p, q)` with `p < q`, sorted.
     fn pairs(&self, kind: Kind) -> Vec<[PageIx; 2]> {
-        let pages = &self.snapshot.corpus.pages;
-        let graph = self.ground.graph();
         let chain = kind == Kind::OpenChain;
+        self.pairs_over(&self.counts.neighbours, chain, !chain, &HashSet::new())
+    }
+
+    /// The candidate set over the given neighbours of each page. `chain` asks for open
+    /// chains; `by_naming` adds pairs of which one body names the other; the pairs of
+    /// `hidden` count as unlinked.
+    fn pairs_over(
+        &self,
+        neighbours: &[Vec<u32>],
+        chain: bool,
+        by_naming: bool,
+        hidden: &HashSet<PagePair>,
+    ) -> Vec<[PageIx; 2]> {
+        let pages = &self.snapshot.corpus.pages;
         let mut blocks: HashMap<&str, Vec<PageIx>> = HashMap::new();
         let tokens: Vec<BTreeSet<String>> = pages
             .iter()
@@ -582,7 +607,7 @@ impl<'s> Work<'s> {
         }
         // Pages that each page's body names, or is named by.
         let mut naming: Vec<Vec<PageIx>> = vec![Vec::new(); pages.len()];
-        if !chain {
+        if by_naming {
             let names: Vec<Vec<PageIx>> = (0..pages.len())
                 .into_par_iter()
                 .map(|p| {
@@ -602,11 +627,11 @@ impl<'s> Work<'s> {
             .flat_map_iter(|p| {
                 let mut others = BTreeSet::new();
                 if self.named[p].name.is_some() {
-                    for &b in graph.neighbours(p) {
-                        let two = graph.neighbours(b).iter().copied();
+                    for &b in &neighbours[p] {
+                        let two = neighbours[b as usize].iter().map(|&q| q as PageIx);
                         if chain {
                             // The middle is named in the question.
-                            if self.named[b].name.is_some() {
+                            if self.named[b as usize].name.is_some() {
                                 others.extend(two.filter(|&q| q > p));
                             }
                         } else {
@@ -627,7 +652,7 @@ impl<'s> Work<'s> {
                     .into_iter()
                     .filter(move |&q| {
                         self.named[q].name.is_some()
-                            && self.ground.unlinked(p, q)
+                            && (self.ground.unlinked(p, q) || hidden.contains(&(p, q)))
                             && self.ground.excluded_by_name(p, q).is_none()
                             && (!chain
                                 || matches!(
@@ -797,7 +822,7 @@ fn ends_of(pair: &Pair, relation: PairRelation) -> (PageIx, PageIx) {
 
 /// Where a pair stands in one method's order: highest score, then the seeded
 /// tie, then the pair itself.
-type Place = (Reverse<crate::stats::Score>, u64, usize);
+type Place<S = crate::stats::Score> = (Reverse<S>, u64, usize);
 
 fn tie(seed: u64, first: &str, second: &str) -> u64 {
     let mut hasher = Sha256::new();
@@ -812,12 +837,16 @@ fn tie(seed: u64, first: &str, second: &str) -> u64 {
 
 /// The pairs a method scores above zero, in its order.
 fn order(scores: &[Scores], ties: &[u64], method: usize) -> Vec<Place> {
-    let mut order: Vec<Place> = scores
-        .iter()
+    let found = |s: &Scores| (s[method].value() > 0.0).then_some(s[method]);
+    order_by(scores.iter().map(found), ties)
+}
+
+/// The pairs that have a score, highest first, ties by `ties` and then by place.
+fn order_by<S: Ord + Send>(scores: impl Iterator<Item = Option<S>>, ties: &[u64]) -> Vec<Place<S>> {
+    let mut order: Vec<Place<S>> = scores
         .zip(ties)
         .enumerate()
-        .filter(|(_, (s, _))| s[method].value() > 0.0)
-        .map(|(at, (s, &tie))| (Reverse(s[method]), tie, at))
+        .filter_map(|(at, (score, &tie))| Some((Reverse(score?), tie, at)))
         .collect();
     order.par_sort_unstable();
     order

@@ -24,6 +24,7 @@ use crate::adapters::sqlite_enrichment_repository::{
     SqliteEnrichmentRepository, StoredSupersession, SupersessionEffect, SupersessionOutcome,
 };
 use crate::services::signed_decision::{DecisionChannel, VerifiedDecision};
+use crate::utils::log_filter::{own_words, WORDS_LEFT_OUT};
 
 /// A signed decision the relay delivered for a case this server opened, as
 /// admitted by the one shared admission
@@ -85,10 +86,12 @@ impl AcspClient {
             SecretKey::from_hex(secret_hex).map_err(|e| format!("ACSP secret key: {e}"))?;
         let keys = Keys::new(secret_key);
         let client = Client::new(keys.clone());
-        client
-            .add_relay(forum_relay_url)
-            .await
-            .map_err(|e| format!("ACSP add_relay: {e}"))?;
+        client.add_relay(forum_relay_url).await.map_err(|e| {
+            format!(
+                "ACSP add_relay: {}",
+                words_of_the_relay(&[forum_relay_url], &e.to_string())
+            )
+        })?;
         // nostr-sdk connects in the background and keeps retrying; an
         // unreachable relay surfaces later as nostr_relay_pool errors.
         client.connect().await;
@@ -250,19 +253,15 @@ impl AcspClient {
                 unconfirmed,
             });
         }
-        let output = self
-            .client
-            .send_event(&event)
-            .await
-            .map_err(|e| format!("ACSP publish failed: {e}"))?;
+        let output = match self.client.send_event(&event).await {
+            Ok(output) => output,
+            Err(e) => {
+                let why = words_of_relays(&self.client, &e.to_string()).await;
+                return Err(format!("ACSP publish failed: {why}"));
+            }
+        };
         if output.success.is_empty() {
-            let reason = output
-                .failed
-                .values()
-                .next()
-                .cloned()
-                .unwrap_or_else(|| "no relay accepted the event".into());
-            return Err(format!("forum rejected: {reason}"));
+            return Err(format!("forum rejected: {}", refusal(&output.failed)));
         }
         debug!("[ACSP] published kind {} event {}", ev.kind, output.id());
         Ok(RequestPublication {
@@ -324,19 +323,15 @@ impl AcspClient {
     ) -> Result<String, String> {
         let json = serde_json::to_string(ev).map_err(|e| format!("ACSP forward: {e}"))?;
         let event = Event::from_json(json).map_err(|e| format!("ACSP forward: {e}"))?;
-        let output = self
-            .client
-            .send_event(&event)
-            .await
-            .map_err(|e| format!("ACSP forward failed: {e}"))?;
+        let output = match self.client.send_event(&event).await {
+            Ok(output) => output,
+            Err(e) => {
+                let why = words_of_relays(&self.client, &e.to_string()).await;
+                return Err(format!("ACSP forward failed: {why}"));
+            }
+        };
         if output.success.is_empty() {
-            let reason = output
-                .failed
-                .values()
-                .next()
-                .cloned()
-                .unwrap_or_else(|| "no relay accepted the event".into());
-            return Err(format!("forum rejected: {reason}"));
+            return Err(format!("forum rejected: {}", refusal(&output.failed)));
         }
         Ok(output.id().to_hex())
     }
@@ -377,9 +372,16 @@ impl AcspClient {
                 .map_err(|e| e.to_string())?;
             request = request.header(reqwest::header::AUTHORIZATION, auth);
         }
-        let answer = request.send().await.map_err(|e| e.to_string())?;
+        let answer = request
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
         if !answer.status().is_success() {
-            return Err(format!("{url} answered {}", answer.status()));
+            return Err(format!(
+                "{} answered {}",
+                crate::utils::log_filter::origin(url),
+                answer.status()
+            ));
         }
         let body = super::forum_confirmation::bounded_body(answer)
             .await
@@ -811,12 +813,26 @@ pub(crate) async fn fetch_filter(
     let opts = SubscribeAutoCloseOptions::default()
         .exit_policy(ReqExitPolicy::ExitOnEOSE)
         .timeout(Some(timeout));
-    let output = client
-        .subscribe_with_id(id.clone(), filter, Some(opts))
-        .await
-        .map_err(|e| format!("the read could not be sent: {e}"))?;
+    let sent = client.subscribe_with_id(id.clone(), filter, Some(opts));
+    let output = match sent.await {
+        Ok(output) => output,
+        Err(e) => {
+            let why = words_of_relays(client, &e.to_string()).await;
+            return Err(format!("the read could not be sent: {why}"));
+        }
+    };
     if output.success.is_empty() {
-        return Err(format!("no relay took the read: {:?}", output.failed));
+        let failed = output.failed.iter().map(|(relay, why)| {
+            let why = words_of_the_relay(&[relay.as_str()], why);
+            format!(
+                "{}: {why}",
+                crate::utils::log_filter::origin(relay.as_str())
+            )
+        });
+        return Err(format!(
+            "no relay took the read: {}",
+            failed.collect::<Vec<_>>().join(", ")
+        ));
     }
     let deadline = tokio::time::Instant::now() + timeout;
     let mut events = Vec::new();
@@ -832,7 +848,7 @@ pub(crate) async fn fetch_filter(
             }
         };
         match next {
-            Ok(RelayPoolNotification::Message { message, .. }) => match message {
+            Ok(RelayPoolNotification::Message { relay_url, message }) => match message {
                 RelayMessage::Event {
                     subscription_id,
                     event,
@@ -842,7 +858,10 @@ pub(crate) async fn fetch_filter(
                     subscription_id,
                     message,
                 } if *subscription_id == id => {
-                    return Err(format!("the relay closed the read: {message}"))
+                    return Err(format!(
+                        "the relay closed the read: {}",
+                        words_of_the_relay(&[relay_url.as_str()], &message)
+                    ))
                 }
                 _ => {}
             },
@@ -1021,6 +1040,38 @@ const NIP01_PREFIXES: [&str; 9] = [
     "payment-required:",
 ];
 
+/// The forum's refusal of a request for a case that another request holds, which
+/// [`publish_refusal_class`] reads.
+const HELD_BY_ANOTHER: &str = "case_held_by_another_request";
+
+/// What the relay at one of `addresses` said, for a reason ([`own_words`]). Of words that are
+/// left out, what this code acts on stays: the prefix and [`HELD_BY_ANOTHER`].
+fn words_of_the_relay(addresses: &[impl AsRef<str>], said: &str) -> String {
+    own_words(addresses, said).unwrap_or_else(|| {
+        let said = said.trim();
+        let lower = said.to_ascii_lowercase();
+        let prefix = NIP01_PREFIXES.iter().find(|p| lower.starts_with(**p));
+        let held = said.contains(HELD_BY_ANOTHER).then_some(HELD_BY_ANOTHER);
+        let kept = prefix.copied().into_iter().chain(held);
+        kept.chain([WORDS_LEFT_OUT]).collect::<Vec<_>>().join(" ")
+    })
+}
+
+/// [`words_of_the_relay`] for an error that does not say which of `client`'s relays it is about.
+async fn words_of_relays(client: &Client, said: &str) -> String {
+    let relays = client.relays().await;
+    let addresses: Vec<&str> = relays.keys().map(|relay| relay.as_str()).collect();
+    words_of_the_relay(&addresses, said)
+}
+
+/// Why no relay took an event, from the pool's `failed`.
+fn refusal(failed: &std::collections::HashMap<RelayUrl, String>) -> String {
+    failed.iter().next().map_or_else(
+        || "no relay accepted the event".to_owned(),
+        |(relay, why)| words_of_the_relay(&[relay.as_str()], why),
+    )
+}
+
 /// Classify a relay's answer for one relay. An `OK false` message carries a
 /// NIP-01 prefix; anything else the pool reports (a timeout, "not
 /// connected") is a transport failure.
@@ -1117,16 +1168,9 @@ where
 /// One attempt at sending `event` through `client`'s relay pool.
 async fn send_attempt(client: &Client, event: &Event) -> SendAttempt {
     match client.send_event(event).await {
-        Err(e) => SendAttempt::Transport(e.to_string()),
+        Err(e) => SendAttempt::Transport(words_of_relays(client, &e.to_string()).await),
         Ok(output) if !output.success.is_empty() => SendAttempt::Stored,
-        Ok(output) => classify_relay_message(
-            output
-                .failed
-                .values()
-                .next()
-                .map(String::as_str)
-                .unwrap_or("no relay accepted the event"),
-        ),
+        Ok(output) => classify_relay_message(&refusal(&output.failed)),
     }
 }
 
@@ -1163,7 +1207,7 @@ pub fn publish_refusal_class(reason: &str) -> &'static str {
         || (reason.contains("the relay could not be reached to confirm request") && reason.contains("checks"))
     {
         "transport"
-    } else if reason.contains("case_held_by_another_request") {
+    } else if reason.contains(HELD_BY_ANOTHER) {
         "held_by_another_request"
     } else if reason.contains("temporary refusal") {
         "transient"
@@ -3293,6 +3337,45 @@ mod tests {
         )
         .await;
         (out, ns.into_inner(), nl.into_inner())
+    }
+
+    /// Words that repeat the relay's address are left out, and the code still acts as before.
+    #[test]
+    fn a_prefix_stays_readable_when_the_words_after_it_are_left_out() {
+        let relay = ["wss://relay.example/made-up-path"];
+        let said = |prefix: &str| {
+            let words = words_of_the_relay(&relay, &format!("{prefix} not at /made-up-path"));
+            assert!(!words.contains("made-up"), "{words}");
+            words
+        };
+        assert_eq!(
+            classify_relay_message(&said("duplicate:")),
+            SendAttempt::Stored
+        );
+        for (prefix, transient) in [
+            ("blocked:", false),
+            ("Invalid:", false),
+            ("error:", true),
+            (" rate-limited:", true),
+        ] {
+            let SendAttempt::Refused(why) = classify_relay_message(&said(prefix)) else {
+                panic!("{prefix}");
+            };
+            assert_eq!(is_transient_refusal(&why), transient, "{why}");
+        }
+        assert!(matches!(
+            classify_relay_message(&said("no connection:")),
+            SendAttempt::Transport(_)
+        ));
+        let held = said("blocked: case_held_by_another_request");
+        assert_eq!(
+            publish_refusal_class(&format!("forum rejected: {held}")),
+            publish_refusal_class("forum rejected: blocked: case_held_by_another_request")
+        );
+        assert_ne!(
+            publish_refusal_class(&format!("forum rejected: {held}")),
+            publish_refusal_class("forum rejected: blocked: no")
+        );
     }
 
     /// The relay's refusals are classified. A final refusal

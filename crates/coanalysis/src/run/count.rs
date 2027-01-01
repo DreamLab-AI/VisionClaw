@@ -46,6 +46,11 @@ impl Count {
         Self::Is(count)
     }
 
+    /// Whether the number itself is printed.
+    pub(crate) fn is_printed(self) -> bool {
+        matches!(self, Self::Is(n) if !is_small(n))
+    }
+
     /// A count out of `whole`, which readers know: held back if 1 to 4 are not
     /// in it.
     #[must_use]

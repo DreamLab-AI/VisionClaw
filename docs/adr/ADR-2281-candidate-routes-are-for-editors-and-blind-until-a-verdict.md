@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [src/handlers/candidate_caller.rs, src/handlers/candidate_handler.rs, crates/visionclaw-candidate/src/reply.rs, crates/visionclaw-candidate/src/codes.rs, src/middleware/rbac_gate.rs]
 relates: [ADR-2002, ADR-2010, ADR-2116, ADR-2127, ADR-2205, ADR-2234, ADR-2236, ADR-2260, ADR-2275, ADR-2279, ADR-2280, ADR-2282]
 owner: jjohare
@@ -101,9 +101,9 @@ everyone it admits, and announces cases to all. An unknown key has the default r
     a question that somebody shows their room (ADR-2282, point 7). The room passes it on only to those whom
     `GET /api/candidates/{id}` would answer without a verdict of theirs. A question that no newest run finds is there only for
     those who have judged it, so passing it on would tell of a verdict; nobody is told of it. The look for this uses the rule of
-    the routes and the same kept listing of the corpus (30 s; a room that asks has it renewed from 15 s on, a request does not), reads roles, roster
-    and the pages named anew each time, and does its work off the room's thread. A listing that takes longer than somebody
-    waits is finished and kept all the same. Roles, and whether the question is still there with the same evidence, are asked after the
+    the routes and the same kept listing of the corpus (30 s; a room that asks has it renewed from 15 s on, a request does not; one
+    that may lack pages serves a request for a moment only, see Verification), reads roles, roster and the pages named
+    anew each time, and does its work off the room's thread. A listing that takes longer than somebody waits is finished and kept all the same. Roles, and whether the question is still there with the same evidence, are asked after the
     listing and the files. After a listing that failed, a room has none made for 30 s; a request tries anew each time and answers
     503 while it fails. Clients ask again.
 11. **Draft proposal.** The reply has the page concerned, a hypothesis citing a random reference (32 hex digits, kept in
@@ -154,3 +154,22 @@ that this takes a room with 6,000 pages, and that no line of the log tells of a 
 Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: `candidate_handler.rs`. A look went by a question, and by roles, that it had read before it
 waited for the corpus; both are asked after that now (point 10). The routes answer as before. The test is
 `a_look_that_takes_long_goes_by_what_is_so_at_its_end` in `tests/candidate_routes.rs`; that file was run.
+
+**A listing that may lack pages, 31 December 2026 (point 10).** Since `ea6608948` a request no longer goes for 30 s by a listing made while a
+folder could not be read. It has the corpus listed again once that listing is 1 s old, or ten times as old as it took to make if that is longer, and at the
+latest after 30 s. Before, a question whose page was back answered 404, and the list was empty, for up to 30 s, also after a complete sync. A
+room does as before: it has no listing made for this, and goes by the one that a request got. The answers, who gets them and the limit of
+120 requests a minute did not change. `once_a_locked_folder_is_open_again_the_questions_are_back` in `tests/candidate_routes.rs` was seen to
+fail without the change. ADR-2280, Verification, has the cause and what the change cannot do.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
+candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+**Questions about the selected page, 31 December 2026 (ADR-2282, point 9).** The routes did not change. Each client picks them out of the list it got from
+`GET /api/candidates`, which has the pages of each question already. Selecting a page, counting its questions and narrowing the list send nothing here; opening a question and reading
+on send what they always sent. The server sees which questions are opened, and could notice that they share a page. The headset now asks for the list once more when a question is not
+found, as the desktop did already, to learn whether the role is gone. Who gets a list, and what everybody else gets, is as in this record. Tested with automated tests and simulated clients only: no person and no real headset.
+
+Read again at `907406712` on 1 January 2027: `candidate_handler.rs`. `POST /api/candidates/runs` takes a bundle that is not marked synthetic if the owner's
+trial is switched on (ADR-2275), and refuses it as before if not. Who may load, who may read, what a blind reply has and what is left out did not
+change, and do not depend on the mark. `in_the_owners_trial_a_real_bundle_is_loaded_and_kept_like_any_other` in `tests/candidate_routes.rs` holds that; that file was run.

@@ -415,6 +415,19 @@ fn one_thing_cannot_be_disjoint_with_itself_nor_two_kinds_share_a_member() {
 }
 
 #[test]
+fn one_thing_cannot_be_contrasted_with_itself() {
+    let found = conflict(&[
+        ("Cat", "same-as: ['[[Dog]]']\ncontrasts-with: ['[[Dog]]']\n"),
+        ("Dog", ""),
+    ])
+    .unwrap();
+    assert_eq!(found.holders, ["Cat"]);
+    assert_eq!(found.relation, "contrasts-with");
+    assert_eq!(found.passages_for, ["Cat: contrasts-with: ['[[Dog]]"]);
+    assert_eq!(found.passages_against, ["Cat: same-as: ['[[Dog]]"]);
+}
+
+#[test]
 fn two_pages_cannot_be_each_others_parent() {
     let found = conflict(&[
         ("Dog", "is-a: ['[[Cat]]']\n"),

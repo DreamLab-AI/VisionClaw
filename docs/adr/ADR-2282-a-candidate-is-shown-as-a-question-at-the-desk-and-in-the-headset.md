@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e2275216ea190565a95bcc8abdcbca49b8b51a8d
+verified_commit: bbd6e22df154441eb784403a52cfb1784438d1f1
 verified_paths: [client/src/features/co-analysis, xr-client/rust/src/candidates, xr-client/scripts/hud_candidates.gd, xr-client/scripts/candidate_mark.gd]
 relates: [ADR-2110, ADR-2127, ADR-2242, ADR-2260, ADR-2263, ADR-2270, ADR-2275, ADR-2277, ADR-2279, ADR-2281]
 owner: jjohare
@@ -101,7 +101,7 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      2 and 17 times in the same parts. So few runs cannot rule out a small difference. A server with enough memory in use on such a machine can have
      this pause too, at moments that go by how much the thread has worked. **What is left of a tell:** a question adds to that work, about 1 ms a
      second in a test build, which was up to 5% in the medians measured and about 8% when the test's own measuring was made rarer. So the pause can
-     come slightly sooner while one is shown, and more so in a quiet room.
+     come slightly sooner while one is shown, and probably more so in a quiet room; a quiet room was not measured.
      `tests/candidate_routes.rs` (`a_question_does_not_hold_up_the_room`) allows 4 ms more work in the usual second, 30 ms once, and 6 ms more
      wait, so work of 4 to 30 ms in fewer than half of the seconds would pass. It judges waits only if the machine was quiet before and after.
      It is a test build on one computer: no release build, network, slow disk, corpus on GitHub or worn headset.
@@ -118,6 +118,24 @@ bridges and data-space links. A candidate drawn as one more line would soon be r
      read it", and read when the minute is over if it is still shown. What a person does themself is neither counted nor held up. If the server does not give a question, nothing is said.
    - **A verdict given there** names the room, from both clients (ADR-2281, point 7).
 8. **No claims.** No text says that the feature, the graph view or the headset improves discovery (ADR-2277).
+9. **Questions about the selected page.** While a page is selected in the graph, the list offers "About this page" with a number, beside "All
+   questions". It leaves out the questions that do not name that page, by the same rule as the mark; opening, judging and showing one are as before.
+   - **Both clients pick them out of the list they have read already.** Each entry of `GET /api/candidates` has the question with the
+     pages it names, so there is no new route and no new parameter.
+   - **What is sent.** Selecting a page, counting its questions and narrowing the list send nothing for this, from either client. Opening a question and reading on send
+     what they always sent, when the person presses for it. **What the server can still see** is which questions a person opens: somebody who opens only those
+     about one page sends the same requests as anybody who opens these, and the server could notice that they share a page. Reading on is seen as a request for the next 20, as it always was.
+   - **In a narrowed list "Next" ends at the last question about the page** in the headset. Going on from there would ask for the next 20 where the whole list only steps on. So reading
+     on is a press of its own, "More questions", as at the desk, and opens nothing by itself.
+   - **Nothing new is shown.** The order is that of the list. The number counts questions the person has listed, and says "so far"
+     while the server has more. The rest is not fetched for it: the server could tell by such requests.
+   - **Who may not list questions** has no such button, no number and no text, whatever is selected.
+   - **The room** gets no word because of the choice or the number. What is open stays open and shown when the choice or the selected page changes. The selection itself goes to
+     the room as it did (ADR-2260), and so does a question that the person shows it.
+   - It is kept in memory only: not after signing in as somebody else, nor after a new connection of the headset. Letting go of the page gives all questions back.
+   - "No questions about this page." is an ordinary answer. In the headset the choice is a row of two buttons, or three with "More questions", for the usual ray press, with no new binding.
+   - **Who loses the role meanwhile** keeps no list, number or choice. The server gives them the same 404 for a question as for an erased one, so after such an answer both clients ask for
+     the list once more, which tells. A 403 for a question or a verdict tells the headset at once.
 
 ## Consequences
 - One wire definition for three programs, and one set of fixtures that all of them read.
@@ -194,3 +212,106 @@ with 250 MB of writable memory paused in 12 of 12 runs, and with 250 MB of a rea
 go on the blocking pool each of six times, renewals included; the last hold of a graph, which the room's thread never had; and the size of the vault, where
 6,000 and 48,000 pages gave the same 5 ms. A second pause of 2 to 4 ms, at 70 s, was there without a question too, and fits the test's own list of turns
 growing; the list has its room from the start now. Only the test and a comment in `candidate_passages.rs` changed. The clients did not, and their tests were not run.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
+candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+**On the owner's workstation, 31 December 2026, at `fbc163b54`** (an RTX 6000 Ada, made-up data, no headset on; as reported by the session
+that ran it). This replaces the statement of the same day that the GPU gate had not run.
+- **The four co-analysis test programs** (`candidate_erasure`, `candidate_routes`, `co_analysis_flag`, `desk_presence`): 68 passed, 0 failed.
+- **The GPU gate, `scripts/gpu-physics-gate.sh`: it EXITED 1, so it did not pass.** Its tests: 4,732 passed, 0 failed, 126 ignored; the
+  compute sanitizer found 0 errors. It stopped at its lint limit, with 127 clippy warnings against a limit of 33. The commit just before
+  co-analysis was first merged (`2f93d49b7`) gives 127 too, so the count did not rise with co-analysis. The limit and the count are a matter for
+  the repository as a whole and are not settled here. The check of the ADR index, which the gate did not reach, was run by itself and passed.
+- **`scripts/co-analysis-acceptance.sh`: 146 of 148 in each of two runs.** The same two failed both times: "when the page is back, so are the
+  question and its verdicts", and, for a deleted page, "the list has all the others and no gap". Both have one cause, a fault in the server:
+  it went for 30 s by a listing of the corpus made while a folder was locked (ADR-2280, Verification). That was reproduced here on fast
+  storage, with the same two failures; it is inferred for the workstation, whose sync times were not reported.
+  The script had a part in the second: it took the empty list for the one to compare with. Both are changed in `ea6608948` and `e9aebd783`.
+  **The fix has NOT been run on the workstation.**
+- **Not measured:** the time of a frame or of a layout step with and without a question shown.
+
+Any real headset: **NOT RUN**. The owner decided that the sprint closes without it; it can be run later. Nothing in this record says that it passed.
+
+**Order at entry, 31 December 2026 (point 7).** Everybody at a desk gets `roomJoined` before the first `roomParticipants`, with a question
+open or without. This is a guarantee since `03de36ab7`; before, the two could change places when a round of the room fell between its answer to the join and the
+moment the seat read it. That was a possible small tell for somebody who enters while a question is shown: the look for who may be told
+gives the room's thread a little more work, which can move that moment. No difference was seen: with joins aimed at the rounds of a real
+server, the order was wrong in 6 of 4,961 with a question and in 8 of 4,919 without, which is too few to rule out a small one. With the fix it was wrong in none of 9,962. On a clock that
+stands still, it was wrong at the same 2 of 401 moments of entry in both cases. The test is
+`a_desk_hears_that_it_is_in_before_it_hears_who_is` in `tests/desk_presence.rs`.
+
+Read again at `408248731` on 31 December 2026, with the questions about the selected page built (point 9). **Tested with automated tests and simulated clients only: no
+person and no real headset.** `tests/questions-about-page.json` has the words, which questions name which page, and walks through the list; both clients read it.
+The desktop's tests are in `aboutPage.test.tsx`, the headset's in `candidates/tests.rs` and `test_hud_candidates.gd`, and
+`scripts/co-analysis-acceptance.sh` has a part of its own, "questions about the selected page". The six rules it was built to, and what holds them:
+1. *Nothing new is revealed.* Order: `stay in the order of the server, whatever else a wrong reply says of them`,
+   `the_questions_about_a_page_are_those_of_the_shared_fixture`. Number: `are counted as far as the list was read, and reading on asks what it always asks`,
+   `a_list_narrowed_to_a_page_says_how_far_it_was_read`. Blind until the verdict: `are opened, marked and judged as from the whole list, blind until the verdict`,
+   `a_verdict_is_sent_and_reveals_the_same_from_a_narrowed_list`. Who may not list: `sees and causes the same whether or not the selected page has questions`,
+   `who_may_not_list_questions_is_shown_and_sends_the_same_whatever_is_selected`, `test_without_the_feature_a_selected_page_changes_nothing`,
+   `test_the_number_goes_with_the_feature`. In the acceptance run a Viewer gets the same bytes, from the routes and in the room, on a page with questions and on one without, and while an
+   Editor narrows the list or not. Times were not measured: a client without the list does no work that goes by the questions, and the server has no new path.
+2. *Nothing new leaves the client:* `send nothing by being chosen, counted or shown`, `nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed`, and in the acceptance run
+   the same requests in the same order with the whole list and the narrowed one.
+3. *The room is told what it was told:* `nobody is told that the list is narrowed, and a question of it is shown as any other`,
+   `what_is_open_stays_open_and_shown_to_the_room_whatever_the_list_has`, `test_one_of_them_is_opened_and_left_like_any_other`.
+4. *Outside the graph:* the server, the bundles and the graph's data were not changed. A deleted page: `lose those of a page that is deleted, as the whole list does`,
+   `the_questions_of_an_erased_page_leave_the_narrowed_list`.
+5. *None is ordinary:* `are said to be none in so many words, and that is no fault`, `test_the_questions_about_the_selected_page_are_one_press_away`.
+6. *Reach and legibility:* two labelled buttons in a named group at the desk, with the chosen one marked as pressed; in the headset
+   `test_the_choice_of_questions_fits_the_page`, with the usual press of a ray.
+
+Read again at `bbd6e22df` on 31 December 2026, after an independent review of point 9, which found that rules 2 and 3 above did not hold in the headset. Point 9 was changed with the code.
+- *A selection alone.* A page that was selected while the next questions were on their way made the headset forget the press of "Next", so a request was not sent and a question
+  stayed shown to the room. With the list not narrowed a selection now changes nothing but the button: `a_selection_alone_changes_no_request_and_no_word_to_the_room` tries every row of four
+  acts from three beginnings, with selections before every act and before a single one.
+- *Reading on.* "Next" in a narrowed list asked for the next 20 sooner than the whole list does, and then opened the first new question about the page. Now
+  `nothing_is_sent_because_a_page_is_selected_or_the_list_narrowed` has a list in which the two ways differ, and `test_reading_on_is_a_press_of_its_own_and_opens_nothing` presses the button.
+- *Who has lost the role:* `who_has_lost_the_role_keeps_no_list_no_number_and_no_choice`, `test_who_lost_the_role_keeps_no_list_and_no_number`. The review named a 403 for a question. The real server
+  gives a 404 there, as the acceptance run now checks, so the headset asks for the list once more after one, as the desktop did already.
+- *The desktop* did not change. Its test `send nothing by being chosen, counted or shown` counted before a request of another part of the panel had gone out, and failed in some runs.
+- *The acceptance run* now compares what follows each press, so that a request that came sooner would be seen, also with a narrowed list shorter than what the server gives at a time. **It drives the
+  desktop's own code only. What the headset sends is pinned by the Rust tests above, not by that script.**
+
+Tested with automated tests and simulated clients only: no person and no real headset.
+
+**On the owner's workstation, 1 January 2027, at `424ca4c36`** (made-up data, no headset on; as reported by the session that ran it). The fix
+of the note of 31 December has now been run there.
+- **`scripts/co-analysis-acceptance.sh`: 171 of 171 in each of two runs.** It had 148 checks at the commit run before and grew with pull request
+  #255 (point 9). The two checks that failed on 31 December pass. The sync after the lock took 19.7 s and 20.2 s, under 30 s, so both runs
+  exercise the fix.
+- **Three of the candidate test programs** (`an_incomplete_listing_removes_nothing`, `candidate_erasure`, `candidate_routes`): 56 of 56 passed.
+- **The cause is now confirmed by timing on the workstation, not inferred.** In an extra run of the version before the fix (`fbc163b54`), with
+  the script changed only to ask every 2 s, the question came back 9 to 11 s after the sync answered, 29 to 31 s after the listing made while
+  the folder was locked; 30 s is how long a listing was kept. With that wait all 148 checks passed.
+- **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). **Still not run:** the time of a frame or of a layout step with and
+  without a question shown, and any real headset.
+
+**On the owner's workstation, 1 January 2027, at `4000f3fc6`** (an RTX 6000 Ada, made-up data, headset not worn; as reported by the session
+that ran it; a development measurement, not a benchmark study: one machine, one session, three or four rounds of 30 s per condition, with
+the workstation's other development services sharing the card). This adds to the note at `424ca4c36`: the time of a frame and of a layout
+step has now been measured in this limited sense, and the scene has been run on a real headset, unworn and mostly in standby. Intervals are
+rough 95 % intervals over rounds.
+- **Layout step on the server** (the time the server already records, without readback). At 2,000 nodes the median was 1.091 ms without a
+  question and 1.088 ms with one shown to the room; at 9,900 nodes 4.098 ms and 4.089 ms. The differences are within noise: the mean differences
+  were +0.03 ms [-0.08, +0.14] and -0.13 ms [-0.43, +0.17]. The layout was still moving.
+- **Desktop page** (headless Chromium on the card, not a headed browser on a monitor), camera still. At 2,000 nodes the median time of a
+  frame was 1.410 ms without a question, 1.420 ms with a question and its mark, and 1.420 ms narrowed to the selected page; at 9,900 nodes
+  1.695, 1.695 and 1.700 ms. The mean cost was about 1 % with a question and about 1 to 2 % narrowed, which also opens the page's own panel.
+  With the camera still, the interval excludes zero only for the narrowed case: +0.015 ms [+0.005, +0.025] at 2,000 nodes and +0.047 ms
+  [+0.036, +0.059] at 9,900. With a question and not narrowed they were +0.007 ms [-0.004, +0.019] and +0.029 ms [-0.016, +0.075]. In a slow
+  orbit at 2,000 nodes both did: +0.011 ms [+0.003, +0.018] with a question and +0.018 ms [+0.006, +0.029] narrowed. So a small cost, about
+  1 %, is probably real with a question too. No correction was made for the number of comparisons. Capped at 60 Hz the three were alike
+  (2,000 nodes).
+- **Real headset at 90 Hz** (SteamVR's own frame timing). The app's GPU time per frame had a median of 2.280 ms without a question, 2.325 ms
+  with one and 2.284 ms narrowed, of 11.1 ms. The mean difference with a question was +0.003 ms [-0.022, +0.028], and narrowed +0.048 ms
+  [-0.076, +0.173]. There were 90 frames a second in every block and none was reprojected. The mark adds one draw call and about 320 triangles.
+- **The headset lay still and, by SteamVR's log, was mostly in standby. It was NOT worn.** The scene was made-up content filled in directly,
+  with no server connection. No head movement, controllers or comfort was judged.
+- **Missed client frames** (over 16.7 ms) were 0.9 % without a question, 1.7 % with one and 0.3 % narrowed with one open. With a question it
+  was higher than without in all three rounds, but narrowed, also with a question open, had the fewest, and blocks of one condition differed
+  widely. So this is not evidence that a question causes them, and three rounds cannot rule out a small effect. SteamVR did not count them
+  as reprojected, and that disagreement is unexplained.
+- **Still not done:** a headset being worn and moved and connected to a server; the desktop page in a headed browser on a monitor; a settled
+  layout; any judgement by a person.

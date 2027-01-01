@@ -19,8 +19,8 @@
 //! - `roomJoined {room}`, `roomRefused {reason}` (`not_admitted`, `room_full`, `bad_room`,
 //!   `too_soon`, `unavailable`), `roomLeft {reason}` (`left`, `not_admitted`, `replaced`,
 //!   `signed_out`, `unavailable`)
-//! - `roomParticipants {participants}`: everybody else in the room. A `candidate` is in it only for
-//!   those who may see that question.
+//! - `roomParticipants {participants}`: everybody else in the room, and never before `roomJoined`. A
+//!   `candidate` is in it only for those who may see that question.
 //! - `roomHeads {heads}`: where headset users' heads are.
 
 use std::time::{Duration, Instant};
@@ -237,7 +237,9 @@ impl DeskSeat {
             name: self.name.clone(),
             receiver: ctx.address().recipient(),
         });
-        ctx.spawn(
+        // Wait, not spawn, as for a headset: the room's first list can be here before its answer is
+        // read, and must follow `roomJoined`. Only this seat waits, not the socket and not the room.
+        ctx.wait(
             join.into_actor(self)
                 .map(move |answer, act, ctx| match answer {
                     Ok(Ok(session)) => {

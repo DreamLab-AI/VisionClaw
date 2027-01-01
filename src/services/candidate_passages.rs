@@ -28,6 +28,17 @@ use crate::services::corpus_source::{CorpusPage, CorpusSource};
 /// is public is read from the file every time.
 const LISTING_KEPT: Duration = Duration::from_secs(30);
 
+/// How long a request goes by a listing that may lack pages, as one made while a folder is locked.
+/// What it lacks is not known to be gone, and is there again once the folder is open: a person is not
+/// told for all of [`LISTING_KEPT`] that there is no such question. A room has none made for it, for
+/// the reason given at [`LISTING_FAILED_KEPT`], and goes by the new one once a request has it.
+const INCOMPLETE_KEPT: Duration = Duration::from_secs(1);
+
+/// A listing that may lack pages and took long is kept for this many times as long as it took, though
+/// never longer than [`LISTING_KEPT`]. GitHub may cut every listing of a large corpus short, and to
+/// list it at each request would hold up the person and use up what GitHub allows.
+const INCOMPLETE_KEPT_TIMES: u32 = 10;
+
 /// How old a listing may be before a room that is shown a question has the next one made meanwhile.
 /// So while it goes on asking, it does not wait for a listing that takes less than the rest of
 /// [`LISTING_KEPT`]. None is used for longer than that all the same. A request does not do this: its
@@ -92,6 +103,18 @@ impl PresentPage {
 struct Listing {
     files: HashMap<String, Vec<CorpusPage>>,
     vocabulary: Option<Vocabulary>,
+    /// How long a request may use it again.
+    serves_requests: Duration,
+}
+
+/// How long a request uses a listing again that took `took` to make.
+fn serves_requests(complete: bool, took: Duration) -> Duration {
+    if complete {
+        LISTING_KEPT
+    } else {
+        let long = took.saturating_mul(INCOMPLETE_KEPT_TIMES);
+        long.clamp(INCOMPLETE_KEPT, LISTING_KEPT)
+    }
 }
 
 /// A listing that is being made, for everybody who waits for it.
@@ -237,12 +260,20 @@ impl PresentCorpus {
     /// One listing is made at a time, and it is finished and kept also if nobody waits any more:
     /// a corpus that takes long to list would otherwise never have been listed. To `renew` is to have
     /// the next one made while the kept one serves, from [`LISTING_RENEWED`] on. Whoever renews has
-    /// none made for [`LISTING_FAILED_KEPT`] after one that failed.
+    /// none made for [`LISTING_FAILED_KEPT`] after one that failed. Whoever does not renew has a new
+    /// one made sooner if the kept one may lack pages ([`INCOMPLETE_KEPT`]).
     async fn listing(&self, renew: bool) -> Result<(Arc<Listing>, bool), CorpusUnreadable> {
         let making = {
             let mut listings = held(&self.listings);
             let kept = listings.kept.as_ref();
-            let kept = kept.filter(|(at, _)| at.elapsed() < LISTING_KEPT);
+            let kept = kept.filter(|(at, listing)| {
+                let serves = if renew {
+                    LISTING_KEPT
+                } else {
+                    listing.serves_requests
+                };
+                at.elapsed() < serves
+            });
             let kept = kept.map(|(at, listing)| (at.elapsed(), listing.clone()));
             let making = match (&kept, &listings.making) {
                 (Some((age, _)), _) if !renew || *age < LISTING_RENEWED => None,
@@ -316,7 +347,12 @@ fn held(listings: &Mutex<Listings>) -> MutexGuard<'_, Listings> {
 }
 
 async fn list(source: &dyn CorpusSource) -> Result<Arc<Listing>, CorpusUnreadable> {
+    let (begun, incomplete_before) = (Instant::now(), source.incomplete_listings());
     let listed = source.list_pages().await;
+    // As a sync tells it. The count is for all who list, so an incomplete listing of a sync at the
+    // same time makes this one count as incomplete too: then it is only made again sooner.
+    let complete = source.incomplete_listings() == incomplete_before;
+    let took = begun.elapsed();
     let vocabulary = source.vocabulary().await;
     let mut files: HashMap<String, Vec<CorpusPage>> = HashMap::new();
     for page in listed.map_err(|_| CorpusUnreadable)? {
@@ -327,6 +363,7 @@ async fn list(source: &dyn CorpusSource) -> Result<Arc<Listing>, CorpusUnreadabl
     Ok(Arc::new(Listing {
         files,
         vocabulary: vocabulary.map_err(|_| CorpusUnreadable)?,
+        serves_requests: serves_requests(complete, took),
     }))
 }
 
@@ -429,6 +466,9 @@ mod tests {
         takes: Duration,
         fails: std::sync::atomic::AtomicBool,
         listed: std::sync::atomic::AtomicUsize,
+        /// The listings lack the page `Kettle`, and say that they may lack something.
+        lacks_kettle: std::sync::atomic::AtomicBool,
+        incomplete: std::sync::atomic::AtomicU64,
     }
 
     #[async_trait::async_trait]
@@ -446,7 +486,16 @@ mod tests {
             if self.fails.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err("out of reach".into());
             }
-            self.vault.list_pages().await
+            let mut pages = self.vault.list_pages().await?;
+            if self.lacks_kettle.load(std::sync::atomic::Ordering::SeqCst) {
+                self.incomplete
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                pages.retain(|page| page.name != "Kettle.md");
+            }
+            Ok(pages)
+        }
+        fn incomplete_listings(&self) -> u64 {
+            self.incomplete.load(std::sync::atomic::Ordering::SeqCst)
         }
         async fn list_pages_under(&self, prefix: &str) -> Result<Vec<CorpusPage>, String> {
             self.vault.list_pages_under(prefix).await
@@ -468,6 +517,8 @@ mod tests {
             takes,
             fails: Default::default(),
             listed: Default::default(),
+            lacks_kettle: Default::default(),
+            incomplete: Default::default(),
         });
         let corpus = PresentCorpus::new(source.clone());
         let listed = || source.listed.load(std::sync::atomic::Ordering::SeqCst);
@@ -516,6 +567,8 @@ mod tests {
             takes: Duration::ZERO,
             fails: true.into(),
             listed: Default::default(),
+            lacks_kettle: Default::default(),
+            incomplete: Default::default(),
         });
         let corpus = PresentCorpus::new(source.clone());
         let listed = || source.listed.load(SeqCst);
@@ -560,6 +613,68 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(listed(), 6);
+    }
+
+    /// A request went by a listing made while a folder was locked for as long as by any other, so a
+    /// page that was back stayed hidden for up to 30 s, also after a sync.
+    #[tokio::test]
+    async fn a_listing_that_may_lack_pages_serves_requests_only_for_a_moment() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let kettle = format!("{PUBLIC}It boils.\n");
+        let (dir, _) = vault(&[
+            ("knowledge/Kettle.md", &kettle),
+            ("knowledge/Pot.md", &kettle),
+        ]);
+        let source = Arc::new(Slow {
+            vault: LocalDirectorySource::new(dir.path(), vec!["knowledge".into()]),
+            takes: Duration::ZERO,
+            fails: Default::default(),
+            listed: Default::default(),
+            lacks_kettle: true.into(),
+            incomplete: Default::default(),
+        });
+        let corpus = PresentCorpus::new(source.clone());
+        let listed = || source.listed.load(SeqCst);
+        let aged = |by: Duration| {
+            let mut listings = held(&corpus.listings);
+            let kept = listings.kept.as_mut().unwrap();
+            kept.0 = Instant::now().checked_sub(by).unwrap();
+        };
+        let asked = names(&["Kettle", "Pot"]);
+        // However often it is asked for within the moment, a locked folder is listed once.
+        for _ in 0..3 {
+            assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 1);
+        }
+        assert_eq!(listed(), 1);
+        aged(INCOMPLETE_KEPT);
+        assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 1);
+        assert_eq!(listed(), 2, "still locked: listed again");
+
+        // Open again. A room, which looks every second, has none made for that.
+        source.lacks_kettle.store(false, SeqCst);
+        aged(LISTING_RENEWED - Duration::from_secs(1));
+        let look = corpus.public_pages_as_listed(&asked).await;
+        assert_eq!((look.unwrap().len(), listed()), (1, 2));
+        // A person's request does, and then the room goes by it.
+        assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 2);
+        let look = corpus.public_pages_as_listed(&asked).await;
+        assert_eq!((look.unwrap().len(), listed()), (2, 3));
+
+        // A complete one is kept as long as ever.
+        aged(LISTING_KEPT - Duration::from_secs(1));
+        assert_eq!(corpus.public_pages(&asked).await.unwrap().len(), 2);
+        assert_eq!(listed(), 3);
+    }
+
+    #[test]
+    fn a_listing_that_takes_long_is_not_made_at_every_request() {
+        let secs = Duration::from_secs;
+        assert_eq!(serves_requests(true, secs(0)), LISTING_KEPT);
+        assert_eq!(serves_requests(true, secs(60)), LISTING_KEPT);
+        assert_eq!(serves_requests(false, secs(0)), INCOMPLETE_KEPT);
+        assert_eq!(serves_requests(false, secs(2)), secs(20));
+        assert_eq!(serves_requests(false, secs(60)), LISTING_KEPT);
+        assert_eq!(serves_requests(false, Duration::MAX), LISTING_KEPT);
     }
 
     #[test]

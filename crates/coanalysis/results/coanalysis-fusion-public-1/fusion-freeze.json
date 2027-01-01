@@ -1,0 +1,13 @@
+{
+  "question": "coanalysis-fusion-public-1",
+  "rules_commit": "56771c85855dbe057a18697fb5f6358436292f15",
+  "source": null,
+  "rules": "43a1b173da0656379bfa312c3a4307d182fda49c440883cdd96961f8debaa361",
+  "code": "9d7316a2f807bcac4835b1340884575452414cb0baf1b64ce95dd2cedf0c32b8",
+  "shared": "d8e6745ed93d3d9ad7bc1f3eaa7e8f265afdcc026569334c2808cedf15b8693d",
+  "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13); binary: rustc; commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67; commit-date: 2026-10-13; host: x86_64-unknown-linux-gnu; release: 1.99.1; LLVM version: 23.1.1",
+  "build": "release for x86_64-unknown-linux-gnu; optimisation 3; target features fxsr,sse,sse2; flags none",
+  "maths": "a53227c76b533a6670cfa4752bf077d481ee46e7db27cb250aafb4b7816cfd53",
+  "snapshot": "baf8205272de9338fdad137b7208f56fecae8b1cf8ed4863f809c34ae8509202",
+  "seen": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+}

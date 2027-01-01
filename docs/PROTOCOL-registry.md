@@ -1,10 +1,11 @@
 ---
 title: Protocol Registry — Wire Frames, Endpoints & Version Policy
 doc_id: VC-PROTOCOL
-version: 0.1.59
+version: 0.1.60
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.60 (2027-01-01): `/api/candidates/runs` takes a bundle of the real corpus too while `CO_ANALYSIS_OWNER_TRIAL` is on beside `CO_ANALYSIS_EXPERIMENT` (ADR-2275, proposed; off by default, never in production). Without it the answer is as before. No frame changes."
   - "0.1.59 (2026-12-29): a seat can begin to show a `candidate` once in 2 s; one sent sooner is passed on when the time is up, and only the newest. Taking it back is at once. No frame changes."
   - "0.1.58 (2026-12-29): optional `candidate` in `roomState`, `participant_state` and the participants of both lists, additive: the co-analysis question that somebody shows the room (ADR-2282, point 7, proposed; off by default). `room` in a verdict is taken only from somebody who is in that room now. The invariant about candidates names the one exception."
   - "0.1.57 (2026-12-29): `/api/candidates`: an administrator's erasure takes the key in its signed body (`POST …/verdicts/erase`) and not in the path; a headset's key neither erases nor administers; what a refused caller gets; 429. No frame changes."
@@ -280,7 +281,7 @@ Every field is under `data`. Types: `crates/visionclaw-xr-presence/src/participa
 | `roomJoined` | server → client | `room` | |
 | `roomRefused` | server → client | `reason`: `not_admitted`, `room_full`, `bad_room`, `too_soon`, `unavailable` | nothing about the room or who is in it; a seat the connection had is given up |
 | `roomLeft` | server → client | `reason`: `left`, `not_admitted`, `replaced`, `signed_out`, `unavailable` | |
-| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?`, `candidate?` | everybody else in the room; replaces the last list; sent when it changes |
+| `roomParticipants` | server → client | `participants[]`: `did`, `name`, `surface` (`desk` or `headset`), `selected?`, `held?`, `candidate?` | everybody else in the room; replaces the last list; sent when it changes, and never before `roomJoined` |
 | `roomHeads` | server → client | `heads[]`: `did`, `position` `[x,y,z]` in display space | headset users only; replaces the last |
 
 A node id is left out for a receiver who may not see that node, and for everybody if its holder may not. The
@@ -413,7 +414,7 @@ Routes registered in `src/api_routes.rs:48-92` (`configure_root`):
 | `/api/candidates/{id}/proposal` | GET | as above, and the caller's latest verdict is `worth-pursuing` (else 409) | `ProposalDraft`, input for `vault propose`. The server posts nothing |
 | `/api/candidates/verdicts/mine` | DELETE | the key the verdicts were given under, or a session key bound to it, whatever the role now; else as above. A headset's key gets 403 `own-key-only` | erases the caller's verdicts; 204 |
 | `/api/candidates/verdicts/erase` | POST | as above, stored role Admin or above (else 403), not by a headset's key (403), `payload` tag required | `{person: <64 hex>}`; erases that person's verdicts; 204 |
-| `/api/candidates/runs` | POST | as above, stored role Admin or above, not by a headset's key, `payload` tag required | loads a bundle of a made-up corpus, all or nothing, at most 2 MiB; 204. A refused one is answered 422 with a fixed code, for one that cannot be read also line, column and kind of error, and nothing of its text. 503 while a sync runs |
+| `/api/candidates/runs` | POST | as above, stored role Admin or above, not by a headset's key, `payload` tag required | loads a bundle of a made-up corpus, or with `CO_ANALYSIS_OWNER_TRIAL` on also one of the real corpus (else 422 `bundle-not-synthetic`), all or nothing, at most 2 MiB; 204. A refused one is answered 422 with a fixed code, for one that cannot be read also line, column and kind of error, and nothing of its text. 503 while a sync runs |
 
 **RBAC posture (open by *deployment*, fail-closed in code).** `RbacGate` middleware enforces
 Owner>Admin>Editor>Viewer on NIP-98 pubkeys. The enforcement code **fails closed**:

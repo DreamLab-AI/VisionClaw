@@ -148,7 +148,15 @@ pub struct Outcome {
 /// # Errors
 /// As [`synth::write`].
 pub fn write(spec: &Spec, dir: &Path) -> std::io::Result<()> {
-    synth::write(spec, dir, &Seeds::default())?;
+    write_with(spec, dir, &Seeds::default())
+}
+
+/// The same with other seeds: another vault of the same kind.
+///
+/// # Errors
+/// As [`synth::write`].
+pub fn write_with(spec: &Spec, dir: &Path, seeds: &Seeds) -> std::io::Result<()> {
+    synth::write(spec, dir, seeds)?;
     std::fs::write(dir.join(SYNTHETIC_MARK), "")
 }
 

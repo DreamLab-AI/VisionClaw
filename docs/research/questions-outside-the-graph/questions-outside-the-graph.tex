@@ -1,0 +1,617 @@
+\pdfoutput=1
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[british]{babel}
+\usepackage[margin=23mm,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{plotmarks,arrows.meta,positioning,fit,shapes.geometric,backgrounds,calc}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black]{hyperref}
+
+\definecolor{vcgreen}{HTML}{109660}
+\definecolor{vcblue}{HTML}{1D4E89}
+\definecolor{vcamber}{HTML}{B85D00}
+\definecolor{vcslate}{HTML}{4A5568}
+\definecolor{vcbg}{HTML}{F7FAFC}
+\definecolor{vcwarn}{HTML}{8C2D19}
+
+\hypersetup{
+  pdftitle={Questions Outside the Graph: Epistemic Containment, Leak-Controlled Recovery, and the Serving Gap in Knowledge-Graph Link Suggestion},
+  pdfauthor={Dr John O'Hare},
+  pdfcreator={},
+  pdfproducer={},
+  pdfsubject={Preprint}}
+\setlist{itemsep=2pt,topsep=4pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textsc{Questions Outside the Graph}}
+\rhead{\small Preprint --- 1 January 2027}
+\cfoot{\thepage}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\ci}[2]{[#1,\,#2]}
+\newcommand{\screenlabel}{\emph{Directional screen by language models. No person judged anything.}}
+\emergencystretch=1.8em
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
+
+\title{\textbf{Questions Outside the Graph}\\[4pt]
+\large Epistemic Containment, Leak-Controlled Recovery, and the Serving Gap\\
+in Knowledge-Graph Link Suggestion}
+\author{Dr John O'Hare\\
+\small DreamLab AI Consulting Ltd}
+\date{1 January 2027}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{abstract}
+\noindent
+Methods that suggest missing links in a knowledge graph are usually compared by an average over balanced pairs (AUC), but a person sees only the top of a ranked list. We call it a \textbf{serving gap} when the two disagree about which method is better. We looked for it on two corpora, each in a \emph{development test: rules written before the run, not a preregistered study}, and saw it clearly on one. On the public-tagged subset of the owner's notes, which is not released, fusing shared neighbours with keyword search raised AUC by 0.062, yet its lists of 1,000 held 25\% fewer hidden links. On 11,823 English Wikipedia articles, a corpus anyone can rebuild, the same fusion again had the better AUC and again found fewer links, but not clearly (0.91 times as many, 95\% interval 0.77 to 1.07). So the clear loss was not reproduced, and a smaller one is not ruled out; another fusion did best there on both measures. On both corpora \textbf{AUC and finds put the lists in different orders}, but on Wikipedia no such difference was clear of chance.
+
+We also describe \textbf{epistemic containment}, an architecture implemented in VisionClaw for suggestions that nobody has reviewed. It keeps them out of storage, reasoning, search and layout, shows them as questions and not as links, and withholds method and score until the analyst has recorded a first verdict. The reason is that any new link, right or wrong, changes the graph widely before anyone has checked it: on a copy of the live graph, 100 random links change what two-hop retrieval can reach for 26\% of pages on average, and batches of 100 high-scoring pairs from each of four methods do so for 15\% to 20\%.
+
+With known leaks controlled (54.3\% of recorded links were excluded as derivable from others, and names of the linked page were removed), simple methods still recovered recorded links in a preregistered test on the same notes, and in an exploratory one on a smaller Wikipedia sample. An audit by two local models still found unnamed paraphrase in 56\% of sampled linked pairs, against 10\% of unlinked ones. In a preregistered test on public Debian releases, no single method clearly beat a simple count of maintainers' habits. All recovery results concern recorded links. No person has judged a served question, and we claim neither discovery nor benefit to users.
+\end{abstract}
+
+% ==============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Knowledge-graph tools increasingly combine human sensemaking~\cite{pirolli2005} with link predictors, semantic retrieval and spatial views. Two questions decide whether a suggested link is worth showing. Is the list that reaches the analyst a good one? And what does a suggestion do to the graph before anyone has looked at it?
+
+The first question is usually answered with an average over balanced pairs. That average can mislead: in a development test on a private corpus, the fusion with the better average served the worse list, and a public rerun left this undecided (Section~\ref{sec:serving}). When the average and the served list disagree about which method is better, we call it a \textbf{serving gap}.
+
+The second question matters because in an open-world, reasoned, text-bearing graph an absent edge means ``not recorded'', never ``false''. Writing a machine-proposed link into the graph as a provisional fact can change the evidence used to judge it. A transitive reasoner may derive anything from nothing to thousands of further conclusions, a two-hop retrieval engine brings other pages into prompts, and a force-directed layout pulls the endpoints together, so that proximity may be read as endorsement. In our 9,900-page knowledge graph, a single misplaced \texttt{rdfs:domain} axiom entailed 206,476 new conclusions across 5,036 classes, and earlier work in this programme found that automated write-back of model-extracted facts lowered page ratings in every tested arm ($-1.04$ to $-0.44$)~\cite{ohare}.
+
+Our thesis has two parts: \textbf{methods that suggest links should be judged at the top-$K$ depth an analyst inspects, and their suggestions should stay isolated from the canonical graph until someone has reviewed them.} We call the isolation \textbf{epistemic containment}. It is implemented end to end in \textbf{VisionClaw} (an Oxigraph/SPARQL quad store with OWL/EL reasoning, a WebGPU desktop client, and a Godot XR client). Three earlier papers of this programme drew other boundaries: between a curated corpus and what a language model writes back to it~\cite{ohare}, between private evidence and a shared rule~\cite{ohare_owned}, and between a pool of candidates and the unit that is used~\cite{ohare_pool}.
+
+\paragraph{Core contributions.}
+\begin{enumerate}
+\item \textbf{The serving gap (Section~\ref{sec:serving}):} Balanced-pair AUC and the finds in a served list can disagree about which method is better. In the clearest case, on one private corpus, fusing shared neighbours with keyword search raises AUC by $+0.0624$ (to $0.8690$), but its top-1,000 lists, drawn from at least 3.66~million candidate pairs a round, hold \textbf{25\% fewer hidden links} (654 vs 870; ratio 0.75 \ci{0.65}{0.86}). A public rerun on Wikipedia left that loss undecided (0.91 \ci{0.77}{1.07}), and there no disagreement between AUC and finds was clear of chance. Each was a development test: rules written before the run, not a preregistered study.
+\item \textbf{Epistemic containment, and what it is for (Sections~\ref{sec:arch}--\ref{sec:cost}):} An isolated store for candidate links, typed codes with no free text, passages pinned by digest, live erasure without trace, a non-link \texttt{?} mark, and review that is blind until a first verdict. We measure what unreviewed links would do to a copy of the live graph, against random links as a baseline. Ranked proposals disturb it no more than random links of similar degree do.
+\item \textbf{Leak-controlled recovery baselines on three corpora (Section~\ref{sec:baselines}):} A preregistered hidden-link test on 10,000 matched pairs of \texttt{visionGraph} (\texttt{coanalysis-1}), a preregistered test of later dependencies on public Debian 12$\to$13 (\texttt{later-links}, where no single method clearly beat a maintainer-habit baseline), and an exploratory replication on a small sample of 1,398 English Wikipedia articles. A local audit by two models looks at paraphrase that the controls leave behind.
+\item \textbf{Auditing language-model judges (Section~\ref{sec:llm}):} On \texttt{visionGraph} two models accepted keyword pairs more often than recorded links (87\% vs 50\%), and at similar rates from titles alone. \screenlabel{} In a separate local audit on public Debian, two models differed by 45 percentage points on the same true dependencies. Such rates are not a review by people.
+\end{enumerate}
+
+\paragraph{Scope.}
+We distinguish \emph{recovery} (finding a hidden or future recorded link) from \emph{discovery} (confirming an unrecorded relation with domain reviewers). No person has judged any served question, and the feature has had one informal try in a headset, on made-up data (Section~\ref{sec:roadmap}).
+
+% ==============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Sensemaking, mixed-initiative utility, and cognitive forcing.}
+Pirolli and Card~\cite{pirolli2005} describe analysis as coupled loops of foraging and sensemaking. Horvitz's calculus~\cite{horvitz1999} implies that interrupting someone pays only when precision justifies the false alarms; where precision is low, it is better to wait for a request, as our prerequisite inspector does. Bu\c{c}inca, Malaya, and Gajos~\cite{bucinca2021} found that asking for a person's own judgement before showing an AI's reduces overreliance, and VisionClaw builds that order into its wire protocol.
+
+\paragraph{Link-prediction leakage, degree bias, and evaluation mismatch.}
+Under uniform random negatives, preferential attachment reaches a mean AUC of 0.83 across 95 graphs, falling to 0.54 under degree-corrected negatives~\cite{aiyappa}; negative-sampling heuristics reverse model rankings~\cite{li}; random edge removal and sampled AUC distort real-world difficulty~\cite{yang}; and standard ranking metrics disagree sharply~\cite{bi}. In knowledge graphs, inverse and duplicate relations let trivial rules rival learned embeddings~\cite{akrami}, and retaining target edges during message passing inflates GNN scores~\cite{zhu}. Text-bearing graphs add linguistic leakage: ARTKGC strips sentences naming held-out counterparts~\cite{zhou}, OLPBench grades token and paraphrase leakage~\cite{broscheit}, and link recommenders that preserve anchor surface forms leave lexical cues intact~\cite{gerlach}. Our gap classifier adapts blind baselines from membership inference~\cite{das} to verify removal symmetry; our graph nulls follow degree-preserving edge-swap chains~\cite{fosdick,dutta,almendra}; our variance estimates use node-cluster and pigeonhole bootstraps~\cite{gueyap,hounyo,owen}; and our baselines draw on BM25~\cite{robertson2009}, TF--IDF cosine~\cite{salton1988}, and common neighbours~\cite{libennowell2007}. West et al.~\cite{west} showed that human raters endorse only 9\% of existing Wikipedia links, underscoring why link recovery cannot stand in for human discovery.
+
+\paragraph{Spatial network metaphors.}
+Immersive analytics explores networks through spatial layouts~\cite{ens2021}, yet viewers read proximity as similarity in both 2D and 3D~\cite{fabrikant2004,fabrikant2014}, and Kotlarek et al.~\cite{kotlarek2020} found VR layouts more accurate for path-finding but desktop views faster and better for spatial memory. Force-directed layouts such as ForceAtlas2 and LinLog optimise modularity, not meaning~\cite{jacomy2014,noack2009}, so a speculative edge in the layout can turn a guess into misleading proximity.
+
+% ==============================================================================
+\section{Epistemic Containment in VisionClaw}
+\label{sec:arch}
+
+VisionClaw serves an Obsidian/OntoMark knowledge vault (\texttt{visionGraph}, the public-tagged subset of the owner's notes: 9,900 Markdown pages and 101,051 linked pairs in the registered snapshot) through an Oxigraph SPARQL quad store, Whelk OWL/EL reasoning with Lean-4-checkable derivation certificates, GPU force-directed layout physics, a WebGPU desktop client, and a Godot XR client. Rather than tagging speculative links inside the graph store, VisionClaw enforces a hard architectural split between the \emph{canonical knowledge plane} and the \emph{speculative question plane} (Figure~\ref{fig:arch}). The decision records for the question store and both clients are proposed, not accepted, and the feature has run only on made-up data.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=6mm and 7mm,
+  box/.style={draw=vcblue!75,fill=vcbg,rounded corners=3pt,minimum height=10mm,text width=30mm,align=center,font=\scriptsize},
+  qbox/.style={draw=vcgreen!85!black,fill=vcgreen!6,rounded corners=3pt,minimum height=10mm,text width=30mm,align=center,font=\scriptsize},
+  valve/.style={draw=vcamber!90!black,fill=vcamber!10,rounded corners=3pt,minimum height=9mm,text width=46mm,align=center,font=\scriptsize\bfseries},
+  arr/.style={-{Stealth[length=2.2mm]},thick,vcblue!80},
+  qarr/.style={-{Stealth[length=2.2mm]},thick,vcgreen!80!black},
+  varr/.style={-{Stealth[length=2.2mm]},thick,vcamber!90!black,dashed}
+]
+% Canonical plane
+\node[box] (vault) {\textbf{Vault / OntoMark}\\9,900 Markdown pages\\typed YAML relations};
+\node[box, right=of vault] (oxi) {\textbf{Oxigraph + Whelk}\\SPARQL quad store\\Lean-4 \texttt{oo-cert} closure};
+\node[box, right=of oxi] (gpu) {\textbf{CUDA GPU Physics}\\LinLog ForceAtlas2\\3D positions};
+\node[box, right=of gpu] (views) {\textbf{Desktop \& XR Views}\\WebGPU + Godot\\real nodes \& edges};
+
+\draw[arr] (vault) -- (oxi);
+\draw[arr] (oxi) -- (gpu);
+\draw[arr] (gpu) -- (views);
+
+% Speculative plane
+\node[qbox, below=22mm of vault] (coan) {\textbf{\texttt{coanalysis} Crate}\\Offline frozen runs\\5 question kinds (a)--(e)};
+\node[qbox, right=of coan] (sqlite) {\textbf{\texttt{candidates.sqlite3}}\\Typed codes only (0 free text)\\byte-range + SHA-256};
+\node[qbox, right=of sqlite] (blind) {\textbf{Blind Gate \& Room}\\ \texttt{CandidateBlind} $\to$\\ \texttt{CandidateRevealed}};
+\node[qbox, right=of blind] (mark) {\textbf{Epistemic Overlay}\\ \texttt{\#1dffa2} rings + \texttt{?}\\unpickable, no edge};
+\node[box, below=8mm of mark] (foot) {\textbf{Footing (separate)}\\on-request, in browser\\no store, no blind gate};
+
+\draw[qarr] (coan) -- (sqlite);
+\draw[qarr] (sqlite) -- (blind);
+\draw[qarr] (blind) -- (mark);
+\draw[arr,dotted] (views.east) -- ++(5mm,0) |- (foot.east);
+\node[below=0.5mm of foot,font=\tiny,text=vcslate] {reads the graph already in the browser};
+
+% Read-only feed & isolation barrier
+\draw[qarr,dotted] (vault.south) -- node[pos=0.22,right,font=\tiny,text=vcslate]{read-only snapshot} (coan.north);
+\draw[qarr,dotted] (oxi.south) -- node[pos=0.22,right,font=\tiny,text=vcslate]{visibility \& erasure sync} (sqlite.north);
+\draw[qarr,dotted] (gpu.south) -- node[pos=0.24,right,font=\tiny,text=vcslate]{read-only 3D coords} (mark.north west);
+
+% Hard boundary line
+\draw[vcwarn,thick,dashed] ([yshift=-11mm,xshift=-3mm]vault.south west) -- ([yshift=-11mm,xshift=3mm]views.south east)
+  node[pos=0.5,fill=white,inner sep=2pt,font=\scriptsize\bfseries,text=vcwarn] {EPISTEMIC CONTAINMENT BOUNDARY (zero Oxigraph writes; zero layout/search/reasoner spill)};
+
+% Governed write valve
+\node[valve, below=10mm of $(sqlite.south)!0.5!(blind.south)$] (prop) {Single Governed Write Valve\\ \texttt{vault propose} + \texttt{ConsequenceDelta} + signed decision};
+\draw[varr] (blind.south) -- (blind.south |- prop.north);
+\draw[varr] (prop.west) -| ([xshift=-5mm]vault.west) -- (vault.west);
+
+% Plane labels
+\node[font=\scriptsize\bfseries,text=vcblue,above=2mm of vault.north west,anchor=south west] {CANONICAL KNOWLEDGE PLANE (asserted + certified inferred facts)};
+\node[font=\scriptsize\bfseries,text=vcgreen!80!black,below=1mm of coan.south west,anchor=north west] {SPECULATIVE QUESTION PLANE (untrusted hypotheses)};
+\end{tikzpicture}}
+\caption{Two-plane epistemic containment in VisionClaw. Algorithmic candidates never enter Oxigraph, Whelk reasoning, search indexes, or GPU force physics. They cross into the canonical plane only as an explicit, human-reviewed \texttt{vault propose} patch carrying a certified \texttt{ConsequenceDelta}. Footing runs separately on request in the browser over the graph already loaded.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Five Computational Invariants}
+\label{sec:arch-store}
+
+\begin{enumerate}
+\item \textbf{Zero graph spill:} Candidates reside exclusively in an isolated SQLite store (\nolinkurl{data/candidates.sqlite3}), never in Oxigraph. Automated tests check that graph, search, ontology, export and share endpoints answer byte for byte the same whether or not candidates are loaded. The subsystem is off by default and refuses to start in production mode.
+\item \textbf{Typed template codes with zero free text:} Following \emph{Owned Edits}~\cite{ohare_owned}, candidate bundles carry only five enumerated question kinds---conflicting evidence, missing transitive step, missing link, unexpected recorded link, and cross-domain chain $A\text{--}B\text{--}C$---plus fixed template codes rendered from a single shared Rust table (\texttt{visionclaw-candidate}) compiled to TypeScript and Godot \texttt{gdext}. Free-text summaries are rejected at ingestion.
+\item \textbf{Content-hashed identity and passage pinning:} A question's URI is hashed over its kind, its pages in order and its relation, never over the method or run, so the same question from two methods has one identity and keeps its verdicts until a source page changes (they are then marked \texttt{stale}). Passages are stored as page, byte range and digest, not as text, and an edited page shows no stale excerpt.
+\item \textbf{No-trace live erasure:} A single visibility guard checks live public visibility on every read and room broadcast. When a page is deleted or is no longer public, the next sync erases it across candidates, passages, verdicts, and proposal references in live storage, API responses, and operational logs. Tests check that this leaves no counts, placeholders, or canary strings (offline backups rotate separately and re-run erasure on restore).
+\item \textbf{One governed write valve:} Recording a verdict of \emph{worth pursuing} mutates nothing in the canonical graph. Promotion requires exporting an unapplied draft to \texttt{vault propose}, which computes the exact Whelk/RDFS \texttt{ConsequenceDelta} prior to a signed governance decision.
+\end{enumerate}
+
+\subsection{Non-Link Visual Grammar, Blind Review, and On-Demand Footing}
+\label{sec:arch-ui}
+
+Both the WebGPU desktop client (\texttt{CandidateMark.tsx}, one draw call) and the Godot client (\texttt{candidate\_mark.gd}) render an open question with broken four-quadrant endpoint rings and a dotted gap centred on a \texttt{?} glyph in a reserved mint hue (\texttt{\#1dffa2}), unpickable and excluded from edge buffers, filters, counts, exports, and layout physics (Figure~\ref{fig:ui}). Opening a question at the desk dims the background, unless the system's accessibility settings turn transparency off.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.43\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{figures/desktop-blind.png}
+  \caption{Desktop \texttt{CandidateBlind}: passages shown; method, score, and peer verdicts withheld.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.43\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{figures/desktop-revealed.png}
+  \caption{Desktop \texttt{CandidateRevealed}: unlocked after blind verdict; revisions append.}
+\end{subfigure}\\[6pt]
+\begin{subfigure}[t]{0.43\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{figures/desktop-mark.png}
+  \caption{Desktop close-up: broken rings, dotted gap, and \texttt{\#1dffa2} \texttt{?} bridge.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.43\linewidth}
+  \centering
+  \includegraphics[width=\linewidth]{figures/xr-headset-mark.png}
+  \caption{Godot headset client shader (rendered on workstation) over 2,000 synthetic nodes.}
+\end{subfigure}
+\caption{Implemented epistemic containment views in VisionClaw (100\% synthetic test data; zero real corpus pages shown). Both clients share one Rust wording table and draw unpickable speculative marks outside the graph's edge buffers.}
+\label{fig:ui}
+\end{figure}
+
+\paragraph{Blind-until-verdict wire protocol and shared rooms.}
+All candidate endpoints require authenticated \texttt{Editor} credentials, binding paired desktop and headset devices to one human identity so a reviewer cannot peek across devices. Until the reviewer confirms an irreversible initial verdict (two-press + 0.8\,s guard in XR; confirmation step at the desk), the server serialises \texttt{CandidateBlind}---a distinct Rust type containing no method name, score, or peer verdict. Submitting a verdict unlocks \texttt{CandidateRevealed}; subsequent revisions append without overwriting the blind verdict. In shared desktop--XR rooms, Editors may share \emph{attention} (which question is open) via one optional candidate ID filtered per receiver by role and live page visibility. No score or verdict is sent, and the median work on the pose-broadcast thread was 0.3\,ms a second without a question and 0.3--0.5\,ms with one, over 24,000 synthetic pages.
+
+With a page selected, either client can narrow the list to the questions about that page: this sends nothing new, though opening a question still does, so a server can see which questions are opened. We have no evidence that it helps anyone.
+
+\paragraph{Pull-only browser-side prerequisite inspection (Footing).}
+Separately from the offline question store, VisionClaw provides an opt-in browser button (\emph{``What does this rest on?''}) powered by a links-only prerequisite voter (\texttt{footing.ts}): the 20 most structurally similar pages and direct neighbours vote on prerequisites, damped by target popularity. In an exploratory study of 1,727 pages with one hidden unnamed prerequisite each, Footing placed the hidden prerequisite in its top~3 in 29.5\% of cases (47.8\% in top~10) versus 18.5\% for weighted shared neighbours ($+10.9$ pp \ci{9.0}{12.9}; 22.5\% vs 15.9\% even after excluding same-commit and high-overlap voters). Because its first suggestion was right in only 16.5\% of cases, with no threshold reaching 40\%, Footing answers only when asked: it shows at most three dashed cards without scores, each citing up to three neighbour pages, and stores nothing on the server. In Node.js on the 9,909-node graph it takes 1.39\,ms at the median (3.53\,ms p95; 256.5\,ms to build the index).
+
+\begin{table}[htbp]
+\centering
+\caption{Epistemic containment contract separating what automated tests check from effects on people, which are untested.}
+\label{tab:contract}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{@{}p{0.12\linewidth}p{0.23\linewidth}p{0.24\linewidth}YY@{}}
+\toprule
+Stage & Containment invariant & Enforcement mechanism & Failure mode guarded & Verification status \\
+\midrule
+Generation & Offline runs; leak-controlled baselines & Frozen \texttt{coanalysis} runs; no live server inference & Uncalibrated live speculation & Tested (274 kit tests) \\ \addlinespace[2pt]
+Storage & Zero Oxigraph/search/reasoner spill; zero free text & Isolated \texttt{candidates.sqlite3}; typed codes; byte-range digests & Entailment cascades; stale or covert prose & Tested (byte-parity \& schema tests) \\ \addlinespace[2pt]
+Display & Non-link mark outside edge/physics buffers; pull-only Footing & Unpickable \texttt{\#1dffa2} broken rings + \texttt{?}; on-demand Footing & Confusing guesses with facts; proactive noise & Isolation tested; \textbf{human perception untested} \\ \addlinespace[2pt]
+Inspection & Blind until irreversible initial verdict; paired identity & \texttt{CandidateBlind} $\to$ \texttt{CandidateRevealed}; bound keys & Anchoring on scores, methods, or peers & Wire/auth tested (171/171 e2e checks); \textbf{debiasing untested} \\ \addlinespace[2pt]
+Promotion & Single governed write valve & Draft export to \texttt{vault propose} + certified \texttt{ConsequenceDelta} & Silent auto-writeback degrading corpus & Tested (draft-only export) \\ \addlinespace[2pt]
+Withdrawal & Live no-trace erasure on privacy revocation & Sync cascade + per-read visibility guard; canary checks & Leaking private page existence via logs/counts & Tested on the running store (backups rotate separately) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:contract} summarises the containment contract. Automated tests check storage isolation, blind serialisation, erasure, and client behaviour (274 kit tests, 56 candidate-crate tests, 171/171 end-to-end checks on the GPU workstation after fixing a 30\,s stale-listing cache bug, 92 WebGPU Vitest tests, and 927 \texttt{gdext} + 1,403 Godot GUT tests under software GL; runs at different commits). The GPU gate on that workstation has not passed: it stops at a repository-wide lint limit that predates this work.
+
+\paragraph{What showing a question costs.}
+On 1 January 2027 we timed the server's layout step, the desktop page, and the client on a real headset, with and without a question shown, on one workstation with made-up data (Table~\ref{tab:frametime}). Showing a question made no clear difference to the layout step or to the client's GPU time in the headset, and cost the desktop page about 1\% a frame on the mean. More client frames were missed in the headset with a question open (1.7\% against 0.9\%, and higher in all three rounds) but fewest with a question open in a narrowed list (0.3\%), so this is not evidence that a question causes missed frames, and a small effect is not ruled out. The headset was not worn, nobody judged whether any of this can be noticed, and this is a development measurement on one machine, not a benchmark. The figures are as recorded in PR~\#258.
+
+\begin{table}[htbp]
+\centering
+\caption{Time per step or frame without a question, with one shown, and with one shown in a list narrowed to the selected page. Medians in ms; differences are of means against ``without'', with rough 95\% intervals, not corrected for the number of comparisons. One session, three or four rounds of 30\,s, other services sharing the card. The layout step was not timed for a narrowed list. The desktop browser was headless and its camera still; in a slow orbit at 2,000 nodes both differences excluded zero ($+0.011$\,ms \ci{0.003}{0.018} with a question, $+0.018$\,ms \ci{0.006}{0.029} narrowed). A frame at 90\,Hz has 11.1\,ms. The headset was not worn and mostly in standby. A missed frame took over 16.7\,ms; blocks of one condition differed widely, and the runtime counted no frame as reprojected, a disagreement that is unexplained. The mark adds one draw call and about 320 triangles to 53,017.}
+\label{tab:frametime}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+& \multicolumn{3}{c}{Median (ms)} & \multicolumn{2}{c}{Mean difference (ms)} \\
+Where & Without & Question & Narrowed & Question & Narrowed \\
+\midrule
+Layout step, 2,000 nodes & 1.091 & 1.088 & --- & $+0.03$ \ci{-0.08}{0.14} & --- \\
+Layout step, 9,900 nodes & 4.098 & 4.089 & --- & $-0.13$ \ci{-0.43}{0.17} & --- \\
+Desktop page, 2,000 nodes & 1.410 & 1.420 & 1.420 & $+0.007$ \ci{-0.004}{0.019} & $+0.015$ \ci{0.005}{0.025} \\
+Desktop page, 9,900 nodes & 1.695 & 1.695 & 1.700 & $+0.029$ \ci{-0.016}{0.075} & $+0.047$ \ci{0.036}{0.059} \\
+Headset, GPU time of the client & 2.280 & 2.325 & 2.284 & $+0.003$ \ci{-0.022}{0.028} & $+0.048$ \ci{-0.076}{0.173} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==============================================================================
+\section{The Computational Cost of Breaking Containment}
+\label{sec:cost}
+
+Why keep a separate question plane instead of writing high-scoring suggestions into the graph with a ``tentative'' label? We measure two consequences on a copy of the live 9,909-node, 179,996-edge \texttt{visionGraph} deployment: how many further conclusions a link entails, and how many pages see a different two-hop retrieval neighbourhood (Table~\ref{tab:blast}). The proposals come from shared neighbours (SN), keyword search (KW), text similarity (TS) and Footing. These are post-hoc analyses (Experiments~4A--4B). Most of the random baselines were added on 1 January 2027, after the ranked batches had been measured, and they changed our reading: wide disturbance comes with new links of any source, not with ranked ones in particular.
+
+\paragraph{Transitive entailment blast and cycles (Experiment~4A).}
+In this graph 17,760 asserted \texttt{requires}/\texttt{depends-on} edges entail 1,813,932 pairs, and 11,792 \texttt{is-a} edges entail 64,330. We computed the exact number of new pairs that each single unreviewed link would add, for every Footing suggestion and for the 500 highest-scoring unlinked pairs of SN, KW and TS among the matched controls of the recovery test.
+\begin{itemize}
+\item \textbf{Large blasts come from any source:} Pointed at the busier of its two pages, as the SN, KW and TS pairs are, a random \texttt{requires} link adds a median of \textbf{130} entailments. The three lists add 104.5 to 160.5, and random pairs of matched degree 164 to 188. Means are higher for random pairs (9,037 against 971 to 2,687), because a few of them have very large effects.\footnote{An earlier version of this preprint called SN's median 27 times random. Its random pairs, median 6.0, were not pointed this way, so that claim is withdrawn.} Under \texttt{is-a} the typical blast is small (median 9.0 for SN; we have no comparable random baseline).
+\item \textbf{Redundancy, which reads two ways:} 47.0\% of Footing's first suggestions and 43.8\% of its first three are already transitively entailed, against 12.2\% of random pairs matched to its first suggestions by degree. As writes these are redundant, which is also why Footing's median blast is only 1.0. They also show that the voter often proposes what the graph already implies, which is agreement with the graph, not harm. It votes from the same links, so this is not independent evidence.
+\item \textbf{Cycles:} 1.93\% of Footing's first suggestions and 1.4\% to 2.0\% of the SN, KW and TS pairs would close a directed cycle. So would about 2\% of random pairs.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Blast radius of admitting unreviewed links into a copy of the live 9,909-node graph (Experiments~4A--4B). SN/KW/TS rows use the highest-scoring matched controls from \texttt{coanalysis-1}, pointed, like the random pairs of Part~A, at the page with more links. ``Matched'' random pairs have ends of similar degree to SN's list (Part~A) or to Footing's first $K$ (Part~B), where the match is looser (mean degree sum 183 against 227 at $K=100$). ``Footing, first $K$'' takes top-1 suggestions for the first $K$ pages in stored order; ``strongest $K$'' takes the highest scores, which are scaled within each page. Random rows of Part~B are means of 1,000 seeded draws, with the range of 95\% of draws in brackets; the receipt has the ranges of the other columns.}
+\label{tab:blast}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\multicolumn{7}{l}{\textbf{A. Single-edge formal transitive entailment blast (Exp.~4A)}} \\
+Proposal source (typed as) & $n$ & Already entailed & Cycles & Med.\ $\Delta$ & Mean $\Delta$ (p90) & $\Delta \ge 100$ \\
+\midrule
+Footing top-1 (\texttt{requires}) & 5,022 & 47.0\% & 1.93\% & 1.0 & 1,189 (352) & 20.9\% \\
+Footing top-3 (\texttt{requires}) & 15,066 & 43.8\% & 2.21\% & 1.0 & 2,143 (421) & 22.4\% \\
+SN top-500 (\texttt{requires}) & 500 & 2.0\% & 2.00\% & 160.5 & 2,687 (1,810) & 59.0\% \\
+KW top-500 (\texttt{requires}) & 500 & 1.0\% & 1.60\% & 125.5 & 971 (948) & 53.0\% \\
+TS top-500 (\texttt{requires}) & 500 & 1.4\% & 1.40\% & 104.5 & 1,183 (1,337) & 51.8\% \\
+Random (\texttt{requires}) & 5,000 & 2.0\% & 1.80\% & 130.0 & 9,037 (790) & 52.5\% \\
+Random, matched to SN (\texttt{requires}) & 5,000 & 13.5\% & 6.36\% & 173.0 & 26,944 (12,063) & 56.1\% \\
+SN top-500 (\texttt{is-a}) & 500 & 0.0\% & 0.00\% & 9.0 & 23.6 (54) & 3.6\% \\
+\midrule
+\multicolumn{7}{l}{\textbf{B. Downstream 2-hop graph-RAG / Loom retrieval-set perturbation (Exp.~4B; $N=9,909$ pages)}} \\
+Inserted unreviewed batch & $K$ & 1-hop pages & 2-hop pages & Graph share & Reach/$K$ & Cross-dom. \\
+\midrule
+Random & 100 & 198 & 2,619 & \textbf{26.4\%} \ci{22.2}{31.8} & 26.2$\times$ & 93.4\% \\
+Random, matched & 100 & 190 & 5,465 & 55.2\% \ci{51.3}{58.9} & 54.6$\times$ & 93.6\% \\
+Footing, strongest & 100 & 169 & 1,498 & 15.1\% & 15.0$\times$ & 70.4\% \\
+Footing, first & 100 & 184 & 3,882 & 39.2\% & 38.8$\times$ & 80.2\% \\
+SN / KW / TS, top & 100 & 156--178 & 1,580--1,960 & 15.9--19.8\% & 15.8--19.6$\times$ & 49.9--60.0\% \\
+\addlinespace[2pt]
+Random & 500 & 952 & 6,455 & 65.1\% \ci{62.0}{68.6} & 12.9$\times$ & 93.5\% \\
+Random, matched & 500 & 834 & 8,079 & 81.5\% \ci{79.4}{83.7} & 16.2$\times$ & 93.3\% \\
+Footing, strongest & 500 & 756 & 5,507 & 55.6\% & 11.0$\times$ & 72.1\% \\
+Footing, first & 500 & 803 & 6,468 & 65.3\% & 12.9$\times$ & 76.4\% \\
+SN / KW / TS, top & 500 & 522--754 & 4,959--6,194 & 50.0--62.5\% & 9.9--12.4$\times$ & 55.5--61.5\% \\
+\addlinespace[2pt]
+Random & 2,000 & 3,292 & 9,123 & 92.1\% \ci{90.7}{93.5} & 4.6$\times$ & 93.4\% \\
+Random, matched & 2,000 & 2,478 & 9,335 & 94.2\% \ci{92.5}{95.7} & 4.7$\times$ & 93.3\% \\
+Footing, strongest & 2,000 & 2,587 & 7,960 & 80.3\% & 4.0$\times$ & 73.9\% \\
+Footing first; SN/KW/TS top & 2,000 & 1,602--2,503 & 7,616--9,014 & 76.9--91.0\% & 3.8--4.5$\times$ & 60.8--76.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Two-hop retrieval-set perturbation (Experiment~4B).}
+Loom~\cite{ohare} generates text from pages within two hops of a focal page, so a new link changes what it can consult for every page near either end. A hundred random links change the two-hop neighbourhood of \textbf{26.4\%} of pages on average (95\% of draws: 22.2\% to 31.8\%). The highest-scoring hundred of every method fall below that range: 15.1\% for Footing and 15.9\% to 19.8\% for SN, KW and TS. Above it, at 39.2\%, are Footing's suggestions for the first hundred pages in stored order, which happen to be well connected (a random hundred of its suggestions average 31.6\%). At 2,000 links random pairs reach 92.1\% of pages and ranked ones 76.9\% to 91.0\%.
+
+Ranked proposals are therefore no worse than random ones of matched degree: each batch reaches fewer pages, and a smaller share of the new ones comes from other domains (50\% to 80\%, against 93\%; for SN, KW and TS this may come from controls matched by domain). Against plain random pairs the picture is mixed: at a hundred links, each page reached gains more new pages from SN and from Footing's first suggestions (3.7 and 4.0, against 2.7). The disturbance comes with admitting links at all: every batch of a hundred that we tried changed the retrieval neighbourhood of at least a seventh of the graph. Correct links would change it too, which is the point of adding them; containment only makes sure that someone has looked first. We measured which pages could be consulted. Whether answers get worse was not tested.
+
+\paragraph{Layout-physics isolation.}
+Earlier preregistered work on VisionClaw found that learned per-relation forces did not encode the meaning of relations in the layout ($-0.96$ points vs uniform springs)~\cite{adr2174}. In simulations from layouts that had not settled, adding a spring between two linked pages raised proximity AUC a little, by $0.028$ on \texttt{visionGraph} ($0.4955\pm 0.0053$ to $0.5233\pm 0.0045$) and $0.046$ on Wikipedia ($0.5183$ to $0.5640$). Keeping candidate marks out of layout physics means that a machine guess never pulls two nodes closer before an analyst evaluates them.
+
+% ==============================================================================
+\section{Leak-Controlled Recovery Across Three Corpora}
+\label{sec:baselines}
+
+Before complex models earn a place in an exploration tool, simple baselines should be measured with known leaks controlled: shared neighbours (SN), keyword search (KW), text similarity (TS) and, as a check, the number of links (NL). Two studies were preregistered and run once (\texttt{coanalysis-1} and \texttt{later-links}); the Wikipedia replication and the audit of paraphrase are exploratory.
+
+\subsection{Preregistered Hidden-Link Recovery on \texttt{visionGraph} (\texttt{coanalysis-1})}
+\label{sec:coanalysis1}
+
+The snapshot holds 9,900 public-flagged Markdown pages (all but 42 carrying one of 11 authoring-tool stamps), 101,051 linked pairs (median degree 11, max 737), and 20 domains. Before hiding, 45.5\% of typed links are repeated in prose and 40.9\% of linked pairs explicitly name their counterpart. Excluding \texttt{same-as} leaves 101,046 pairs; five ordered exclusions---applied identically to linked and unlinked pairs---remove 68,845 pairs (68.1\%): equivalent pages (7.9\%), domain roots (2.3\%), nested titles (2.4\%), removals exceeding half a body (1.3\%), and 54,910 pairs (54.3\%) still derivable from remaining \texttt{is-a}/\texttt{requires}/\texttt{has-part} paths, leaving 32,201 eligible pairs (10,000 matched and scored, 623 unmatched, 21,578 reserved).
+
+\paragraph{Protocol and pre-scoring leak gates.}
+The protocol was frozen by commit before any score existed (digest \texttt{6c54f502ce1a}; four pre-scoring deviations preserved in \texttt{PROTOCOL.md}). Each hidden linked pair is matched end-by-end with an unlinked pair losing the exact same frontmatter keys, removal blocks, text units, and neighbour count (within a factor-of-two degree band, same domain and authoring-tool stamp). Four gates passed before scoring: (1) zero removal mismatches (0/10,000); (2) a page-disjoint gap-only logistic classifier strictly below the 0.55 upper CI bound (AUC 0.4960 \ci{0.4822}{0.5097}); (3) zero remaining counterpart names verified by a second implementation; and (4) planted-leak detection (all required plants caught; known blind spots caught 38/2,000 misspellings and 14/2,000 paraphrases). Primary metric $A$ is the probability a method ranks a linked pair above an unlinked one (ties 0.5), with primary gain $g = A(\text{method}) - A(\text{NL})$ over NL, smallest useful margin $\delta = 0.05$, and 98.33\% page-cluster bootstrap intervals (9,999 replicates). KW is BM25 and TS is TF--IDF cosine.
+
+\begin{table}[htbp]
+\centering
+\caption{Preregistered primary results of \texttt{coanalysis-1} (10,000 matched pairs, 98.33\% page-cluster bootstrap intervals, $\delta=0.05$; matched NL $A=0.5013$ \ci{0.4881}{0.5145}). Final column: registered guard on the 4,006 matches losing zero text at either end.}
+\label{tab:primary}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccll@{}}
+\toprule
+Method & $A$ & Gain over NL & $A-0.5$ & Verdict & Gain, no text lost \\
+\midrule
+SN (shared neighbours) & 0.8107 & 0.3093 \ci{0.2931}{0.3265} & 0.3107 \ci{0.2962}{0.3245} & recovers & 0.2844 \ci{0.2584}{0.3114} \\
+KW (BM25 keywords) & 0.7999 & 0.2985 \ci{0.2764}{0.3203} & 0.2999 \ci{0.2851}{0.3148} & recovers & 0.3036 \ci{0.2688}{0.3380} \\
+TS (TF--IDF cosine) & 0.7962 & 0.2948 \ci{0.2754}{0.3149} & 0.2962 \ci{0.2806}{0.3118} & recovers & 0.2954 \ci{0.2651}{0.3267} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All three simple methods cleared $\delta = 0.05$ (Table~\ref{tab:primary}) while matched NL stayed at 0.5013. Under standard uniform random negatives, by contrast, NL alone reaches \textbf{0.8710} \ci{0.8600}{0.8813} against SN 0.9518 (margin only 0.0808): degree alone accounts for most of the apparent performance. Figure~\ref{fig:levels} tracks scores across progressive leak controls L0--L3: stripping explicit counterpart mentions (L1$\to$L2) cuts KW by $-0.0820$ ($0.8791 \to 0.7971$) and TS by $-0.0343$ ($0.8246 \to 0.7903$), while explicit naming (NM) drops from 0.7946 to 0.5000 by construction. Under degree-preserving shuffles (200 chains $\times$ 50 swaps/link), SN exceeds what is preserved per page, per domain, per authoring tool, and jointly (gains of $+0.2488$ to $+0.3183$), and holding out each of the seven largest authoring tools in turn leaves a gain of at least 0.2413 \ci{0.2173}{0.2657}. NL itself fell below chance on eligible links in the per-page shuffle (0.3808). The excluded degrees suggest why, though we did not reproduce that figure from them: derivable links join hubs (median degree product 2,640 vs 703 for eligible links).
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.66\linewidth}{!}{%
+\begin{tikzpicture}[x=2.8cm,y=8.4cm,font=\small]
+\draw[gray!70] (-0.25,0.45) -- (3.25,0.45);
+\foreach \y in {0.5,0.6,0.7,0.8,0.9}{
+  \draw[gray!25] (-0.25,\y) -- (3.25,\y);
+  \node[left] at (-0.25,\y) {\y};}
+\foreach \x/\l in {0/{L0: raw},1/{L1: link out},2/{L2: +wording out},3/{L3: matched}}
+  \node[below] at (\x,0.445) {\l};
+\node[rotate=90] at (-0.68,0.68) {$A$};
+\draw[thick,vcblue] plot[mark=*] coordinates {(0,0.8107)(1,0.8107)(2,0.8107)(3,0.8107)};
+\draw[thick,vcamber,dashed] plot[mark=square*,mark options={solid}] coordinates {(0,0.8791)(1,0.8791)(2,0.7971)(3,0.7999)};
+\draw[thick,vcgreen,densely dotted] plot[mark=triangle*,mark options={solid}] coordinates {(0,0.8246)(1,0.8246)(2,0.7903)(3,0.7962)};
+\draw[thick,vcslate,dash dot] plot[mark=diamond*,mark options={solid}] coordinates {(0,0.5013)(1,0.4759)(2,0.4759)(3,0.5013)};
+\begin{scope}[shift={(3.38,0)}]
+\draw[thick,vcamber,dashed] (0,0.81) -- (0.24,0.81) node[right,black]{KW (0.879 $\to$ 0.800)};
+\draw[thick,vcgreen,densely dotted] (0,0.75) -- (0.24,0.75) node[right,black]{TS (0.825 $\to$ 0.796)};
+\draw[thick,vcblue] (0,0.69) -- (0.24,0.69) node[right,black]{SN (0.811 constant)};
+\draw[thick,vcslate,dash dot] (0,0.63) -- (0.24,0.63) node[right,black]{NL (0.501 matched)};
+\end{scope}
+\end{tikzpicture}}
+\caption{Progressive leak controls (L0--L3) on 10,000 matched pairs in \texttt{coanalysis-1}. Removing explicit counterpart mentions cuts KW by 0.082 and TS by 0.034; matching restores NL to 0.501.}
+\label{fig:levels}
+\end{figure}
+
+\subsection{Preregistered Temporal Prediction on Public Debian 12\texorpdfstring{$\to$}{->}13}
+\label{sec:debian}
+
+Hiding recorded links cannot eliminate prose written because the link already existed. To test prediction of links that did not yet exist on a public, human-maintained corpus, we rehearsed on Debian 11$\to$12, froze the protocol and code, and ran once on Debian 12$\to$13 (the data were matched by a second reader, written by an agent). Nodes are source packages and text is Debian~12 binary descriptions only. Of 7,892 new dependencies between packages present in both releases, 2,442 qualified after excluding implied, version-only, similar-name, text-named, and moved packages; 2,024 had 5--20 equally popular non-dependency controls within the same archive section.
+
+\begin{table}[htbp]
+\centering
+\caption{Preregistered Debian 12$\to$13 temporal prediction (2,024 within-section questions, 99.17\% two-way cluster bootstrap intervals; popularity NL $A=0.505$). Final column: full-archive top-10 recall across all 2,442 registered needs ($\sim 31,665$ candidates/package). Bottom rows: post-hoc exploratory fusion (95\% intervals; top-10 via round-robin interleaving).}
+\label{tab:later}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcllc@{}}
+\toprule
+Method & $A$ & Gain over popularity & Status / verdict & Full-archive R@10 \\
+\midrule
+Embeddings (\texttt{bge-m3}, EM) & 0.657 & +0.152 \ci{0.103}{0.202} & prereg.\ \textbf{predicts} & 3.6\% \\
+Footing (links-only voter) & 0.648 & +0.143 \ci{0.103}{0.187} & prereg.\ \textbf{predicts} & 10.4\% \\
+Text similarity (TS) & 0.621 & +0.116 \ci{0.067}{0.165} & prereg.\ \textbf{predicts} & 3.2\% \\
+Shared neighbours (SN) & 0.612 & +0.108 \ci{0.067}{0.151} & prereg.\ \textbf{predicts} & 4.2\% \\
+Keyword search (KW) & 0.559 & +0.054 \ci{0.012}{0.095} & prereg.\ \textbf{undecided} & 1.9\% \\
+\midrule
+Maintainer habits (1-line count) & 0.644 & +0.139 \ci{0.075}{0.208} & descriptive baseline & 2.8\% \\
+\midrule
+\emph{Exploratory:} \texttt{Footing+EM} & \emph{0.699} & \emph{+0.194 \ci{0.166}{0.220}} & \emph{+0.055 \ci{0.010}{0.102} vs maint.} & \emph{9.2\%} \\
+\emph{Exploratory:} \texttt{Footing+EM+Maint} & \emph{0.728} & \emph{+0.224 \ci{0.188}{0.256}} & \emph{+0.084 \ci{0.056}{0.113} vs maint.} & \emph{7.8\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Four of the five single methods cleared popularity (Table~\ref{tab:later}), yet \textbf{no single method clearly beat a one-line maintainer-habit baseline} ($A=0.644$; embeddings (EM) lead by only $0.013$ \ci{-0.037}{0.070}, Footing by $0.004$ \ci{-0.081}{0.077}). Against whole-archive controls, section habits ($+0.333$) and maintainer habits ($+0.363$) beat every single method. Across the full $\sim 31,665$-package archive, even the strongest ranking method (Footing) placed only \textbf{10.4\%} of registered new needs in its top 10, with precision of 4.13\% at rank~1 and 1.75\% at rank~10, which is why Footing waits for a request.
+
+\subsection{Exploratory Public Prose Replication: English Wikipedia}
+\label{sec:wiki}
+
+To see whether the same leaks appear in public, human-authored prose, Experiment~7 applies the same matched L0$\to$L3 hiding pipeline to a SHA-256-pinned English Wikipedia snapshot (CC~BY-SA~4.0, digest \texttt{be4145251f08}) of 1,398 articles and 3,131 undirected body wikilinks across six domains (median degree 2.0; \emph{See also} and \emph{References} sections left out). The 2,000 exact L3 matched pairs (645 losing zero text) pass both leak checks: zero remaining counterpart names and gap-classifier AUC 0.5086 \ci{0.4770}{0.5403}.
+
+\begin{table}[htbp]
+\centering
+\caption{Exploratory public human-authored prose replication on English Wikipedia (1,398 articles, 6 domains, 2,000 L3 matched pairs, SHA-256 \texttt{be4145251f08}).}
+\label{tab:wiki}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\linewidth}{@{}lcccY@{}}
+\toprule
+Metric / Method & L0 (raw) & L3 (matched) & L3 no-loss ($n=645$) & Comparison with \texttt{visionGraph} \\
+\midrule
+NL (uniform random) & 0.9134 & --- & --- & Stronger degree bias (vs 0.8710) \\
+NL (degree-matched) & 0.5243 & 0.5279 & 0.5307 & Degree bias controlled \\
+SN (shared neighbours) & 0.6400 & 0.6400 & 0.6417 & Lower on sparser graph (med.\ deg.\ 2 vs 11) \\
+KW (BM25 keywords) & 0.8184 & 0.6586 & 0.6850 & Larger drop, L0 to L3: $-0.1598$ (vs $-0.0792$) \\
+TS (TF--IDF cosine) & 0.7629 & 0.7271 & 0.7368 & Drop, L0 to L3: $-0.0358$ (vs $-0.0284$) \\
+\midrule
+\texttt{SN+KW} / \texttt{SN+KW+TS} & --- & 0.7000 / 0.7341 & --- & Linked $\rho(\text{SN},\text{KW})=0.0637$ (0.1615 all); \texttt{SN+KW} trails TS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:wiki} shows the same directions on human-authored prose: pre-hiding body naming is even higher (69.3\% vs 40.9\%), KW falls by $0.1598$ from L0 to L3, and uniform random negatives lift NL to 0.9134. On this sparser subgraph (median degree 2.0), SN trails TS ($0.6400$ vs $0.7271$), and equal-weight \texttt{SN+KW} ($0.7000$) trails TS by $-0.0271$ \ci{-0.0416}{-0.0116}.
+
+\subsection{Residual Unnamed Wording Beneath Surface Stripping}
+\label{sec:gap4}
+
+Even when neither page names the other, prose can still paraphrase or define a linked concept. To measure this without sending unreleased pages to an outside service, we ran a blinded audit with two models (\texttt{muse-glimmer-1.5-30b} and \texttt{qwen4-35b-a3b-shale}, both run locally, \texttt{temperature=0}, non-thinking) after both had sorted 40 synthetic cases without error (20 with a planted paraphrase, 20 without). On 100 randomly sampled ``no-text-lost'' matched pairs from \texttt{coanalysis-1} (200 items, 91.0\% inter-model agreement), both models flagged an unnamed paraphrase in 56\% of linked pairs versus 10\% of matched unlinked pairs, and KW stands at 0.9232 on the flagged items. Some signal remains without it: on the 29 pairs where \emph{neither} model detects any unnamed allusion, a small sample chosen after the fact, KW drops from 0.8329 to 0.6891 and TS from 0.7612 to 0.6587, while SN is at 0.7687, ahead of both text methods. No person checked these judgements.
+
+% ==============================================================================
+\section{The Serving Gap: AUC Need Not Order the Served Lists}
+\label{sec:serving}
+
+Shared neighbours (SN, 0.8107), keyword search (KW, 0.7999) and text similarity (TS, 0.7962) score almost alike on \texttt{coanalysis-1}, so it is natural to fuse them, and our exploratory analysis made fusion look promising. We then counted what served lists find, on two corpora. By the \textbf{serving gap} we mean a disagreement between balanced-pair AUC and the finds at serving depth about which method is better. Before the public rerun we used the name only for a fused list with a better AUC and fewer finds; we widened it after seeing the result. That case was clear on the private corpus, and the rerun did not clearly reproduce it. In each test only \texttt{SN+KW} at 1,000 places was under test; every other comparison of lists here is descriptive.
+
+\subsection{Signal Divergence and Balanced-Pool Fusion}
+\label{sec:ortho}
+
+Rank correlation between SN and KW is $\rho = 0.0403$ across the 10,000 linked pairs, $0.2907$ across the 10,000 unlinked pairs, and $0.4049$ across all 20,000 items (partly because SN rises with degree, $\rho=0.6635$, while KW falls, $-0.1574$). Where SN does not win, KW or TS wins 87.2\%, slightly \emph{below} their 93.6\% rate across all pairs, so the text methods are not especially good where SN fails.
+
+Averaging within-run percentile ranks on the balanced 20,000-pair pool raised global $A$ (exploratory; intervals not adjusted for the four tries): \texttt{SN+KW} reached 0.8708 ($+0.0601$ \ci{0.0524}{0.0685} over SN), followed by \texttt{SN+KW+TS} (0.8696), \texttt{SN+TS} (0.8444), and \texttt{KW+TS} (0.8364). One warning sign was already there: in the first 50, 100, and 500 places, no fused combination beat KW alone (0.98/0.97/0.976 for \texttt{SN+KW} vs 1.00/1.00/0.976 for KW). But a real tool serves the top of \emph{millions} of mostly unlinked pairs, so we tested that directly.
+
+\subsection{The Private Corpus (\texttt{coanalysis-fusion-1}): A Quarter Fewer Finds}
+\label{sec:fusion-test}
+
+We ran \texttt{coanalysis-fusion-1} once, on 1 January 2027, as a \emph{development test: rules written before the run, not a preregistered study}. \texttt{SN+KW} was under test because it was the best of the four fusions by overall ranking. Using the same public-tagged pages as \texttt{coanalysis-1} but a fresh draw of 18,040 hidden links across 20 rounds---strictly excluding every pair scored in \texttt{coanalysis-1}---each method ranked a full-graph candidate pool of at least 3,662,325 pairs per round, and we counted hidden links recovered in the served first 1,000 places (Table~\ref{tab:fusiontest}). The decision rule asked whether equal-weight \texttt{SN+KW} found at least 20\% more hidden links than its best single component.\footnote{Before the run the owner had made this claim easier to meet, asking for an estimated gain of a fifth and not for proof of one; fusion fell short of either version.}
+
+\begin{table}[htbp]
+\centering
+\caption{Served lists on both corpora, each in a development test: rules written before the run, not a preregistered study. Finds are hidden links, as totals over 20 rounds, so out of 20,000 and 2,000 served places. \texttt{visionGraph}: 18,040 hidden links, $\ge 3,662,325$ candidate pairs ranked per round. Wikipedia: 16,286 and $\ge 3,726,300$. Only \texttt{SN+KW} at 1,000 places was under test in each. $A$ is measured on 20,000 matched pairs; $<5$ is a count of 1 to 4, as the report prints it.}
+\label{tab:fusiontest}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \multicolumn{3}{c}{\texttt{visionGraph} (private)} & \multicolumn{3}{c}{Wikipedia, 11,823 articles (public)} \\
+Served list & $A$ & First 1,000 & First 100 & $A$ & First 1,000 & First 100 \\
+\midrule
+SN (shared neighbours) & 0.8067 & 870 & 133 & 0.7173 & 494 & 44 \\
+KW (BM25 keywords) & 0.7998 & 222 & 25 & 0.6820 & 220 & 17 \\
+TS (TF--IDF cosine) & 0.7953 & 257 & 25 & 0.7401 & 439 & 26 \\
+NL (degree product) & 0.5019 & 29 & 0 & 0.5010 & 27 & $<5$ \\
+\midrule
+\texttt{SN+KW} (under test at 1,000) & 0.8690 & 654 & 109 & 0.7456 & 447 & 82 \\
+\texttt{SN+TS} & 0.8437 & 734 & 98 & 0.7535 & 554 & 87 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{The fused list was worse.} Over the 20 rounds \texttt{SN+KW} recovered 654 hidden links in the first 1,000 places against 870 for SN alone---a ratio of \textbf{0.75} (95\% interval 0.65 to 0.86), earning the label \emph{``worse than its best part''}. \texttt{SN+TS} likewise trailed SN. Yet \texttt{SN+KW} again led SN on balanced pairs, by $+0.0624$ \ci{0.0560}{0.0690} ($0.8690$ vs $0.8067$). Both lists are mostly other pairs: SN's finds fill about 4\% of the places it served. That does not make the rest wrong: they may only be unrecorded.
+
+Three further measurements bear on this; none establishes the cause:
+\begin{enumerate}
+\item \textbf{SN and KW differ at the top:} KW finds barely a quarter as many hidden links as SN in the first 1,000 places. Averaging ranks may therefore push some of SN's finds down the list; we did not test this.
+\item \textbf{The real words beat shuffled ones, yet the fused list still trails SN:} With KW scores shuffled among pairs of equal SN and similar degree, the fused list finds a mean of 425.6; the real one finds 1.54$\times$ as many (1.37 to 1.72), which suggests that the words add something. Part of that may still be degree, which the control matches only within a factor of two: in synthetic vaults whose links ignore text, KW's negative correlation with degree was enough to lift fused top-100 counts.
+\item \textbf{Where the loss sits:} On the 7,334 hidden links that lost no text the lists were level (129 vs 123 for SN); the loss sits among links that lost text (525 vs 747). Why was not tested. Hiding also removes the text that names the other page, which may lower KW mainly for hidden pairs; by how much was not measured, so the result holds under this test's way of hiding. Hiding does not by itself make fusion lose: in a synthetic vault with a planted gain, fusion still won among links that lost text (313 vs 243).
+\end{enumerate}
+
+Fusion is therefore not adopted, and the kit keeps serving the lists of the single methods. A Debian experiment used a different method: it alternated the lists of Footing and embeddings for each package and did not average ranks. Its top-10 recall was 9.2\% against 10.4\% for Footing alone (Table~\ref{tab:later}), which is no support either way for rank fusion of served lists.
+
+\subsection{A Public Rerun (\texttt{coanalysis-fusion-public-1}): Undecided}
+\label{sec:public-rerun}
+
+Nobody else can rerun that test, so we ran it again, once, on a public corpus: 11,823 English Wikipedia articles in six fields as of 31 December 2026, with 91,968 linked pairs, chosen by a rule committed before any of them was fetched. This is another, larger sample than the 1,398 articles of Section~\ref{sec:wiki}, though some articles are surely in both. Those who ran it knew the private result. The converter had been tried on another field without making any list, and the list length and number of rounds followed a rule that we set before the corpus was measured but first committed together with its sizes.
+
+By the outcome table fixed before the run, the result is \textbf{undecided}. \texttt{SN+KW} again had a better $A$ than SN (by $0.028$ \ci{0.022}{0.035}) and again found fewer hidden links in the first 1,000 places (447 vs 494), but the ratio, 0.91 \ci{0.77}{1.07}, is not clear of 1. The clear loss was not reproduced, and a smaller one is not ruled out. Two results point the other way. In the first 100 places \texttt{SN+KW} found more than SN (82 vs 44, ratio 1.86 \ci{1.22}{3.03}), where on \texttt{visionGraph} it had found fewer, though not clearly (109 vs 133, 0.82 \ci{0.58}{1.16}). And \texttt{SN+TS} had both the best $A$ and the most finds at 1,000 (554, or 1.12 times SN's \ci{1.00}{1.26}), where on \texttt{visionGraph} it had trailed SN. That fusion makes a served list worse is thus a finding on one private corpus, not a general one.
+
+Descriptively, \textbf{balanced-pair AUC and finds at 1,000 did not give the same order on either corpus.} On Wikipedia they differ on two of the ten pairs among SN, KW, TS and the two fusions, and neither is clear of chance: \texttt{SN+KW} against SN, and TS, which had the best $A$ of the single methods, against SN, which found more (439 vs 494, ratio 0.89 \ci{0.75}{1.07}, computed afterwards from the published finds). They agree on the best and the worst list. Nor does AUC show the size of a difference: on \texttt{visionGraph} a near tie on $A$ between SN and KW hid an almost fourfold difference in finds. All this holds for this way of hiding, which takes out the text that names the other article and so can weaken KW and TS, and their fusions, but not SN. Real words again beat shuffled ones (1.80 times as many finds \ci{1.59}{2.02}). Every hidden link lost text here, as a Wikipedia link is itself a mention, so there is no split by lost text.
+
+% ==============================================================================
+\section{Auditing Language-Model Judges}
+\label{sec:llm}
+
+We looked at how language models judge links from keyword search (KW), text similarity (TS), shared neighbours (SN) and number of links (NL) on \texttt{visionGraph} (preregistered screen \texttt{coanalysis-model-screen-1}) and, as a separate exercise, on public Debian (exploratory local audit, Experiment~3A). Table~\ref{tab:llm} summarises both. For the first: \screenlabel{}
+
+\begin{table}[htbp]
+\centering
+\caption{\screenlabel{} Top: preregistered screen on \texttt{visionGraph} (Opus~5.6 \& Sonnet~5.6, top 100 pairs per arm + 60 known links). Bottom: exploratory local audit on public Debian 12$\to$13 (80 pairs per arm, Wilson 95\% intervals on consensus).}
+\label{tab:llm}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabularx}{\linewidth}{@{}Ycccc@{}}
+\toprule
+\multicolumn{5}{l}{\textbf{A. \texttt{visionGraph} registered directional screen (\texttt{coanalysis-model-screen-1}; no human raters)}} \\
+Arm ($n$) & Both: full text & Both: titles only & Text lost vs none & Within-dom. \\
+\midrule
+KW (100) & 87\% & 83\% & 91\% vs 82\% & 80\% \\
+TS (100) & 69\% & 70\% & 94\% vs 55\% & 89\% \\
+SN (100) & 45\% & 53\% & 60\% vs 35\% & 87\% \\
+Known recorded links (60) & 50\% (30/60) & 62\% (37/60) & 47\% vs 54\% & 58\% \\
+Random / NL (100 each) & 4\% / 1\% & 3\% / 8\% & 3\% vs 6\% / 5\% vs 0\% & 58\% / 8\% \\
+\midrule
+\multicolumn{5}{l}{\textbf{B. Public Debian 12$\to$13 cross-family local audit (Exp.~3A; Muse~30B vs Shale~35B, $n=80$/arm)}} \\
+Debian 12$\to$13 arm & Full: Muse / Shale & Full: Both YES & Names: Muse / Shale & Names: Both YES \\
+\midrule
+Future true dependencies & 85.0\% / 40.0\% & 38.8\% \ci{28.8}{49.7} & 90.0\% / 67.5\% & 63.8\% \ci{52.8}{73.4} \\
+Matched controls & 15.0\% / 7.5\% & 3.8\% \ci{1.3}{10.5} & 35.0\% / 18.8\% & 15.0\% \ci{8.8}{24.4} \\
+Top embedding FPs (\texttt{em\_fp}) & 25.0\% / 15.0\% & 10.0\% \ci{5.2}{18.5} & 52.5\% / 32.5\% & 26.3\% \ci{17.9}{36.8} \\
+Top Footing FPs (\texttt{foot\_fp}) & 23.8\% / 12.5\% & 11.3\% \ci{6.0}{20.0} & 45.0\% / 22.5\% & 17.5\% \ci{10.7}{27.3} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Four observations limit what such rates mean. For \texttt{visionGraph}: \screenlabel{}
+\begin{enumerate}
+\item \textbf{Text-similar pairs were accepted more often than recorded links:} On \texttt{visionGraph}, both models passed swap-consistency gates (97--98\% agreement) yet accepted 87\% of KW and 69\% of TS unlinked pairs versus only 50\% (30/60) of known recorded links. Because KW and TS select pairs by textual overlap, a liking for similar prose would give this order whatever the pairs are worth.
+\item \textbf{Titles alone gave similar rates:} Removing page bodies on \texttt{visionGraph} left the KW and TS rates almost unchanged and raised that of known links (KW 83\% vs 87\%; TS 70\% vs 69\%; known links 62\% vs 50\%). On public Debian, removing package descriptions raised acceptance in every arm; Muse then accepted 52.5\% of embedding false positives (26.3\% consensus; e.g., \texttt{osdlyrics}$\to$\texttt{libmpdclient}, \texttt{horizon}$\to$\texttt{python-troveclient}).
+\item \textbf{Near-disjoint top-100 lists:} Despite near-identical recovery AUCs, the served top-100 queues barely overlapped ($\text{SN}\cap\text{KW}=0$, $\text{SN}\cap\text{TS}<5$, $\text{KW}\cap\text{TS}=6$). So SN and KW compare in three ways: nearly tied on balanced pairs, SN ahead almost fourfold in served finds (870 vs 222), and KW ahead almost twofold in acceptance by the models (87\% vs 45\%). Neither AUC nor such a screen can stand in for a count at serving depth.
+\item \textbf{Large cross-family calibration spread:} On identical Debian prompts and true future dependencies, Muse accepted \textbf{85.0\%} while Shale accepted \textbf{40.0\%} (45-point spread; 75.9\% raw agreement over all 320 pairs; decoy consensus counts 8/80 and 9/80 vs 3/80 controls overlap in 95\% intervals). Such rates are not portable thresholds, and not a review by people.
+\end{enumerate}
+
+% ==============================================================================
+\section{Limitations and Conclusion}
+\label{sec:roadmap}
+
+\subsection{Limitations}
+\label{sec:limits}
+
+\begin{enumerate}
+\item \textbf{No person has judged any served question.} A study with people would be needed to claim that the feature, its marks, or its blind-first review helps anyone find or judge links; none is being prepared at the time of writing.
+\item \textbf{Unreleased primary corpus:} \texttt{visionGraph} is the public-tagged subset of one owner's notes, much of it written with tools. The snapshot, page names, pair lists and model answers are not released, so third parties cannot rerun \texttt{coanalysis-1} or \texttt{coanalysis-fusion-1}. The public rerun of the fusion test can be repeated by anyone: its rules, code, list of article revisions and scripts are in the repository (\nolinkurl{crates/coanalysis/results/coanalysis-fusion-public-1/}). It is one more corpus, not a general answer, and it did not clearly reproduce the private loss. The smaller Wikipedia study, which is exploratory, points the same way on leakage. The Debian protocol and freeze record are not public, so its preregistration cannot be checked from outside.
+\item \textbf{One informal try in a headset, nothing measured:} On 1 January 2027 the owner tried the feature once in a worn headset, on made-up pages and questions, and reported that it worked as designed. Nothing was measured or recorded, no checklist was followed, and no real page or question was shown. Otherwise the Godot client is tested only by automated tests and under software GL. The frame timing (Table~\ref{tab:frametime}) ran separately, on a real headset that nobody wore: it lay still, mostly in standby, and showed a made-up scene with no server connection. It was one session on one machine, does not rule out a small effect on missed frames, and says nothing about head movement, comfort, legibility, controllers, or whether the feature helps anyone.
+\end{enumerate}
+
+\subsection{Conclusion}
+\label{sec:conclusion}
+
+Balanced-pair AUC was not a safe guide to a served list. On the private corpus, fusing shared neighbours with keyword search raised it by $+0.0624$, yet the fused top-1,000 lists held 25\% fewer hidden links (654 vs 870), and a near tie on AUC between shared neighbours and keyword search hid an almost fourfold difference in finds. A public rerun on Wikipedia did not clearly reproduce that loss (0.91 \ci{0.77}{1.07}), and another fusion was best there on both measures; AUC and finds again gave different orders, but no such difference was clear of chance. Both were development tests, with rules written before the run, not preregistered studies. Methods that suggest links should be evaluated at the depth an analyst inspects.
+
+VisionClaw's containment lets an analyst open, discuss and discard a possible link without changing the graph. On a copy of the live graph, a hundred new links changed the two-hop neighbourhood of 15\% to 20\% of pages when a method had scored them highest and 26\% on average when random. Correct links would do so too: the case for containment is that nobody has yet checked which these are.
+
+On \texttt{visionGraph} 54.3\% of recorded links were derivable from others and had to be set aside, and there and on Wikipedia degree and naming inflated scores; unnamed paraphrase remains. Simple methods still recovered recorded links, though on Debian none clearly beat a maintainer-habit baseline. We make no claim of discovery, which would need review by people.
+
+\paragraph{Code and artefacts.} The source, PDF, figures and many aggregate receipts of this preprint are at \url{https://github.com/DreamLab-AI/VisionClaw/tree/main/docs/research/questions-outside-the-graph}. The folder holds no scripts. The code, protocols, freeze records and counts-only results of the \texttt{visionGraph} tests, and the public rerun, are in the same repository, under \texttt{crates/coanalysis}. The Debian protocol, freeze record and full report are not public, and the \texttt{visionGraph} pages are not released.
+
+\begin{thebibliography}{99}
+\footnotesize
+\setlength{\itemsep}{0pt}
+\setlength{\parskip}{0pt}
+\bibitem{pirolli2005} Pirolli, P.\ and Card, S.\ The sensemaking process and leverage points for analyst technology as identified through cognitive task analysis. \emph{Proc.\ International Conference on Intelligence Analysis}, Vol.~5, pp.~2--4, 2005.
+\bibitem{horvitz1999} Horvitz, E.\ Principles of mixed-initiative user interfaces. \emph{Proc.\ ACM CHI 1999}, pp.~159--166. \href{https://doi.org/10.1145/302979.303030}{\nolinkurl{doi:10.1145/302979.303030}}.
+\bibitem{bucinca2021} Bu\c{c}inca, Z., Malaya, M.\,B.\ and Gajos, K.\,Z.\ To trust or to think: cognitive forcing functions can reduce overreliance on AI in AI-assisted decision-making. \emph{Proc.\ ACM Hum.-Comput.\ Interact.} 5(CSCW1), Article 188, 2021. \href{https://doi.org/10.1145/3449287}{\nolinkurl{doi:10.1145/3449287}}.
+\bibitem{ens2021} Ens, B., Bach, B., Cordeil, M., Engelke, U., et al.\ Grand challenges in immersive analytics. \emph{Proc.\ ACM CHI 2021}, Article 459, pp.~1--17. \href{https://doi.org/10.1145/3411764.3446866}{\nolinkurl{doi:10.1145/3411764.3446866}}.
+\bibitem{kotlarek2020} Kotlarek, J., Kwon, O.-H., Ma, K.-L., Eades, P., Kerren, A., Klein, K.\ and Schreiber, F.\ A study of mental maps in immersive network visualization. \emph{IEEE PacificVis 2020}, pp.~1--10. \href{https://doi.org/10.1109/PacificVis48177.2020.4722}{\nolinkurl{doi:10.1109/PacificVis48177.2020.4722}}.
+\bibitem{fabrikant2004} Fabrikant, S.\,I., Montello, D.\,R., Ruocco, M.\ and Middleton, R.\,S.\ The distance--similarity metaphor in network-display spatializations. \emph{Cartography and Geographic Information Science} 31(4):237--252, 2004. \href{https://doi.org/10.1559/1523040042742402}{\nolinkurl{doi:10.1559/1523040042742402}}.
+\bibitem{fabrikant2014} Fabrikant, S.\,I., Maggi, S.\ and Montello, D.\,R.\ 3D network spatialization: does it add depth to 2D representations of semantic proximity? \emph{GIScience 2014}, LNCS 8728, pp.~34--47. \href{https://doi.org/10.1007/978-3-319-11593-1_3}{\nolinkurl{doi:10.1007/978-3-319-11593-1_3}}.
+\bibitem{jacomy2014} Jacomy, M., Venturini, T., Heymann, S.\ and Bastian, M.\ ForceAtlas2, a continuous graph layout algorithm for handy network visualization designed for the Gephi software. \emph{PLOS ONE} 9(6):e98679, 2014. \href{https://doi.org/10.1371/journal.pone.0098679}{\nolinkurl{doi:10.1371/journal.pone.0098679}}.
+\bibitem{noack2009} Noack, A.\ Modularity clustering is force-directed layout. \emph{Physical Review E} 79:026102, 2009. \href{https://doi.org/10.1103/PhysRevE.79.026102}{\nolinkurl{doi:10.1103/PhysRevE.79.026102}}.
+\bibitem{robertson2009} Robertson, S.\,E.\ and Zaragoza, H.\ The probabilistic relevance framework: BM25 and beyond. \emph{Foundations and Trends in Information Retrieval} 3(4):333--389, 2009. \href{https://doi.org/10.1561/1500000019}{\nolinkurl{doi:10.1561/1500000019}}.
+\bibitem{salton1988} Salton, G.\ and Buckley, C.\ Term-weighting approaches in automatic text retrieval. \emph{Information Processing \& Management} 24(5):513--523, 1988. \href{https://doi.org/10.1016/0306-4573(88)90021-0}{\nolinkurl{doi:10.1016/0306-4573(88)90021-0}}.
+\bibitem{libennowell2007} Liben-Nowell, D.\ and Kleinberg, J.\ The link-prediction problem for social networks. \emph{JASIST} 58(7):1019--1031, 2007. \href{https://doi.org/10.1002/asi.20591}{\nolinkurl{doi:10.1002/asi.20591}}.
+\bibitem{aiyappa} Aiyappa, R., Wang, X., Kim, M., Seckin, O.\,C., Ahn, Y.-Y.\ and Kojaku, S.\ Implicit degree bias in the link prediction task. \emph{ICML 2025}, PMLR 267:874--908. arXiv:2405.14985.
+\bibitem{li} Li, J., et al.\ Evaluating graph neural networks for link prediction: current pitfalls and new benchmarking. \emph{NeurIPS 2023 Datasets and Benchmarks}. arXiv:2306.10453.
+\bibitem{yang} Yang, Y., Lichtenwalter, R.\,N.\ and Chawla, N.\,V.\ Evaluating link prediction methods. \emph{Knowledge and Information Systems} 45:751--782, 2015. \href{https://doi.org/10.1007/s10115-014-0789-0}{\nolinkurl{doi:10.1007/s10115-014-0789-0}}.
+\bibitem{bi} Bi, Y., Jiao, X., Lee, Y.-L.\ and Zhou, T.\ Inconsistency among evaluation metrics in link prediction. \emph{PNAS Nexus} 3(11):pgae498, 2024. \href{https://doi.org/10.1093/pnasnexus/pgae498}{\nolinkurl{doi:10.1093/pnasnexus/pgae498}}.
+\bibitem{akrami} Akrami, F., et al.\ Realistic re-evaluation of knowledge graph completion methods: an experimental study. \emph{SIGMOD 2020}, pp.~1995--2010. \href{https://doi.org/10.1145/3318464.3380599}{\nolinkurl{doi:10.1145/3318464.3380599}}.
+\bibitem{zhu} Zhu, Z., et al.\ Pitfalls in link prediction with graph neural networks: understanding the impact of target-link inclusion and better practices. \emph{WSDM 2024}, pp.~994--1002. \href{https://doi.org/10.1145/3616855.3635786}{\nolinkurl{doi:10.1145/3616855.3635786}}.
+\bibitem{zhou} Zhou, et al.\ ARTKGC: leakage-controlled multimodal knowledge graph completion for artwork explanation. \emph{Findings of EMNLP 2026}, pp.~49291--49309. \url{https://aclanthology.org/2026.findings-emnlp.2299/}.
+\bibitem{broscheit} Broscheit, S., Gashteovski, K., Wang, Y.\ and Gemulla, R.\ Can we predict new facts with open knowledge graph embeddings? A benchmark for open link prediction. \emph{ACL 2020}, pp.~2296--2308. \href{https://doi.org/10.18653/v1/2020.acl-main.209}{\nolinkurl{doi:10.18653/v1/2020.acl-main.209}}.
+\bibitem{gerlach} Gerlach, M., et al.\ Multilingual entity linking system for Wikipedia with a machine-in-the-loop approach. \emph{CIKM 2021}, pp.~3818--3827. \href{https://doi.org/10.1145/3459637.3481939}{\nolinkurl{doi:10.1145/3459637.3481939}}.
+\bibitem{das} Das, D., Zhang, J.\ and Tram\`er, F.\ Blind baselines beat membership inference attacks for foundation models. \emph{IEEE Security and Privacy Workshops 2025}, pp.~118--125. \href{https://doi.org/10.1109/SPW67851.2025.00016}{\nolinkurl{doi:10.1109/SPW67851.2025.00016}}.
+\bibitem{fosdick} Fosdick, B.\,K., Larremore, D.\,B., Nishimura, J.\ and Ugander, J.\ Configuring random graph models with fixed degree sequences. \emph{SIAM Review} 60:315--355, 2018. \href{https://doi.org/10.1137/16M1087175}{\nolinkurl{doi:10.1137/16M1087175}}.
+\bibitem{dutta} Dutta, U., Fosdick, B.\,K.\ and Clauset, A.\ Sampling random graphs with specified degree sequences. \emph{Journal of Computational and Graphical Statistics} 34:934--947, 2025. \href{https://doi.org/10.1080/10618600.2024.2418817}{\nolinkurl{doi:10.1080/10618600.2024.2418817}}.
+\bibitem{almendra} Almendra-Hern\'andez, F., De Loera, J.\,A.\ and Petrovi\'c, S.\ Irreducible Markov chains on spaces of graphs with fixed degree-color sequences. arXiv:2402.09568.
+\bibitem{gueyap} Gueyap Kounga, R.\ Nonseparable dyadic regression. arXiv:2310.12825.
+\bibitem{hounyo} Hounyo, U., Lin, K.\ and Song, K.\ Specification testing for dyadic regression models. arXiv:2607.26366.
+\bibitem{owen} Owen, A.\,B.\ The pigeonhole bootstrap. \emph{Annals of Applied Statistics} 1:386--411, 2007. \href{https://doi.org/10.1214/07-AOAS122}{\nolinkurl{doi:10.1214/07-AOAS122}}.
+\bibitem{west} West, R., Paranjape, A.\ and Leskovec, J.\ Mining missing hyperlinks from human navigation traces. \emph{WWW 2015}, pp.~1242--1252. \href{https://doi.org/10.1145/2736277.2741666}{\nolinkurl{doi:10.1145/2736277.2741666}}.
+\bibitem{ohare} O'Hare, J.\,J.\ The Copy Ceiling: an input-exposure control for ontology-grounded generation over curated corpora. arXiv:2609.24885, 2026.
+\bibitem{ohare_owned} O'Hare, J.\,J.\ Owned edits to a shared decision rule: learning private exceptions as typed, gated, withdrawable weight edits. Working paper, DreamLab AI Consulting Ltd, November 2026.
+\bibitem{ohare_pool} O'Hare, J.\,J.\ The pool is not the payload: measuring sparse security interventions in language-model weight space. Working paper, DreamLab AI Consulting Ltd, December 2026.
+\bibitem{adr2174} VisionClaw ADR-2174 and \texttt{crates/relational-field/PREREGISTRATION.md} (negative result, November 2026).
+\end{thebibliography}
+
+\end{document}

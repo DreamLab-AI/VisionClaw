@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 80136be447c316b39b52009794eec32d08395e94
+verified_commit: ea6608948113996169b20340714545008cf8325d
 verified_paths: [crates/visionclaw-candidate/src, src/adapters/sqlite_candidate_repository.rs, src/services/candidate_erasure.rs, src/services/candidate_sight.rs, src/services/candidate_passages.rs, src/services/github_sync_service.rs, scripts/backup-sqlite.sh]
 relates: [ADR-2021, ADR-2040, ADR-2069, ADR-2113, ADR-2114, ADR-2269, ADR-2275, ADR-2276, ADR-2279, ADR-2281]
 owner: jjohare
@@ -15,7 +15,7 @@ review_trigger: "A new kind of candidate, a change to page identity, private or 
 repo: visionclaw
 domain: DATA-authority-erasure
 evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Only synthetic bundles can be loaded; no store with real candidates has been erased or restored."
+acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Only synthetic bundles can be loaded unless the owner's trial of ADR-2275 is switched on; no store with real candidates has been erased or restored."
 ---
 
 # ADR-2280 — Candidates have their own store, identifier and erasure
@@ -51,10 +51,10 @@ change nothing, keep no text and must vanish with their pages. The share store (
    words of a claim are put into NFC, then lower case, then single spaces, and not normalised again. Page names are not
    normalised. `unstated` is allowed only for (c) and (e); a plain wikilink is `explicit_link`.
 
-   **Which relations are symmetric is a judgement that awaits the owner's confirmation.** The corpus vocabulary marks none
+   **Which relations are symmetric: confirmed by the owner on 31 December 2026, as built.** The corpus vocabulary marks none
    (ADR-2126), so the shared crate keeps a list (`SYMMETRIC_RELATIONS`, `crates/visionclaw-candidate/src/question.rs`):
    `same-as`, `disjoint-with`, `related-to` and `contrasts-with`. The first three rest on OWL and SKOS; the last has no
-   published semantics behind it. Neither a method nor a bundle can choose otherwise. Changing the list changes the id of
+   published semantics behind it and rests on the owner's decision. Neither a method nor a bundle can choose otherwise. Changing the list changes the id of
    every question about that relation whose ends are not already in byte order.
 
    A question that is stored says for itself whether its relation was taken as symmetric, and is read by that. The list
@@ -84,8 +84,8 @@ change nothing, keep no text and must vanish with their pages. The share store (
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
    out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
    sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is
-   done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), and
-   none while a sync runs.
+   done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), unless the
+   owner's trial is switched on (ADR-2275), and none while a sync runs.
 
    **Known limit.** A web address and the short machine names (generation, method, version) are checked for their form
    only. An address may have 2,048 visible ASCII characters and a machine name 128 without a space, so either could still
@@ -188,3 +188,45 @@ run, in host mode on made-up data.
 Read again at `80136be44` on 30 December 2026: no file in `verified_paths` changed. `visionclaw-backup` now names the `.<stamp>.partial` folder of a killed run at
 each later run that it publishes, in one list with the others that its rotation passes over, so "which it does not name either" above was true of
 `e63fbeac3` only. It still removes no such folder, and a copy of the candidates in it stays until someone deletes it. Points 11 and 12 hold as before.
+
+Read again at `ea6608948` on 31 December 2026: of the files in `verified_paths` only `candidate_passages.rs` changed. **An incomplete listing is
+kept for a moment, not for 30 s.** On the owner's workstation two checks of `scripts/co-analysis-acceptance.sh` failed in each of two runs. While
+a folder is locked, a vault on disk lists nothing under the whole base path that the folder is in. A request made then had that listing kept for
+30 s like any other. A page that a kept listing lacks is taken as not there without a new listing, and the end of a sync does not touch what is
+kept. So after the folder was open again and a sync had seen everything, each question still answered 404 and the list was empty until the 30 s were over.
+- **Why it was not seen before.** The script asks about 1 s after that sync. Where it had passed, the sync alone took 29.6 s, most of it
+  spent storing the inferred axioms anew, and the script asked after 31.7 s. With the same server and the script's files in memory the
+  sync took 27.6 s, and the same two checks failed. No card is involved: the script hides it from its server. So the cause was reproduced here
+  on fast storage; it is inferred for the workstation, whose sync times were not reported.
+- **Now** a request goes by a listing that may lack pages for 1 s, or for ten times as long as it took to make if that is longer, and never for more than 30 s. The
+  second is for a corpus on GitHub, which may cut every listing short. A complete listing is kept for 30 s as before, and a room, which looks
+  every second, has none made for this. Whether a listing may lack pages is told as a sync tells it, by the source's count.
+- **It cannot erase anything.** Erasure goes by the listing that a sync makes itself and by no kept one (point 9), and none of that changed: **an
+  incomplete listing removes nothing.** The count is shared, so a request's incomplete listing made at the same moment as a sync's can make
+  that sync take its own for incomplete. That was so before, can now happen more often, and errs on the safe side: until
+  the next sync, an erasure is put off, deleted pages stay in the graph, and a full sync does not clear the store.
+- **Independent review, 31 December 2026.** It found no route by which an incomplete listing, or a listing made by a request, can erase anything.
+  It made 40,000 listings as a sync does beside four other listers, while the folder was locked and opened: none was short but called complete.
+- **What it may cost on GitHub, calculated by that review and not measured**, for listings that are always incomplete and asked for without a
+  pause. The one-call tree listing takes about 1,640 calls an hour if it takes 0.2 s (before: at most 120). The folder-by-folder fallback takes
+  about 3,300 at 0.1 s a call while a listing takes under 3 s. Longer listings cost what they did before this change, which for a corpus of 100
+  folders or more can exceed the usual allowance of 5,000. These are examples and not a worst case.
+- **Known limit, of this change:** an incomplete listing that took 3 s or more to make can still hide what it lacks for up to 30 s.
+- **Known limit, older than this change:** a base path that is absent for a moment, because it is unmounted or replaced by a rename, counts as one
+  that is not mounted. If another base path has pages, the listing passes for complete and hides the absent one's pages for up to 30 s after it
+  is back. It erases nothing: that needs a page under every base path (point 9).
+
+The unit tests of this file, `tests/candidate_routes.rs`, `tests/candidate_erasure.rs` and `tests/an_incomplete_listing_removes_nothing.rs` were run. The
+script passed 148 of 148 in two ordinary runs and in two with its files in memory; in one of these the sync took 27.6 s, as where it had failed. A
+further ordinary run was stopped part way. The change has **not** been run on the workstation.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
+candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+**On the owner's workstation, 1 January 2027, at `424ca4c36`** (made-up data, no headset on; as reported by the session that ran it). The
+change has now been run there. `scripts/co-analysis-acceptance.sh` passed 171 of 171 in each of two runs; it had 148 checks at the commit run
+before and grew with pull request #255. The two checks that failed pass. The sync after the lock took 19.7 s and 20.2 s, under 30 s, so both runs
+exercise the change. `tests/an_incomplete_listing_removes_nothing.rs`, `tests/candidate_erasure.rs` and `tests/candidate_routes.rs` passed 56 of 56.
+In an extra run of the version before the change (`fbc163b54`), with the script changed only to ask every 2 s, the question came back 9 to 11 s
+after the sync answered, 29 to 31 s after the listing made while the folder was locked; 30 s is how long a listing was kept. With that wait all
+148 checks passed. So the cause is now confirmed by timing on the workstation, not inferred. Not run again: the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). Still not run: the time of a frame or of a layout step with and without a question shown, and any real headset.

@@ -8,7 +8,7 @@ activation_status: inactive
 supersedes: []
 superseded_by: []
 amends: [ADR-2033, ADR-2172]
-verified_commit: 243e213d845704ca68d904df760a15d51bf7c49a
+verified_commit: 4082487311e0f248745d6ca2abf920b2fcc66eb9
 verified_paths: [xr-client/scripts/graph_scene.gd, xr-client/scripts/hud.gd, xr-client/scripts/hud_decisions.gd, xr-client/scripts/xr_theme.gd, xr-client/rust/src/interaction.rs, xr-client/scenes/HUD.tscn, xr-client/scenes/RadialMenu.tscn]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first headset session with two people in one room; a change to the drag protocol
@@ -94,5 +94,6 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **2026-12-25, `3f1100cc0`.** The range of a ray is given to the picking instead of fixed at 30 m, and the grips' ends are metres of the room. What changes the shared graph, and when, is untouched; both grips still change the wearer's own view only. Names and flight follow the size of the room; both change only what the wearer sees.
 - **2026-12-25, `d238bd563`.** Decision 5 is refined as written there: the gap counts from when the question has been drawn. What takes two presses, and what forgets the first, is as before.
 - **2026-12-25, `6d39237a8`.** `graph_scene.gd`: two readers give the voice control the agents that this wearer was sent, and the one selected. `hud.gd`: the card of a spoken task is an overlay of the panel, and results from the forum join the list of cases. A result is decided by the same two presses as a case, and nothing is sent to the shared graph.
+- **2026-12-31, `408248731`.** `graph_scene.gd`: selecting a node, or letting it go, tells the page Find > Questions which page it stands for (ADR-2282, point 9). That stays in the headset: nothing is sent, and what changes the shared graph, and when, is untouched.
 
 **Earlier wording.** This entry replaced 30 sections on 2026-12-26; 24 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2263-a-headset-gesture-changes-the-shared-graph-only-when-meant.md`; a pointer elsewhere in this record to a re-verification means that text.

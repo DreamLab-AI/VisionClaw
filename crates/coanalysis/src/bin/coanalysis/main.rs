@@ -1,5 +1,8 @@
 //! The registered hidden-link run `coanalysis-1` (`PROTOCOL.md` section 12).
 
+mod fusion;
+mod screen;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -46,6 +49,12 @@ usage: coanalysis <command>
       the same name found before: with other kinds or another method the name is
       another, and the candidates under the earlier name stay until that name is
       loaded again or they are erased. The server does not say so when it loads.
+  screen <step>
+      The directional screen of missing links by language models
+      (PROTOCOL-MODEL-SCREEN.md). `coanalysis screen` alone lists the steps.
+  fusion <step>
+      The test of a fused list against its parts (PROTOCOL-FUSION.md, a draft).
+      `coanalysis fusion` alone lists the steps.
 
 The registered run, detached, from a clone that serves nothing else:
 
@@ -74,7 +83,12 @@ that name is loaded again or they are erased";
 type Failure = Box<dyn std::error::Error>;
 
 /// Options that take no value.
-const SWITCHES: [&str; 2] = ["--synthetic", "--i-know-this-is-the-real-corpus"];
+const SWITCHES: [&str; 4] = [
+    "--fresh",
+    "--synthetic",
+    "--i-know-this-is-the-real-corpus",
+    "--made-up",
+];
 
 /// `--name value` pairs and switches, each used once.
 struct Options(Vec<(String, String)>);
@@ -326,7 +340,12 @@ fn main() -> ExitCode {
         eprint!("{USAGE}");
         return ExitCode::from(2);
     };
-    match Options::parse(rest).and_then(|options| command(name, options)) {
+    let result = match name.as_str() {
+        "screen" => screen::command(rest),
+        "fusion" => fusion::command(rest),
+        _ => Options::parse(rest).and_then(|options| command(name, options)),
+    };
+    match result {
         Ok(code) => code,
         Err(error) => {
             eprintln!("coanalysis: {error}");

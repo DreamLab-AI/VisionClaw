@@ -171,8 +171,8 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - name: npm ci
         run: npm ci
-      # `npm run test` == `vitest run`. Vitest does not import the cargo-generated
-      # TypeScript types, so the suite runs without a Rust toolchain.
+      # `npm run test` == `vitest run`. The one generated types file it imports,
+      # candidates.ts, is committed, so no Rust toolchain is needed.
       - name: Vitest unit/component suite
         run: npm run test
 

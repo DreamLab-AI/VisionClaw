@@ -13,7 +13,7 @@
 //
 // Exit code 0 = every check passed, 1 = a check failed or a part was skipped, 2 = could not run.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -58,6 +58,12 @@ const same = (name, got, wanted) => {
   const [a, b] = [got, wanted].map((v) => JSON.stringify(v));
   return check(name, a === b, a === b ? '' : `got ${a?.slice(0, 400)}, wanted ${b?.slice(0, 400)}`);
 };
+/** The same for two lists of texts. If they differ, both are printed whole, one text to a line. */
+const sameTexts = (name, got, wanted) => {
+  const lines = (texts) => texts.map((text) => `\n        ${text}`).join('');
+  return check(name, JSON.stringify(got) === JSON.stringify(wanted),
+    `got ${got.length}:${lines(got)}\n      wanted ${wanted.length}:${lines(wanted)}`);
+};
 const skip = (name, why) => {
   rows.push({ part, name, result: 'SKIP', detail: why });
   console.log(`SKIP  [${part}] ${name}: ${why}`);
@@ -93,12 +99,19 @@ const write = (file, text) => {
 const frontmatter = (isPublic, title) => `---\ntype: Class\npublic: ${isPublic}\ntitle: ${title}\n---\n`;
 
 /** A bundle of the vault as it is now. The text is what gets sent: its digest is over these bytes. */
-function bundle(name) {
+function bundle(name, kind = 'open-chain') {
   const file = path.join(WORK, `${name}.json`);
-  offline('bundle', '--snapshot', VAULT, '--synthetic', '--method', 'KW', '--kind', 'open-chain',
+  offline('bundle', '--snapshot', VAULT, '--synthetic', '--method', 'KW', '--kind', kind,
     '--k', '40', '--seed', '1', '--out', file);
   const text = fs.readFileSync(file, 'utf8');
   return { file, text, ...JSON.parse(text).content };
+}
+
+/** The same bundle with the mark of the real corpus, and the digest that goes with it. */
+function asReal({ text }) {
+  const start = text.indexOf('"content":') + '"content":'.length;
+  const content = text.slice(start, text.lastIndexOf('}')).replace('"synthetic":true', '"synthetic":false');
+  return `{"digest":"${sha256(content)}","content":${content}}`;
 }
 
 const keyOf = ({ kind, pages }) => JSON.stringify([kind, pages]);
@@ -356,6 +369,8 @@ await step('3 development, flag on', async () => {
   const planted = runA.text.replace('"open-chain"', `"${CANARY}"`);
   const refused = await server.ask(admin, 'POST', RUNS, { body: planted });
   check('a bundle that was changed is refused without a quote', refused.status === 422 && !refused.text.includes(CANARY), refused.text);
+  const real = await server.ask(admin, 'POST', RUNS, { body: asReal(runA) });
+  same("one of the real corpus is refused without the owner's trial", [real.status, real.json()], [422, { error: 'bundle-not-synthetic' }]);
   const unsignedBody = await server.ask(admin, 'POST', RUNS, { body: runA.text, payload: false });
   same('one whose signature leaves the body out is refused', [unsignedBody.status, unsignedBody.json().error], [401, 'body-not-signed']);
   const loaded = await server.ask(admin, 'POST', RUNS, { body: runA.text });
@@ -523,7 +538,7 @@ await step('3 a question in a shared room', async () => {
   check('an Editor in the room is told which question is open', shown.editor.some((text) => text.includes(id)), shown.editor.join('\n'));
   check('and that it is not any more', !shown.editor.at(-1).includes('candidate'), shown.editor.at(-1));
   check('a viewer in the room hears of the people in it', without.outsider.some((text) => text.includes(ada.pubkey)));
-  same('and gets the same bytes with the question as without it', shown.outsider, without.outsider);
+  sameTexts('and gets the same bytes with the question as without it', shown.outsider, without.outsider);
   const { reply, headset, told } = shown.inside;
   same('a verdict given there says so', reply.json().verdicts.filter((v) => v.own).map((v) => v.inRoom), [true]);
   same('one from the headset too', headset.json().verdicts.filter((v) => v.own).map((v) => [v.revision, v.inRoom]), [[false, true], [true, true]]);
@@ -533,12 +548,116 @@ await step('3 a question in a shared room', async () => {
   same('and it can be erased', [(await server.ask(ada, 'DELETE', MINE)).status, (await read(ada, id)).json().view], [204, 'blind']);
 }, ['3 a paired headset']);
 
+/**
+ * The desktop's own panel as `who` has it, with `page` selected: what they did, each with what was sent before
+ * they did the next thing, and what was on the screen. The headset's requests are not looked at here: its Rust
+ * tests pin them (`xr-client/rust/src/candidates/tests.rs`).
+ */
+let panels = 0;
+async function panelOf(who, page, { narrowed, lists, readsOn = true }) {
+  panels += 1;
+  const [told, seen, log] = ['told', 'seen', 'log'].map((what) => path.join(WORK, `panel-${panels}-${what}`));
+  fs.writeFileSync(told, JSON.stringify({
+    origin: server.origin, person: Buffer.from(who.secret).toString('hex'), page, narrowed, lists, readsOn, seen,
+  }));
+  // Not in the way of the sockets of the room, which this process has to read meanwhile.
+  const out = fs.openSync(log, 'w');
+  const run = spawn(process.execPath, [path.join(CLIENT_DEPS, 'vitest/vitest.mjs'), 'run', 'src/features/co-analysis/__tests__/aboutPageLive.test.tsx'],
+    { cwd: path.join(ROOT, 'client'), stdio: ['ignore', out, out], env: { ...process.env, ABOUT_PAGE_LIVE: told } });
+  fs.closeSync(out);
+  const code = await new Promise((done) => { run.once('exit', done); run.once('error', done); });
+  if (code !== 0) throw new Error(`the panel of ${who.name}: ${fs.readFileSync(log, 'utf8').slice(-3000)}`);
+  return JSON.parse(fs.readFileSync(seen, 'utf8'));
+}
+
+await step('3 questions about the selected page', async () => {
+  const { nodes } = (await server.ask(owner, 'GET', '/api/graph/data')).json().data;
+  const pageOf = (node) => node.metadataId ?? node.metadata_id;
+  const all = await listAll(ada);
+  const about = (page) => all.filter((item) => item.question.pages.includes(page));
+  const asked = picked.main.question.pages[0];
+  // Not named by anything of any question, its passages and evidence included.
+  const everyWord = JSON.stringify([runA, latest].map((run) => run.candidates));
+  const quiet = pageOf(nodes.find((n) => Number(n.id) > 0 && pageOf(n) && vaultNames.includes(pageOf(n)) && !everyWord.includes(pageOf(n))) ?? {});
+  const [askedNode, quietNode] = [asked, quiet].map((page) => Number(nodes.find((n) => pageOf(n) === page)?.id));
+  check('both pages are in the graph, and only one has questions',
+    askedNode > 0 && quietNode > 0 && about(asked).length > 0 && about(quiet).length === 0, `${askedNode} ${quietNode} ${about(asked).length} ${about(quiet).length}`);
+
+  /**
+   * Ada and the Viewer are in one room. Ada selects the page with questions and opens one, out of the
+   * whole list or a narrowed one; the Viewer selects `page` and asks for all there is to ask for.
+   */
+  const visit = async (narrowed, page, node) => {
+    const [editor, outsider] = [await server.enterRoom(ada, ROOM), await server.enterRoom(viewer, ROOM)];
+    await sleep(ROOM_ROUND);
+    editor.say('roomState', { selected: askedNode, held: [] });
+    outsider.say('roomState', { selected: node, held: [] });
+    await sleep(ROOM_ROUND);
+    const adas = await panelOf(ada, asked, { narrowed, lists: true });
+    const viewers = await panelOf(viewer, page, { narrowed: true, lists: false });
+    const faces = [];
+    for (const id of [UNKNOWN_ID, adas.opened]) {
+      for (const where of [LIST, `${LIST}?after=${id}`, at(id), `${at(id)}/proposal`]) {
+        const reply = await server.ask(viewer, 'GET', where);
+        faces.push(reply.face());
+        if (reply.face() !== (await server.ask(viewer, 'GET', beside(where))).face()) faces.push(`unlike an unknown path: ${where}`);
+      }
+    }
+    await sleep(ROOM_ROUND);
+    const heard = [...outsider.heard];
+    for (const who of [editor, outsider]) await who.leave();
+    await sleep(ROOM_ROUND);
+    return { adas, viewers, faces, heard };
+  };
+  const whole = await visit(false, quiet, quietNode);
+  const narrowed = await visit(true, quiet, quietNode);
+  const onAsked = await visit(true, asked, askedNode);
+
+  const wanted = about(asked);
+  same('the panel offers an Editor the questions about the page with their number',
+    [whole.adas.offer, narrowed.adas.offer], Array(2).fill(`About this page (${wanted.length})`));
+  same('the list has those and no others, or all', [narrowed.adas.shown.length, whole.adas.shown.length], [wanted.length, all.length]);
+  same('in the order of the whole list', narrowed.adas.shown,
+    whole.adas.shown.filter((_, i) => all[i].question.pages.includes(asked)));
+  same('the first of them by identifier is opened', [whole.adas.opened, narrowed.adas.opened], Array(2).fill(wanted[0].id));
+  const ownOnly = ['select the page', 'narrow the list'];
+  const others = ({ did }) => did.filter(({ press }) => !ownOnly.includes(press));
+  const names = ({ did }, page) => [encodeURIComponent(page), page].some((name) => JSON.stringify(did).includes(name));
+  same('selecting a page and narrowing the list send nothing', [whole, narrowed].map(({ adas }) =>
+    adas.did.filter(({ press }) => ownOnly.includes(press))),
+  [[{ press: ownOnly[0], sent: [] }], ownOnly.map((press) => ({ press, sent: [] }))]);
+  same('every other press sends what it sends in the whole list, and no sooner', others(narrowed.adas), others(whole.adas));
+  check('reading on was one of them, and asked for the next questions', others(whole.adas).some(({ press, sent }) =>
+    press === 'more questions' && sent.length === 1 && sent[0][1].startsWith(`${LIST}?after=`)), JSON.stringify(others(whole.adas)));
+  check('and no request names the page', !names(narrowed.adas, asked));
+
+  // Without reading on: the narrowed list has fewer questions than the server gives at a time.
+  const [first] = all[0].question.pages;
+  const short = [];
+  for (const isNarrowed of [false, true]) short.push(await panelOf(ada, first, { narrowed: isNarrowed, lists: true, readsOn: false }));
+  check('a narrowed list can be shorter than what the server gives at a time, with more to read',
+    short[1].shown.length > 0 && short[1].shown.length < short[0].shown.length && short[0].shown.length < all.length
+      && short[1].offer === `About this page (${short[1].shown.length} so far)`, `${short[1].offer} ${short.map((s) => s.shown.length)}`);
+  same('and still nobody asks for the rest', short.map(({ did }) => JSON.stringify(did).includes('after=')), [false, false]);
+  same('and each press sends what it sends in the whole list', others(short[1]), others(short[0]));
+  same("the Viewer's panel is empty and holds no question", [onAsked.viewers.html, onAsked.viewers.items], ['', 0]);
+  same('and is and sends the same on a page with questions as on one without', onAsked.viewers, narrowed.viewers);
+  same('the Viewer gets the same bytes from every route on either page', onAsked.faces, narrowed.faces);
+  same('and the same while somebody else narrows the list or not', narrowed.faces, whole.faces);
+  same('each of them those of an unknown path', whole.faces.filter((face) => face.startsWith('unlike')), []);
+  check('the Viewer hears of the people in the room', whole.heard.some((text) => text.includes(ada.pubkey)));
+  sameTexts('and gets the same bytes while somebody else narrows the list or not', narrowed.heard, whole.heard);
+  sameTexts('and on a page with questions as on one without', onAsked.heard, narrowed.heard);
+}, ['3 a paired headset']);
+
 await step('3 somebody loses the role', async () => {
   await readAndJudge(dana, idOf(picked.main), 'wrong');
   const reply = await server.ask(owner, 'PUT', `/api/admin/rbac/users/${dana.pubkey}/role`, { body: { role: 'viewer' } });
   if (reply.status !== 200) throw new Error(`role of dana: ${reply.status} ${reply.text}`);
   const unknown = async (method, where) => (await server.ask(dana, method, beside(where))).face();
   same('the questions are not there any more', (await server.ask(dana, 'GET', LIST)).face(), await unknown('GET', LIST));
+  same('nor is one that was in the list, which looks like an erased one until the list is asked for',
+    [(await read(dana, idOf(picked.main))).status, (await read(dana, idOf(picked.main))).face()], [404, await unknown('GET', at(idOf(picked.main)))]);
   same('their own verdicts can still be erased', (await server.ask(dana, 'DELETE', MINE)).status, 204);
   same('and are', wordsIn(storeFiles(STORE), [dana.pubkey]), []);
   same('and then there is nothing for them', (await server.ask(dana, 'DELETE', MINE)).face(), await unknown('DELETE', MINE));
@@ -664,10 +783,22 @@ async function nowhere(what, gone, was) {
 /** The same page as text, with its `public` line turned. */
 const turned = (text, to) => text.replace(/^public: (true|false)$/m, `public: ${to}`);
 const reloaded = () => sleep(1000);
+/** The list as it is before a part changes something: with the question that the part is about, or there is nothing
+ *  to compare with. The server may go by one listing of the corpus for up to 30 s (ADR-2281, point 10). */
+async function listBefore(candidate) {
+  const begun = Date.now();
+  const list = await until('the list has the question of this part', async () => {
+    const was = idsOf(await listAll(ben));
+    return was.includes(idOf(candidate)) && was;
+  }, 40_000, 2000);
+  const waited = (Date.now() - begun) / 1000;
+  if (waited > 1) note(`waited ${waited.toFixed(1)} s until the list had the question of this part`);
+  return list;
+}
 
 await step('4 a page turns private', async () => {
   const page = pages.turnsPrivate;
-  const was = idsOf(await listAll(ben));
+  const was = await listBefore(picked.turnsPrivate);
   const kept = (await read(ben, idOf(picked.main))).face();
   fs.writeFileSync(pageFile(page), turned(fs.readFileSync(pageFile(page), 'utf8'), false));
   same('before any sync: gone at once', (await read(ada, idOf(picked.turnsPrivate))).status, 404);
@@ -701,12 +832,13 @@ await step('4 a listing that is not complete', async () => {
   }
   await server.sync(owner);
   await reloaded();
+  // Not waited for: a listing that lacked the locked folder may not hide them once a sync has seen it all.
   same('when the page is back, so are the question and its verdicts', (await read(ben, id)).face(), before);
 }, ['5 backup']);
 
 await step('4 a page is deleted', async () => {
   const page = pages.deleted;
-  const was = idsOf(await listAll(ben));
+  const was = await listBefore(picked.deleted);
   fs.rmSync(pageFile(page));
   await server.sync(owner);
   await reloaded();
@@ -718,7 +850,7 @@ await step('4 a page is deleted', async () => {
 await step('4 a private twin of a public name', async () => {
   const page = pages.twin;
   const id = idOf(picked.twin);
-  const was = idsOf(await listAll(ben));
+  const was = await listBefore(picked.twin);
   const before = (await read(ben, id)).face();
   const twin = path.join(VAULT, 'working', `${page}.md`);
   write(twin, `${frontmatter(false, page)}Private.\n`);
@@ -764,6 +896,23 @@ await step('5 an old copy is put back', async () => {
   }
   await outsiders(401);
 }, ['4 a page turns private', '4 a page is deleted']);
+
+await step("5 the owner's trial", async () => {
+  await server.stop();
+  await server.start({ ...experiment, CO_ANALYSIS_OWNER_TRIAL: '1' });
+  await server.firstSync();
+  const was = await listAll(ben);
+  // Of another kind: what the store has from a made-up corpus is not replaced.
+  const real = bundle('run-real', 'missing-link');
+  const loaded = await server.ask(admin, 'POST', RUNS, { body: asReal(real) });
+  same('an Admin loads a bundle with the mark of the real corpus', [loaded.status, loaded.text], [204, '']);
+  const now = await listAll(ben);
+  const marked = now.filter((item) => !item.synthetic);
+  check('its questions are listed, and say that they are not made up', real.candidates.length > 0 && marked.length === real.candidates.length, `${marked.length} of ${real.candidates.length}`);
+  same('and the others are as before', now.filter((item) => item.synthetic), was);
+  const blind = (await read(ben, marked[0].id)).json();
+  same('one of them is read blind, with the same mark', [blind.view, blind.synthetic], ['blind', false]);
+}, ['5 an old copy is put back']);
 
 // --- 7 --------------------------------------------------------------------------------------------------
 

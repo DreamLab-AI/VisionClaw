@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
-verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/results/coanalysis-1/report.md]
+verified_commit: 3916f1033ce2dea6084e4fbf229958eaf3720247
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/PROTOCOL-FUSION.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
@@ -117,3 +117,60 @@ labels and this record's reading of them are unchanged.
 Read again at `7ed7f877a` on 29 December 2026: one sentence of the note in `PROTOCOL.md` was too broad, and so was the paragraph above. Where the old and the
 new sum differ, the old one held back every part that is not 0, and the total; an overflow did not always change the result, and never was
 less held back. The report, its labels and this record's reading of them are unchanged.
+
+**A screen by language models, and a draft for people, 30 December 2026** (both read at `c5824f25d`). The owner decided that an
+automatic review runs first, small and directional. It is **registered separately**, as `coanalysis-model-screen-1`
+(`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`): two models of one maker judge the first pairs of SN, KW, TS and NL, matched random
+pairs and recorded links. **It is not the review of point 3**, and it counts for neither point 5 nor point 8. No method,
+candidate or interface is promoted by it, whatever it shows. No method is free of the models' liking for similar texts, so SN,
+KW and TS all carry a mark in place of a label unless they also gain by titles alone. NM is not judged, a departure from point 2. Its kit was
+tried on made-up data only; no list of the corpus exists, and no model was asked about it.
+
+Read again at `fce3eccc7` on 30 December 2026: the rules now withhold every label if both models together accept more than 0.25 of the
+random pairs, in place of a limit for each model. They ask about each repeated pair three times, with the swapped order alone as a gate,
+leave out no pairs beyond those of the recovery test, refuse a seed that a merge brings back, and give the figures of the trials on made-up
+pages. What a label means, the stop rule and every point of this record are unchanged. Still no list of the corpus exists, and no model was
+asked about it.
+
+The rules for a review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a **draft and not registered**: nothing may
+be prepared under them. A review of their first text found faults that are now mended in the text; the kit for them must be built anew. They need the
+owner's decisions, and an amendment of point 3, which names a page bootstrap: on lists of 150 pairs that interval is about
+three times too wide in variance. **This record is not amended here.** PROTOCOL.md and the report of `coanalysis-1` are unchanged.
+
+Read again at `a3291d675` on 30 December 2026: the rules of the screen by language models gained the digest of the pairs seen before, as
+their last commit, and were pushed once; six hours later the screen was frozen (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-freeze.json`).
+No list of this screen had been made when the rules were pushed. The screen then ran once and is complete. Both models passed the gates; SN, KW and
+TS have the label "clears the minimum gain (models only)", without the mark. This orders what may be worth a review by people and nothing else. Nothing of this counts toward points 3, 5 or 8, and no person has judged anything.
+
+Read again at `f265f3931` on 30 December 2026, after the screen was complete: the draft of rules for people gained one dated sentence, that the
+screen's report has published sizes and overlaps of lists of 100. The draft is still not registered, and this record is not amended.
+
+Read again at `30dd23f97` on 31 December 2026: the rules of the screen by language models gained one dated note after the run, that for any later run
+the folder in which the calls run must belong to the user alone, and that a changed one never hides a breach. The registered rules, the report, its labels and this record's reading of them are unchanged.
+
+**Owner decision of 31 December 2026.** No review by people is being prepared now. The rules for it
+(`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) stay a draft, not registered.
+
+**A test of fused lists, 1 January 2027** (read at `3916f1033`). `crates/coanalysis/PROTOCOL-FUSION.md` asks whether one list of 1,000 pairs fused from shared
+neighbours and keyword search serves at least a fifth more hidden recorded links than the better of the two. It is a **development
+test: rules written before the run, not a preregistered study**. It is recovery. It can promote no method, candidate or interface, and it
+counts for none of points 3, 5 and 8. A gain would only make the fused list the simple method that another one has to beat.
+By decision of the owner the claim asks for a gain over both parts that is statistically clear, and for an estimate of a fifth, not for
+a proof of a fifth. This record's decision is not amended.
+
+**Its outcome, the same day: the claim does not hold.** At 1,000 places the fused list was *worse than its best part*. Over 20 rounds it found
+654 of 18,040 hidden links, shared neighbours 870 and keyword search 222: 0.75 times shared neighbours (95% interval 0.65 to 0.86). It did beat
+the same list with exchanged keyword scores (426), so the words of the pairs add something, but less than fusing takes away. The overall
+ranking was better with fusion (0.869 against 0.807), so a better overall ranking does not make a better list. The corpus was that of the recovery
+test, with links it had not scored. This holds under this test's way of hiding, which also takes out the text that names the other page: on the 7,334 links that lost no text the two lists were level (129 against 123), and why the loss sits among the others was not tested. Shared neighbours stay the simple method that another one has to beat
+(`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).
+
+**The same test on a public corpus, 1 January 2027: undecided** (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`, rules fixed at `56771c858`, run once). Development test. Rules written before the run; not a preregistered study. On 11,823 English
+Wikipedia articles the fused list again ranked balanced pairs better than its better part (0.746 against 0.717) and again found fewer hidden links at
+1,000 places (447 against 494, of 16,286), but 0.91 times as many, with a 95% interval of 0.77 to 1.07, is not clear of chance: *no gain shown*. The
+clear loss above was not reproduced; a smaller one is not ruled out. No split by lost text was possible, as every hidden link lost some.
+This holds under this test's way of hiding: for every hidden link the sentences that name the other article, and the sentence after each, were taken out, which can weaken KW and TS but not SN.
+Without a label, two results go against the private finding: in the first 100 places SN+KW found more than SN (82 against 44, 1.86 times, 95% interval 1.22 to 3.03), and SN+TS had both the best ranking (0.753) and the most finds at 1,000 (554, 1.12 times SN, 1.00 to 1.26), where on the private corpus it found fewer than SN (0.84 times, 0.77 to 0.93).
+It counts for none of points 3, 5
+and 8, and shared neighbours stay the simple method to beat by this record's rule. Text similarity, and its fusion with shared neighbours (554 finds), were reported
+without a label (`crates/coanalysis/results/coanalysis-fusion-public-1/fusion-report.md`).

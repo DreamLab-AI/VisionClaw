@@ -1,0 +1,83 @@
+{
+  "corpus": {
+    "source": "English Wikipedia (CC BY-SA 4.0) via MediaWiki API (prop=revisions)",
+    "fetched_utc": "2026-12-31T17:03:33Z",
+    "sha256": "be4145251f08fbf496d20bf551e151ec7d353d7d55f1d9f36101da3cf251ace2",
+    "n_pages": 1398,
+    "n_undirected_edges": 3131,
+    "n_domains": 6,
+    "median_degree": 2.0,
+    "body_naming_rate_pre_hiding": 0.6932,
+    "n_matched_l3_pairs": 2000,
+    "n_no_text_lost_pairs": 645
+  },
+  "leak_gates": {
+    "remaining_name_hits": 0,
+    "gap_classifier_auc": 0.5086,
+    "gap_classifier_ci95": [
+      0.477,
+      0.5403
+    ]
+  },
+  "unbalanced_nl_auc": 0.9134,
+  "l0_raw_auc": {
+    "NL": 0.5243,
+    "SN": 0.64,
+    "KW": 0.8184,
+    "TS": 0.7629
+  },
+  "l3_matched_auc": {
+    "NL": 0.5279,
+    "SN": 0.64,
+    "KW": 0.6586,
+    "TS": 0.7271
+  },
+  "l3_no_text_lost_auc": {
+    "NL": 0.5307,
+    "SN": 0.6417,
+    "KW": 0.685,
+    "TS": 0.7368
+  },
+  "kw_drop_l0_to_l3": 0.1598,
+  "ts_drop_l0_to_l3": 0.0358,
+  "orthogonality": {
+    "spearman_sn_kw_linked": 0.0637,
+    "spearman_sn_ts_linked": 0.3198,
+    "when_sn_misses_text_recovers": 0.8185,
+    "fusion_sn_kw_auc": 0.7,
+    "fusion_sn_kw_ts_auc": 0.7341,
+    "fusion_gain_over_best_single": -0.0271,
+    "fusion_gain_best_single_name": "TS",
+    "fusion_gain_ci95": [
+      -0.0416,
+      -0.0116
+    ]
+  },
+  "hp_gpu_heldout_linlog": {
+    "n_heldout_pairs": 300,
+    "mean_auc_full": 0.564,
+    "mean_auc_heldout": 0.5183,
+    "sd_auc_heldout": 0.0185,
+    "mean_spring_leak_shift": 0.0457,
+    "per_seed": [
+      {
+        "seed": 101,
+        "auc_full": 0.5566,
+        "auc_heldout": 0.5135,
+        "spring_leak_shift": 0.0431
+      },
+      {
+        "seed": 202,
+        "auc_full": 0.5542,
+        "auc_heldout": 0.5027,
+        "spring_leak_shift": 0.0516
+      },
+      {
+        "seed": 303,
+        "auc_full": 0.5812,
+        "auc_heldout": 0.5388,
+        "spring_leak_shift": 0.0424
+      }
+    ]
+  }
+}

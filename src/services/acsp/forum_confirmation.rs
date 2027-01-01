@@ -58,6 +58,9 @@
 //! is the forum's own record, so blocking on the relay would trade
 //! availability for nothing it can guarantee.
 
+use crate::utils::log_filter::{
+    forum_addresses, origin, origins_only, own_words, without_forum, WORDS_LEFT_OUT,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -95,8 +98,10 @@ pub fn forum_api_url(raw: Option<&str>) -> Result<String, String> {
     let raw = raw.map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| {
         format!("{FORUM_API_URL_ENV} is not set, so no approved case can be confirmed with the forum and none is applied")
     })?;
+    // The reason is stored and shown, and an address can carry a password or a key.
+    let shown = origin(raw);
     let url = reqwest::Url::parse(raw).map_err(|e| {
-        format!("{FORUM_API_URL_ENV} '{raw}' is refused: not a URL ({e}); applying is disabled")
+        format!("{FORUM_API_URL_ENV} '{shown}' is refused: not a URL ({e}); applying is disabled")
     })?;
     let loopback = match url.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
@@ -108,12 +113,13 @@ pub fn forum_api_url(raw: Option<&str>) -> Result<String, String> {
         "https" if url.host().is_some() => Ok(raw.trim_end_matches('/').to_string()),
         "http" if loopback => Ok(raw.trim_end_matches('/').to_string()),
         "http" => Err(format!(
-            "{FORUM_API_URL_ENV} '{raw}' is refused: plain http is accepted only for a loopback host (tests and local \
+            "{FORUM_API_URL_ENV} '{shown}' is refused: plain http is accepted only for a loopback host (tests and local \
              development); anyone on the path could answer for the forum and withhold a rejection; use https://; \
              applying is disabled"
         )),
-        other => Err(format!(
-            "{FORUM_API_URL_ENV} '{raw}' is refused: scheme '{other}' is not https; applying is disabled"
+        // Without its `https://`, the scheme can be the user name.
+        _ => Err(format!(
+            "{FORUM_API_URL_ENV} '{shown}' is refused: its scheme is not https; applying is disabled"
         )),
     }
 }
@@ -139,12 +145,19 @@ pub fn forum_http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("the forum's HTTP client: {e}"))
 }
 
-/// A `30x` from the forum's API: refused, not followed.
+/// A `30x` from the forum's API: refused, not followed. A `location` without a host is on the
+/// forum's own.
 fn redirect_refused(method: &str, url: &str, status: u16, location: Option<&str>) -> ForumFailure {
+    let to = location.map(|location| {
+        let base = reqwest::Url::parse(url).ok();
+        let to = base.and_then(|base| base.join(location).ok());
+        origin(to.as_ref().map_or(location, |to| to.as_str()))
+    });
     ForumFailure::not_configured(format!(
-        "{method} {url} answered {status}, a redirect to {}; redirects are not followed (an API needs none, and one to \
+        "{method} {} answered {status}, a redirect to {}; redirects are not followed (an API needs none, and one to \
          plain http would expose the read): set {FORUM_API_URL_ENV} to the origin that answers",
-        quoted(location.unwrap_or("(no location)"), 200)
+        origin(url),
+        to.as_deref().unwrap_or("(no location)")
     ))
 }
 
@@ -211,10 +224,12 @@ pub struct ForumFailure {
 }
 
 impl ForumFailure {
+    /// `why` is stored, shown and logged: it holds no more of the forum's or the relay's
+    /// address than scheme, host and port ([`origin`], [`origins_only`]).
     pub fn new(class: FailureClass, why: impl Into<String>) -> Self {
         Self {
             class,
-            why: why.into(),
+            why: without_forum(&why.into()),
         }
     }
     pub fn not_configured(why: impl Into<String>) -> Self {
@@ -559,8 +574,9 @@ pub(crate) fn verify_forum_view(
         let event: NostrEvent = match &row.signed_event {
             Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(|e| {
                 ForumFailure::invalid(format!(
-                    "the forum's signed event of decision {} is unreadable: {e}",
-                    row.decision_id
+                    "the forum's signed event of decision {} is unreadable: {}",
+                    row.decision_id,
+                    origins_only(&e.to_string())
                 ))
             })?,
             _ => {
@@ -921,11 +937,16 @@ pub(crate) fn judge(
 
 /// How the reason of an approval the forum does not hold explains it.
 pub(crate) fn forward_note(forward: Option<&str>) -> String {
+    forward_note_without(forum_addresses(), forward)
+}
+
+/// [`forward_note`] without what repeats one of `addresses`: an answer stored earlier can.
+fn forward_note_without(addresses: &[String], forward: Option<&str>) -> String {
     match forward {
         Some(f) if f.starts_with("published") => {
             " (it was forwarded to the forum and published there, but the forum's record does not hold it)".into()
         }
-        Some(f) => format!(" (forwarding it to the forum did not succeed: {f}; the forum never stored it)"),
+        Some(f) => format!(" (forwarding it to the forum did not succeed: {}; the forum never stored it)", own_words(addresses, f).unwrap_or_else(|| WORDS_LEFT_OUT.to_owned())),
         None => " (no forward of it to the forum is recorded here)".into(),
     }
 }
@@ -1057,6 +1078,11 @@ fn quoted(text: &str, n: usize) -> String {
         .collect()
 }
 
+/// What the forum at `api` said, for a reason ([`own_words`]).
+fn words_of_the_forum(api: &str, said: &str) -> String {
+    own_words(&[api], said).unwrap_or_else(|| WORDS_LEFT_OUT.to_owned())
+}
+
 /// Read at most [`FORUM_MAX_BODY_BYTES`] of a response body; longer is `Err`.
 pub(crate) async fn bounded_body(mut resp: reqwest::Response) -> Result<Vec<u8>, ForumFailure> {
     if resp
@@ -1069,11 +1095,9 @@ pub(crate) async fn bounded_body(mut resp: reqwest::Response) -> Result<Vec<u8>,
         )));
     }
     let mut body = Vec::new();
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|e| ForumFailure::unreachable(format!("the body could not be read: {e}")))?
-    {
+    while let Some(chunk) = resp.chunk().await.map_err(|e| {
+        ForumFailure::unreachable(format!("the body could not be read: {}", e.without_url()))
+    })? {
         if body.len() + chunk.len() > FORUM_MAX_BODY_BYTES {
             return Err(ForumFailure::invalid(format!(
                 "the answer is longer than the {FORUM_MAX_BODY_BYTES} bytes read"
@@ -1133,7 +1157,8 @@ impl LiveForum {
         )
         .map_err(|e| {
             ForumFailure::not_configured(format!(
-                "{FORUM_API_URL_ENV} '{api}' is not a usable URL: {e}"
+                "{FORUM_API_URL_ENV} '{}' is not a usable URL: {e}",
+                origin(&api)
             ))
         })
     }
@@ -1150,6 +1175,7 @@ impl LiveForum {
             .as_deref()
             .map_err(|why| ForumFailure::not_configured(why.clone()))?;
         let url = Self::page_url(api, case_id, offset, limit)?;
+        let shown = origin(url.as_str());
         let auth =
             nostr_bbs_core::nip98::sign_request_header(&self.secret, url.as_str(), "GET", None)
                 .map_err(|e| {
@@ -1164,7 +1190,7 @@ impl LiveForum {
             .timeout(FORUM_REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|e| ForumFailure::unreachable(format!("GET {url}: {e}")))?;
+            .map_err(|e| ForumFailure::unreachable(format!("GET {shown}: {}", e.without_url())))?;
         let status = resp.status();
         if status.is_redirection() {
             let location = resp
@@ -1182,12 +1208,18 @@ impl LiveForum {
         let skew = clock_skew_s(&resp);
         let body = bounded_body(resp)
             .await
-            .map_err(|f| ForumFailure::new(f.class, format!("GET {url}: {}", f.why)))?;
-        let snippet = quoted(&String::from_utf8_lossy(&body), 200);
+            .map_err(|f| ForumFailure::new(f.class, format!("GET {shown}: {}", f.why)))?;
+        // Only for an error: reading the whole of a long answer takes time.
+        let snippet = || {
+            quoted(
+                &words_of_the_forum(api, &String::from_utf8_lossy(&body)),
+                200,
+            )
+        };
         match status.as_u16() {
             s if (200..300).contains(&s) => serde_json::from_slice::<DecisionsResponse>(&body)
                 .map(|r| r.decisions)
-                .map_err(|e| ForumFailure::invalid(format!("GET {url}: the answer is not the decisions API's shape: {e}"))),
+                .map_err(|e| ForumFailure::invalid(format!("GET {shown}: the answer is not the decisions API's shape: {}", words_of_the_forum(api, &e.to_string())))),
             401 | 403 => {
                 let clock = match skew {
                     Some(s) if s.abs() > nostr_bbs_core::nip98::TIMESTAMP_TOLERANCE as i64 => format!(
@@ -1207,14 +1239,16 @@ impl LiveForum {
                     ),
                 };
                 Err(ForumFailure::not_configured(format!(
-                    "GET {url} answered {status}: the forum refuses this server's NIP-98 token ({snippet}); {clock}"
+                    "GET {shown} answered {status}: the forum refuses this server's NIP-98 token ({}); {clock}",
+                    snippet()
                 )))
             }
             404 => Err(ForumFailure::not_configured(format!(
-                "GET {url} answered 404: no decisions API at {FORUM_API_URL_ENV} (a forum without it, or the wrong \
-                 origin) ({snippet})"
+                "GET {shown} answered 404: no decisions API at {FORUM_API_URL_ENV} (a forum without it, or the wrong \
+                 origin) ({})",
+                snippet()
             ))),
-            _ => Err(ForumFailure::unreachable(format!("GET {url} answered {status}: {snippet}"))),
+            _ => Err(ForumFailure::unreachable(format!("GET {shown} answered {status}: {}", snippet()))),
         }
     }
 }
@@ -1456,6 +1490,7 @@ impl LiveForum {
             .map_err(|why| ForumFailure::not_configured(why.clone()))?;
         let id = response_event_id.to_ascii_lowercase();
         let url = format!("{api}/api/governance/receipts/{id}/application");
+        let shown = origin(&url);
         let body = serde_json::to_vec(
             &serde_json::json!({ "stage": stage, "acknowledgement": acknowledgement }),
         )
@@ -1477,7 +1512,9 @@ impl LiveForum {
                 .timeout(FORUM_REQUEST_TIMEOUT)
                 .send()
                 .await
-                .map_err(|e| ForumFailure::unreachable(format!("POST {url}: {e}")))?;
+                .map_err(|e| {
+                    ForumFailure::unreachable(format!("POST {shown}: {}", e.without_url()))
+                })?;
             let status = resp.status().as_u16();
             if resp.status().is_redirection() {
                 let location = resp
@@ -1488,7 +1525,10 @@ impl LiveForum {
                 return Err(redirect_refused("POST", &url, status, location.as_deref()));
             }
             let raw = bounded_body(resp).await?;
-            let answer = quoted(&String::from_utf8_lossy(&raw), 300);
+            let text = String::from_utf8_lossy(&raw);
+            // What the code reads of the answer, and what a person is told of it.
+            let said = quoted(&origins_only(&text), 300);
+            let answer = quoted(&words_of_the_forum(api, &text), 300);
             match status {
                 200..=299 => {
                     let v: serde_json::Value = serde_json::from_slice(&raw).unwrap_or_default();
@@ -1496,25 +1536,25 @@ impl LiveForum {
                         && v.get("event_id").and_then(|s| s.as_str()).is_some_and(|e| e.eq_ignore_ascii_case(&id));
                     if !names_it {
                         return Err(ForumFailure::invalid(format!(
-                            "POST {url} answered {status} without naming receipt {id} at stage '{stage}': {answer}"
+                            "POST {shown} answered {status} without naming receipt {id} at stage '{stage}': {answer}"
                         )));
                     }
                     self.health.note_ok();
                     return Ok(ReceiptAnswer::Accepted);
                 }
-                409 if answer.contains("would regress or repeat") => return Ok(ReceiptAnswer::NotAdvanced(answer)),
-                409 if answer.contains("changed concurrently") && attempt == 0 => continue,
+                409 if said.contains("would regress or repeat") => return Ok(ReceiptAnswer::NotAdvanced(answer)),
+                409 if said.contains("changed concurrently") && attempt == 0 => continue,
                 401 | 403 => {
                     return Err(ForumFailure::not_configured(format!(
-                        "POST {url} answered {status}: {answer} (the receipt may be posted only by the key that raised \
+                        "POST {shown} answered {status}: {answer} (the receipt may be posted only by the key that raised \
                          the case, registered as an agent on the forum, or by an admin)"
                     )))
                 }
-                _ => return Err(ForumFailure::unreachable(format!("POST {url} answered {status}: {answer}"))),
+                _ => return Err(ForumFailure::unreachable(format!("POST {shown} answered {status}: {answer}"))),
             }
         }
         Err(ForumFailure::unreachable(format!(
-            "POST {url}: the receipt kept changing concurrently"
+            "POST {shown}: the receipt kept changing concurrently"
         )))
     }
 }
@@ -1927,6 +1967,9 @@ mod tests {
     /// (API and relay), read through a production [`LiveForum`].
     struct World {
         _dir: tempfile::TempDir,
+        /// Keeps the port of an API that is not there: bound without listening,
+        /// so nobody answers and no other test can take it.
+        _silent: Option<tokio::net::TcpSocket>,
         journal: std::path::PathBuf,
         repo: Arc<SqliteEnrichmentRepository>,
         panel: Keys,
@@ -1957,13 +2000,13 @@ mod tests {
                     .unwrap(),
             );
             let forum = Arc::new(Mutex::new(Forum::default()));
-            let base = if api {
-                serve_api(forum.clone()).await
+            let (base, silent) = if api {
+                (serve_api(forum.clone()).await, None)
             } else {
-                let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-                let base = format!("http://{}", closed.local_addr().unwrap());
-                drop(closed);
-                base
+                let silent = tokio::net::TcpSocket::new_v4().unwrap();
+                silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+                let base = format!("http://{}", silent.local_addr().unwrap());
+                (base, Some(silent))
             };
             let relay = Arc::new(Mutex::new(ForumRelay::default()));
             let (url, relay_reqs, relay_down) = ws_relay_shared(relay.clone(), None).await;
@@ -1979,13 +2022,14 @@ mod tests {
             }
             let live = LiveForum::new(
                 Some(&base),
-                reqwest::Client::builder().no_proxy().build().unwrap(),
+                forum_http_client_builder().no_proxy().build().unwrap(),
                 panel.secret_key().to_secret_bytes(),
                 client,
                 ForumHealth::default(),
             );
             Self {
                 _dir: dir,
+                _silent: silent,
                 journal,
                 repo,
                 panel,
@@ -3475,5 +3519,573 @@ mod tests {
             0,
             "the redirect was followed"
         );
+    }
+
+    /// Fails if `text` holds a made-up part of an address. Every address here has the port of
+    /// a stand-in on this machine.
+    #[track_caller]
+    fn without_address(text: &str) {
+        if let Some(at) = text.find("made-up") {
+            let start = text.floor_char_boundary(at.saturating_sub(200));
+            panic!("a part of an address is there: {}", &text[start..at + 7]);
+        }
+    }
+
+    /// Every file of the store, as it is on the disk.
+    fn stored(w: &World) -> String {
+        let mut all = Vec::new();
+        for file in std::fs::read_dir(w._dir.path()).unwrap().flatten() {
+            if file.file_type().unwrap().is_file() {
+                all.extend(std::fs::read(file.path()).unwrap());
+            }
+        }
+        String::from_utf8_lossy(&all).into_owned()
+    }
+
+    /// A forum that gives every caller one answer. Returns its port.
+    async fn one_answer(status: &str, headers: &str, body: &str) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let answer = format!(
+            "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let answer = answer.clone();
+                tokio::spawn(async move {
+                    let (mut request, mut part) = (Vec::new(), [0u8; 8192]);
+                    while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                        match s.read(&mut part).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => request.extend_from_slice(&part[..n]),
+                        }
+                    }
+                    let _ = s.write_all(answer.as_bytes()).await;
+                    let _ = s.shutdown().await;
+                    // Until the caller closes, or it could lose the answer.
+                    while matches!(s.read(&mut part).await, Ok(n) if n > 0) {}
+                });
+            }
+        });
+        port
+    }
+
+    /// The reason of a case the forum did not confirm is stored, given out by both routes and
+    /// kept in backups. It says what went wrong, with the scheme, the host and the port only.
+    #[tokio::test]
+    async fn no_reason_holds_more_of_the_forums_address_than_its_origin() {
+        const REPEATED: &str =
+            "http://made-up-user:made-up-pass@127.0.0.1:1/made-up/?key=made-up-key";
+        // Bound without listening: nobody answers, and no other test can take the port.
+        let silent = tokio::net::TcpSocket::new_v4().unwrap();
+        silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let nobody = silent.local_addr().unwrap().port();
+        let refusal = format!(r#"{{"error":"the token is not for {REPEATED}"}}"#);
+        let elsewhere = "Location: https://else.example/made-up?key=made-up-key\r\n";
+        let with_user = "Location: https://made-up-user:made-up-pass@else.example/\r\n";
+        let answers = [
+            (nobody, "GET {}: error sending request", "unreachable"),
+            (
+                one_answer("401 Unauthorized", "", &refusal).await,
+                "GET {} answered 401",
+                "not-configured",
+            ),
+            (
+                one_answer("404 Not Found", "", &refusal).await,
+                "no decisions API at FORUM_API_URL",
+                "not-configured",
+            ),
+            (
+                one_answer("503 Service Unavailable", "", &refusal).await,
+                "GET {} answered 503",
+                "unreachable",
+            ),
+            (
+                one_answer("302 Found", elsewhere, "").await,
+                "a redirect to https://else.example;",
+                "not-configured",
+            ),
+            (
+                one_answer("302 Found", with_user, "").await,
+                "a redirect to https://else.example;",
+                "not-configured",
+            ),
+            (
+                one_answer("302 Found", "Location: /made-up?key=made-up-key\r\n", "").await,
+                "a redirect to {};",
+                "not-configured",
+            ),
+            (
+                one_answer("200 OK", "", "<html>").await,
+                "GET {}: the answer is not",
+                "invalid-response",
+            ),
+            (
+                one_answer("200 OK", "", &format!(r#"{{"decisions":"{REPEATED}"}}"#)).await,
+                "GET {}: the answer is not",
+                "invalid-response",
+            ),
+        ];
+        let w = World::new().await;
+        // Every place is looked at before the test fails, so that it names them all.
+        let mut wrong = std::collections::BTreeMap::new();
+        let mut look = |place: &'static str, text: &str, expected: &str| {
+            if text.contains("made-up") || !text.contains(expected) {
+                let start = text.find("made-up").unwrap_or(0).saturating_sub(120);
+                let part = text.get(start..).unwrap_or(text);
+                wrong
+                    .entry(place)
+                    .or_insert(part.chars().take(200).collect::<String>());
+            }
+        };
+        for (n, (port, expected, class)) in answers.into_iter().enumerate() {
+            let origin = format!("http://127.0.0.1:{port}");
+            let expected = expected.replace("{}", &origin);
+            for (m, (host, rest)) in [
+                ("127.0.0.1", "/made-up-path?key=made-up-key"),
+                ("127.1", "/made-up-path/"),
+                ("127.1", "/"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let given = format!("http://made-up-user:made-up-pass@{host}:{port}{rest}");
+                let live = w.live_with(Some(&given));
+                let id = format!("vc-elev-case-{n}-{m}");
+                w.approved(&id, 1_000).await;
+                let case = w.claim(&id).await;
+                let p = confirm_at_point_of_use(&w.repo, &id, &case, &live, &w.authority(), |id| {
+                    w.journaled(id)
+                })
+                .await;
+                let f = held_failure(&p);
+                assert_eq!(f.class.as_str(), class, "{f}");
+                look("the failure", &f.why, &expected);
+                look("the case's reason", &w.last_reason(&id).await, &expected);
+                let lifecycle =
+                    crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(
+                        &w.repo,
+                        &live.health,
+                    )
+                    .await
+                    .unwrap();
+                let state = &lifecycle["forum_confirmation"];
+                let told = match class {
+                    "not-configured" => state["disabled_because"].as_str(),
+                    "invalid-response" => state["last_invalid_response"]["why"].as_str(),
+                    _ => Some(expected.as_str()),
+                };
+                look("the state of the forum check", told.unwrap(), &expected);
+                look("the lifecycle route", &lifecycle.to_string(), &expected);
+                let history =
+                    crate::handlers::enrichment_proposals_handler::case_history_body(&w.repo, &id)
+                        .await
+                        .unwrap()
+                        .to_string();
+                look("the history route", &history, &expected);
+                let f = live
+                    .post_receipt_stage(&"a".repeat(64), "applied", "x")
+                    .await
+                    .unwrap_err();
+                look("a receipt", &f.why, "");
+            }
+        }
+        look("the database", &stored(&w), "GET http://127.0.0.1:");
+        drop(silent);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The forum's answer can repeat this server's address without its host, or escaped. Its
+    /// words are left out of the reason then, and stay otherwise.
+    #[tokio::test]
+    async fn an_answer_that_repeats_a_part_of_the_forums_address_is_left_out() {
+        const LEFT_OUT: &str = WORDS_LEFT_OUT;
+        let path = "Cannot GET /made-up-path/api/governance/decisions";
+        let escaped = r#"{"error":"not at https:\/\/made-up-user:made-up-pass@else.example\/"}"#;
+        let encoded = "see /login?next=https%3A%2F%2Fmade-up-user%3Amade-up-pass%40else.example";
+        let shape = r#"{"decisions":"no route /made-up-path/api"}"#;
+        // The 200 characters shown end in the path.
+        let at_200 = format!("{} /made-up-path/api", "x".repeat(190));
+        // Byte 4096 is in the path, and the address before it takes few characters when shown.
+        let long = format!("https://else.example/{} ", "x".repeat(4070 - 22));
+        let at_4096 = format!("{long}no route for GET /made-up-path/api");
+        assert!(
+            at_4096[..4096].ends_with("/made-up-"),
+            "{}",
+            &at_4096[4060..4096]
+        );
+        let w = World::new().await;
+        for (n, (status, body, expected)) in [
+            ("404 Not Found", path, LEFT_OUT),
+            ("503 Service Unavailable", escaped, LEFT_OUT),
+            ("401 Unauthorized", encoded, LEFT_OUT),
+            ("200 OK", shape, LEFT_OUT),
+            ("503 Service Unavailable", &at_200, LEFT_OUT),
+            ("503 Service Unavailable", &at_4096, LEFT_OUT),
+            (
+                "401 Unauthorized",
+                r#"{"error":"token expired"}"#,
+                r#"{"error":"token expired"}"#,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let port = one_answer(status, "", body).await;
+            let given = format!("http://made-up-user:made-up-pass@127.0.0.1:{port}/made-up-path");
+            let live = w.live_with(Some(&given));
+            let id = format!("vc-elev-words-{n}");
+            w.approved(&id, 1_000).await;
+            let case = w.claim(&id).await;
+            confirm_at_point_of_use(&w.repo, &id, &case, &live, &w.authority(), |id| {
+                w.journaled(id)
+            })
+            .await;
+            let reason = w.last_reason(&id).await;
+            assert!(!reason.contains("made-up"), "{n}: {reason}");
+            assert!(reason.contains(expected), "{n}: {reason}");
+        }
+    }
+
+    /// The answer to a receipt too; what the code reads in it still counts.
+    #[tokio::test]
+    async fn an_answer_to_a_receipt_that_repeats_the_address_is_left_out() {
+        let w = World::new().await;
+        for (status, body, expected) in [
+            (
+                "404 Not Found",
+                "Cannot POST /made-up-path/api",
+                WORDS_LEFT_OUT,
+            ),
+            ("403 Forbidden", "not for /made-up-path", WORDS_LEFT_OUT),
+            ("200 OK", "/made-up-path", WORDS_LEFT_OUT),
+            ("409 Conflict", "in review", "in review"),
+        ] {
+            let port = one_answer(status, "", body).await;
+            let live = w.live_with(Some(&format!("http://127.0.0.1:{port}/made-up-path")));
+            let f = live
+                .post_receipt_stage(&"a".repeat(64), "applied", "x")
+                .await
+                .unwrap_err();
+            assert!(!f.why.contains("made-up"), "{f}");
+            assert!(f.why.contains(expected), "{f}");
+        }
+        let body = r#"{"error":"stage would regress or repeat","at":"/made-up-path/api"}"#;
+        let port = one_answer("409 Conflict", "", body).await;
+        let live = w.live_with(Some(&format!("http://127.0.0.1:{port}/made-up-path")));
+        let answer = live
+            .post_receipt_stage(&"a".repeat(64), "applied", "x")
+            .await;
+        assert!(
+            matches!(&answer, Ok(ReceiptAnswer::NotAdvanced(said)) if said == WORDS_LEFT_OUT),
+            "{answer:?}"
+        );
+    }
+
+    /// A relay that repeats its path without its host: in the stored reason of a case that it
+    /// could not be asked about, and in the answer to a forward, which is stored as well.
+    #[tokio::test]
+    async fn the_relays_words_are_left_out_when_they_repeat_its_path() {
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message as Ws;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(frame)) = ws.next().await {
+                        let Ws::Text(text) = frame else { continue };
+                        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        let why = "blocked: not at /made-up-path";
+                        let answer = match v[0].as_str() {
+                            Some("REQ") => serde_json::json!(["CLOSED", v[1], why]),
+                            Some("EVENT") => serde_json::json!(["OK", v[1]["id"], false, why]),
+                            _ => continue,
+                        };
+                        ws.send(Ws::Text(answer.to_string())).await.unwrap();
+                    }
+                });
+            }
+        });
+        let given = format!("ws://127.0.0.1:{port}/made-up-path");
+        let w = World::new().await;
+        let client =
+            crate::services::acsp::client::test_support::client(&w.panel, &given, &w.journal).await;
+        let decision = w.approved("vc-elev-forward", 1_000).await;
+        let event: NostrEvent = serde_json::from_str(&decision.as_json()).unwrap();
+        let mut refused = String::new();
+        for _ in 0..50 {
+            refused = client.publish_signed(&event).await.unwrap_err();
+            if refused.contains("blocked") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let left = format!("blocked: {WORDS_LEFT_OUT}");
+        assert_eq!(refused, format!("forum rejected: {left}"));
+
+        let relay = Client::new(Keys::generate());
+        relay.add_relay(given.as_str()).await.unwrap();
+        relay.connect().await;
+        relay
+            .wait_for_connection(std::time::Duration::from_secs(2))
+            .await;
+        let live = LiveForum::new(
+            Some(&w.base),
+            w.live.http.clone(),
+            w.live.secret,
+            relay,
+            ForumHealth::default(),
+        );
+        let id = "vc-elev-relay-path";
+        w.approved(id, 1_000).await;
+        w.forum.lock().unwrap().rows.retain(|row| row.case_id != id);
+        let case = w.claim(id).await;
+        confirm_at_point_of_use(&w.repo, id, &case, &live, &w.authority(), |id| {
+            w.journaled(id)
+        })
+        .await;
+        let reason = w.last_reason(id).await;
+        assert!(
+            reason.contains(&format!("the relay closed the read: {left}")),
+            "{reason}"
+        );
+        without_address(&stored(&w));
+    }
+
+    /// Refused at start-up, the setting is named and not repeated.
+    #[tokio::test]
+    async fn a_refused_forum_address_is_not_repeated() {
+        let w = World::new().await;
+        for (given, expected) in [
+            (
+                "http://made-up-user:made-up-pass@forum.example/made-up?key=made-up",
+                "FORUM_API_URL 'http://forum.example' is refused: plain http",
+            ),
+            (
+                "ftp://made-up-user:made-up-pass@forum.example/",
+                "FORUM_API_URL 'ftp://forum.example' is refused: its scheme",
+            ),
+            (
+                "made-up-user:made-up-pass@forum.example",
+                "FORUM_API_URL '(an address that cannot be read)' is refused: its scheme",
+            ),
+            (
+                "forum.example/made-up",
+                "FORUM_API_URL '(an address that cannot be read)' is refused: not a URL",
+            ),
+            (
+                "https://made-up-user:made-up-pass@",
+                "FORUM_API_URL '(an address that cannot be read)' is refused: not a URL",
+            ),
+        ] {
+            let live = w.live_with(Some(given));
+            let view = crate::handlers::enrichment_proposals_handler::lifecycle_status_body_with(
+                &w.repo,
+                &live.health,
+            )
+            .await
+            .unwrap();
+            let told = view["forum_confirmation"]["disabled_because"]
+                .as_str()
+                .unwrap();
+            assert!(told.starts_with(expected), "{told}");
+            without_address(&view.to_string());
+        }
+    }
+
+    /// The relay's part: one that is down, and one that repeats its address as it closes a read
+    /// or refuses an event.
+    #[tokio::test]
+    async fn no_reason_holds_more_of_the_relays_address_than_its_origin() {
+        use futures::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message as Ws;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let given =
+            format!("ws://made-up-user:made-up-pass@127.0.0.1:{port}/made-up?key=made-up-key");
+        let origin = format!("ws://127.0.0.1:{port}");
+        let repeated = given.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let repeated = repeated.clone();
+                tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(frame)) = ws.next().await {
+                        let Ws::Text(text) = frame else { continue };
+                        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        let why = format!("blocked: not at {repeated}");
+                        let answer = match v[0].as_str() {
+                            Some("REQ") => serde_json::json!(["CLOSED", v[1], why]),
+                            Some("EVENT") => serde_json::json!(["OK", v[1]["id"], false, why]),
+                            _ => continue,
+                        };
+                        ws.send(Ws::Text(answer.to_string())).await.unwrap();
+                    }
+                });
+            }
+        });
+        let w = World::new().await;
+        let client =
+            crate::services::acsp::client::test_support::client(&w.panel, &given, &w.journal).await;
+        let decision = w.approved("vc-elev-forward", 1_000).await;
+        let event: NostrEvent = serde_json::from_str(&decision.as_json()).unwrap();
+        let mut refused = String::new();
+        for _ in 0..50 {
+            refused = client.publish_signed(&event).await.unwrap_err();
+            if refused.contains("blocked") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(refused, format!("forum rejected: blocked: not at {origin}"));
+
+        // Bound without listening: nobody answers, and no other test can take the port.
+        let silent = tokio::net::TcpSocket::new_v4().unwrap();
+        silent.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let nobody = silent.local_addr().unwrap().port();
+        let down = given.replace(&port.to_string(), &nobody.to_string());
+        let unready = down.clone();
+        for (n, (url, expected)) in [
+            (
+                given.as_str(),
+                format!("the relay closed the read: blocked: not at {origin}"),
+            ),
+            // Never connected to: the library refuses the read.
+            (
+                unready.as_str(),
+                format!("no relay took the read: ws://127.0.0.1:{nobody}: "),
+            ),
+            // Down: after so few attempts the library still takes the read and waits.
+            (
+                down.as_str(),
+                "the relay sent no end of stored events within 10 s".to_owned(),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let relay = Client::new(Keys::generate());
+            relay.add_relay(url).await.unwrap();
+            if n != 1 {
+                relay.connect().await;
+                relay
+                    .wait_for_connection(std::time::Duration::from_secs(2))
+                    .await;
+            }
+            let live = LiveForum::new(
+                Some(&w.base),
+                w.live.http.clone(),
+                w.live.secret,
+                relay,
+                ForumHealth::default(),
+            );
+            let id = format!("vc-elev-relay-{n}");
+            w.approved(&id, 1_000).await;
+            let case = w.claim(&id).await;
+            let p = confirm_at_point_of_use(&w.repo, &id, &case, &live, &w.authority(), |id| {
+                w.journaled(id)
+            })
+            .await;
+            let PointOfUse::ProceedApiOnly(note) = &p else {
+                panic!("{p:?}");
+            };
+            assert!(note.contains(&expected), "{n}: {note}");
+            without_address(note);
+            // By the next read the library has counted enough attempts to refuse it.
+            if n == 2 {
+                continue;
+            }
+            // The forum holds no decision, and the relay cannot be asked: the case is held.
+            let id = format!("vc-elev-relay-held-{n}");
+            w.approved(&id, 1_000).await;
+            w.forum.lock().unwrap().rows.retain(|row| row.case_id != id);
+            let case = w.claim(&id).await;
+            let p = confirm_at_point_of_use(&w.repo, &id, &case, &live, &w.authority(), |id| {
+                w.journaled(id)
+            })
+            .await;
+            assert!(held(&p).contains(&expected), "{}", held(&p));
+            let reason = w.last_reason(&id).await;
+            assert!(reason.contains(&expected), "{reason}");
+        }
+        drop(silent);
+        without_address(&stored(&w));
+    }
+
+    /// What is read from a stored reason is its prefix and class, never its text. A case held
+    /// before the address left the reasons keeps its place: nothing is written until it is due,
+    /// and the next try counts on from the ones before.
+    #[tokio::test]
+    async fn a_case_held_with_the_old_text_does_not_look_new() {
+        let w = World::new().await;
+        let old = "http://made-up-user:made-up-pass@127.0.0.1:1/api/governance/decisions?limit=200";
+        for class in [
+            "unreachable",
+            "not-configured",
+            "disagreement",
+            "not-held",
+            "invalid-response",
+            "not-yet-consistent",
+        ] {
+            let mut plans = Vec::new();
+            for (n, address) in [old.to_owned(), origin(old)].iter().enumerate() {
+                let id = format!("vc-elev-{class}-{n}");
+                w.approved(&id, 1_000).await;
+                w.claim(&id).await;
+                let reason = format!("{FORUM_UNCONFIRMED} [{class}] GET {address} answered 503");
+                crate::actors::case_application::fail(&w.repo, &id, &reason).await;
+                let log = w.repo.transitions_for(&id).await.unwrap();
+                let mut plan = unconfirmed_plan(&log, wall_ms()).unwrap();
+                let last = plan.last_at_ms;
+                plan.next_at_ms = plan.next_at_ms.map(|next| next - last);
+                (plan.first_at_ms, plan.last_at_ms) = (plan.first_at_ms - last, 0);
+                plans.push(plan);
+            }
+            assert_eq!(plans[0], plans[1], "{class}");
+        }
+        w.forum.lock().unwrap().down = true;
+        let id = "vc-elev-unreachable-0";
+        let before = w.repo.transitions_for(id).await.unwrap();
+        let first = unconfirmed_plan(&before, wall_ms()).unwrap();
+        let next = first.next_at_ms.unwrap();
+        release_unconfirmed_at(&w.repo, id, next - 1, &w.live).await;
+        let log = w.repo.transitions_for(id).await.unwrap();
+        assert_eq!(
+            log.len(),
+            before.len(),
+            "it was written again before it was due"
+        );
+        assert!(log.last().unwrap().reason.as_deref().unwrap().contains(old));
+        assert_eq!(
+            release_unconfirmed_at(&w.repo, id, next, &w.live).await,
+            [id]
+        );
+        let case = w.claim(id).await;
+        held(&w.confirm(&case).await);
+        let log = w.repo.transitions_for(id).await.unwrap();
+        let plan = unconfirmed_plan(&log, wall_ms()).unwrap();
+        assert_eq!((plan.attempts, plan.first_at_ms), (2, first.first_at_ms));
+        // The new entry is clean, and the old one is as it was.
+        without_address(log.last().unwrap().reason.as_deref().unwrap());
+        assert_eq!(log[before.len() - 1].reason, before.last().unwrap().reason);
+    }
+
+    /// What the forum answered to a decision was stored in full, and goes into a new reason.
+    #[test]
+    fn an_old_answer_to_a_forward_is_cut_when_it_is_quoted() {
+        let old =
+            "refused: forum rejected: blocked: not at wss://relay.example/made-up?key=made-up";
+        let note = forward_note(Some(old));
+        assert!(note.contains("not at wss://relay.example"), "{note}");
+        without_address(&note);
+        let old = "refused: forum rejected: blocked: not at /made-up-path";
+        let relay = ["wss://relay.example/made-up-path".to_owned()];
+        let note = forward_note_without(&relay, Some(old));
+        assert!(note.contains(WORDS_LEFT_OUT), "{note}");
+        without_address(&note);
     }
 }

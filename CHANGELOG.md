@@ -7,6 +7,162 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-01: co-analysis, a switch for the owner's trial on the real corpus
+
+- **`CO_ANALYSIS_OWNER_TRIAL=1` lets an administrator load questions about the real corpus,** for an informal trial by its owner on his own
+  pages. It works only beside `CO_ANALYSIS_EXPERIMENT=1`, is off by default and never on in production: a production server ignores both and logs
+  it. Without it nothing changes, and only made-up test data can be loaded.
+- **Every other rule holds for real questions too:** public pages only, checked at every read; blind until one's own first verdict; erased by the
+  sync when a page is withdrawn. Everybody with a stored role of Editor or above on that server can read them, and both clients show them
+  without the label of made-up data and with "Experiment. No method has passed its test yet."
+- The switch governs loading only: questions loaded with it stay readable without it, until they are erased or the experiment is off.
+- **Not a blind review, not a study, and it promotes nothing.** Verdicts given in it are the owner's notes and no evidence that a method finds
+  links worth having (ADR-2275, proposed). No question from the real corpus has been loaded or shown yet.
+
+### 2027-01-01: co-analysis, the test of fused lists again on a public corpus
+
+- **The result: undecided.** The test of fused lists was run once more on a corpus that anyone can rebuild, 11,823 English Wikipedia articles with 91,968
+  linked pairs. As on the private corpus, the list fused from shared neighbours and keyword search ranked balanced pairs better than
+  its better part (0.746 against 0.717) and found fewer hidden links in 20 rounds of 1,000 places (447 against 494, of 16,286). But here the loss is not clear of
+  chance: 0.91 times the better part, 95% interval 0.77 to 1.07, where the private corpus gave 0.75 (0.65 to 0.86). The label is
+  "no gain shown". So the clear loss was not reproduced, and a smaller one is not ruled out.
+- **Without a label:** in the first 100 places the fused list found more than shared neighbours (82 against 44), the other way round from the private corpus,
+  where the difference was not clear (109 against 133); and the list fused
+  with text similarity had both the best ranking (0.753) and the most finds at 1,000 (554).
+- **Anyone can rerun it:** rules, selection rule, revision ids, scripts and every hidden link with the lists that found it are in
+  `crates/coanalysis/results/coanalysis-fusion-public-1/` (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`). The article text is not in the
+  repository. The kit's code and its digest are unchanged; the steps are run by an example, `fusion_public`.
+- **Limits:** a development test, not a preregistered study. Every hidden link lost text here, so the split by lost text says nothing on this corpus.
+
+### 2027-01-01: co-analysis, frame and layout-step time with a question shown
+
+- **Showing a question made no clear difference to the layout step or to the app's GPU time in a headset, and a small one, about 1 % on the
+  mean, to the desktop frame** on the owner's workstation at `4000f3fc6` (a development measurement, not a benchmark study; figures as
+  reported by the session that ran it). Median without and with a question: layout step on the server 1.091 and 1.088 ms at 2,000 nodes,
+  4.098 and 4.089 ms at 9,900; desktop frame 1.410 and 1.420 ms at 2,000 nodes, 1.695 and 1.695 ms at 9,900; GPU time of the app in a real
+  headset at 90 Hz 2.280 and 2.325 ms of 11.1. On the desktop the mean cost was about 1 % with a question and about 1 to 2 % narrowed to the
+  selected page. With the camera still, the interval excludes zero only for the narrowed case; in a slow orbit at 2,000 nodes it does for
+  both (+0.011 ms [+0.003, +0.018] with a question, +0.018 ms [+0.006, +0.029] narrowed). No correction was made for the number of
+  comparisons.
+- **Limits:** the headset was not worn (it lay still, mostly in standby), its scene was made-up content with no server connection, and the
+  desktop page ran in headless Chromium, not a headed browser on a monitor. More client frames were missed with a question open (1.7 %
+  against 0.9 %), higher in all three rounds, but fewest when narrowed, also with a question open (0.3 %). This is not evidence that a
+  question causes them, and a small effect is not ruled out; SteamVR did not count them as reprojected, and that disagreement is unexplained
+  (ADR-2275, ADR-2282, Verification).
+
+### 2027-01-01: co-analysis, a development test of fused lists
+
+- **The result: no. The fused list was worse than shared neighbours alone.** In 20 rounds of 1,000 places the list fused from shared
+  neighbours and keyword search found 654 of 18,040 hidden links; shared neighbours found 870 and keyword search 222. That is 0.75 times
+  the better part (95% interval 0.65 to 0.86). The claim does not hold and nothing is changed: shared neighbours stay the simple method
+  to beat. Over all matched pairs the fused ranking is still the better one (0.869 against 0.807), but not at the top of a list, which is
+  what people read. It was the same corpus as in the recovery test, with links that test had not scored.
+  This holds under this test's way of hiding, which also takes out the text that names the other page: on the 7,334 links that lost no text the two lists were level (129 against 123), and why the loss sits among the others was not tested.
+  (`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).
+- **A development test: does one list of 1,000 pairs fused from shared neighbours and keyword search find at least a fifth more hidden
+  links than the better of the two?** (`crates/coanalysis/PROTOCOL-FUSION.md`, `coanalysis fusion`). Rules written before the run; not a
+  preregistered study. Recorded links are hidden in rounds, lists are made without them, and the hidden links that each list finds
+  are counted. It is recovery, not discovery: no person judges anything, and nothing is promoted by it.
+- **The claim rests on the estimated gain**, by decision of the owner: better than both parts beyond chance (one-sided 97.5%), and by a fifth as estimated.
+  When the true gain is a little below a fifth it can hold by chance; the rules say how often.
+- **The fused list is also held against itself with the keyword scores exchanged among like pairs**, because keyword search falls as
+  pages have more links, and that alone can look like a gain. A gain that does not beat that is marked and does not count.
+- **Nothing is decided about lists of 100 pairs**: the corpus is too small for that.
+- **The kit's code digest changes again.** A table of synthetic tests made by earlier code no longer matches, so another screen
+  would need its own. What the screen and the recovery test compute is unchanged; the log and the scores of a bundle are now
+  shared with the new test.
+
+### 2027-01-01: co-analysis, the fix confirmed on the workstation
+
+- **The fix for questions that stayed hidden has now been run on the owner's workstation**, at `424ca4c36`, with made-up data and no headset on (figures as reported from there, not rerun for this entry).
+  `scripts/co-analysis-acceptance.sh` passed 171 of 171 checks in each of two runs (it had 148 at the commit run before, and grew with #255). The
+  sync after the lock took 19.7 s and 20.2 s, under 30 s, so both runs exercise the fix. The two checks that failed on 31 December pass, and three
+  candidate test programs passed 56 of 56.
+- **The cause is now confirmed by timing there, not inferred.** In an extra run of the version before the fix, asking every 2 s, the question came
+  back 9 to 11 s after the sync answered, 29 to 31 s after the listing made while the folder was locked; 30 s is how long a listing was kept.
+  With that wait all 148 checks passed.
+- **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). **Still not run:** the time of a frame or of a layout step with and
+  without a question shown, and any real headset.
+
+### 2026-12-31: co-analysis, a question is back soon after its page is
+
+- **A question no longer stays hidden for up to 30 s after a locked folder is open again.** While a folder of the vault cannot be read, the
+  server cannot list the corpus whole. It kept such a listing for 30 s like any other, so a question whose page was back answered 404, and the
+  list was empty, also after a sync had seen everything. A request now goes by such a
+  listing for 1 s, or for ten times as long as it took to make if that is longer. **The limit is still 30 s**: one that took 3 s or more, as may
+  happen with a corpus on GitHub, can hide a question for that long. A complete listing is kept as before, and an incomplete one still
+  removes nothing: an independent review found no way in which it could. ADR-2280 has the details.
+- **Found on the owner's workstation**, where `scripts/co-analysis-acceptance.sh` passed 146 of 148 checks in each of two runs at `fbc163b54`. The
+  cause of the two that failed was reproduced here on fast storage; it is inferred for the workstation, whose sync times were not reported.
+  Here the script had passed only because a sync took nearly 30 s. The fix has not been run on the workstation yet.
+- **The acceptance script** now waits until the list has the question that a part is about before it compares the list with a later one, and
+  says how long it waited if that was more than a second.
+- **The GPU gate ran there too, and exited 1**: 4,732 tests passed, 0 failed, 126 ignored and 0 sanitizer errors, but 127 lint warnings against a
+  limit of 33, as many as before co-analysis was merged. ADR-2275 and ADR-2282 have all results. No real headset was used, and the time of a frame
+  with and without a question was not measured.
+
+### 2026-12-31: co-analysis, the questions about the selected page
+
+- **With a page selected in the graph, the list of questions can be narrowed to those that name it,** at the desk and in the headset
+  (Find > Questions): "About this page", with their number, beside "All questions". The order is that of the list, and a question opens, is
+  marked, judged and shown to a room as before (ADR-2282, point 9, proposed).
+- **Selecting a page, counting its questions and narrowing the list send nothing for this,** to the server or a room: each client picks them out of the list it has
+  read already. Opening a question and reading on send what they always sent. So the server still sees which questions a person opens, and could notice
+  that they share a page. Somebody who may not list questions sees no button and no number. The number says "so far" until the list is read to its end.
+- **In the headset, "Next" ends at the last question about the page.** "More questions" asks for the next 20, as at the desk, and opens nothing by itself.
+- **A headset whose wearer loses the role** no longer keeps the list it had read: when a question is not found, it asks for the list once more.
+- Part of the experiment behind `CO_ANALYSIS_EXPERIMENT`, which is off by default. **Automated tests and simulated clients only: no person
+  and no real headset.**
+
+### 2026-12-31: A server that stops gives its data directory back at once
+
+- **The next start is no longer refused because of a program the last server was just starting.** The server, `vault apply` and the
+  commands that correct stored data each hold a lock while they work, and gave it back by closing the lock file. A program that was
+  being started at that moment, such as `git`, kept a copy of the open file for an instant, and the lock with it. The lock is now
+  given back itself. A process that is killed cannot do that, so its lock can still last for that instant.
+
+### 2026-12-31: co-analysis, every automated test run and recorded
+
+**Simulated clients and automated tests only; no GPU gate, no real headset, no production image.** Run on main `3e542e2fb` on a
+machine with no GPU (the server built with its default features against a CUDA toolkit, with no card visible). The headset client
+ran in Godot 4.8-beta2 with software GL, and the browser part in headless Chromium.
+
+| Run | Exit | Passed | Failed | Ignored or skipped |
+|---|---|---|---|---|
+| `cargo test --locked -p visionclaw-candidate` | 0 | 56 | 0 | 0 |
+| The same with `-p visionclaw-xr-presence -p visionclaw-domain -p visionclaw-backup` | 0 | 628 | 0 | 23 (a) |
+| `-p visionclaw-integration-tests`, `backup_posture`, `layer_direction`, `prod_ingress`, `dev_build_inputs` | 0 | 67 | 0 | 0 |
+| `-p vault --test candidate_draft` | 0 | 1 | 0 | 0 |
+| `-p visionclaw-server`, the six integration targets for co-analysis, presence and erasure | 0 | 79 | 0 | 0 |
+| `-p visionclaw-server --lib`, filtered `candidate co_analysis room_roster log_path uri::` (2735 left out) | 0 | 97 | 0 | 0 |
+| `-p visionclaw-server --bin generate_types`, filtered `candidate` (5 left out) | 0 | 3 | 0 | 0 |
+| Desktop Vitest, `features/co-analysis`, `roomStore.test.ts`, `cornerMarks.test.ts` | 0 | 92 | 0 | 8 (b) |
+| Desktop `npm run test`, the whole suite | 0 | 3343 | 0 | 8 (b) |
+| `cargo test --locked -p visionclaw-xr-gdext` in `xr-client/rust` | 0 | 927 | 0 | 3 (c) |
+| Godot GUT suite, all 93 scripts (`gut_guard.sh` passed) | 0 | 1403 | 0 | 0 |
+| `xr-client/tests/tools/test_export.sh` | 0 | 10 | 0 | 0 |
+| `crates/coanalysis`, `cargo test --release` | 0 | 273 | 0 | 11 (d) |
+| `scripts/co-analysis-acceptance.sh`, first run | 1 | 147 | 1 | 0 |
+| The same, second and third runs, nothing changed | 0 | 148 each | 0 | 0 |
+
+(a) Committed-file generators, timing measurements, tests that need a corpus on disk, and documentation examples marked `ignore`;
+none is a co-analysis test. (b) `live.test.ts` needs a running server; the acceptance script runs it. (c) They need captured
+frames or a splat file, or are a timing probe. (d) Two ask outside services; the others need a private corpus snapshot or take
+minutes of processor time.
+
+**The one failure was in the server, and is fixed.** "and gets the same bytes with the question as without it" failed in the first run
+because one visit to the room got `roomParticipants` before `roomJoined`. The room answers a join and sends its lists in rounds of 200 ms.
+If a round fell between its answer and the moment the seat read that answer, the seat passed the list on first. Now the seat
+(`desk_seat.rs`, `enter`) takes nothing else until it has read the answer, as a headset's session already did, so `roomJoined` always comes
+first. No message changed. The room does no more work than before, and neither it nor the socket waits. In the check the question is shown only
+after everybody has entered, so it did not cause that failure; whether the order could have told of a question is in ADR-2282, point 7. A new
+test in `tests/desk_presence.rs` lets a desk in at each of 401 moments, with and without a question: before the fix the order was wrong at the
+two that meet a round. If this check fails again, it prints both lists whole.
+
+Added afterwards: a test that `same-as` with `contrasts-with` is reported as a conflict (seen to fail with the rule disabled).
+With it `crates/coanalysis` ran 274 passed, 0 failed, 11 ignored. It changes the kit's code digest, so a new screen needs its
+own table.
+
 ### 2026-12-30: `vault` and the server's log no longer show the full addresses of the relay and the forum
 
 - **`vault`: help, errors, success messages and the log name the setting instead** (`--relay` or `VAULT_RELAY_URL`, `--forum-api` or
@@ -20,10 +176,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The server's log shows the scheme, host and port of `FORUM_RELAY_URL` and `FORUM_API_URL` and no more**, also where a library's
   error repeats the address. The canary tap logs `CANARY_TAP_RELAY_URL` in the same way. An address that cannot be read is not
   shown. Logs already written are not changed.
-- **Not covered: the reasons of cases and the state of the forum check.** When the forum could not confirm a case, the full forum
-  address can stand in the reason, which the server and `vault apply` keep in their databases, and so in backups of them. Power
-  users can read it in `GET /api/broker/cases/lifecycle`, also under `forum_confirmation`, and in
-  `GET /api/broker/cases/{id}/history`.
+- **The reasons of cases and the state of the forum check show no more than that either.** When the forum cannot confirm a case, the
+  reason that the server and `vault apply` keep in their databases names the scheme, host and port of the forum or its relay. So do
+  `GET /api/broker/cases/lifecycle`, also under `forum_confirmation`, `GET /api/broker/cases/{id}/history` and the answers about a
+  paired signer. A redirect is named by the origin it leads to. When a case is tried again, and what its state is, did not change.
+  When the words of the forum or its relay repeat the path, user, password or key of their own address, they are left out. The status
+  stays, and so does the relay's prefix, such as `blocked:`. The forum's answer to a receipt, which `vault apply` prints, is cut in
+  the same way. **Not recognised** in such words: a user name or path of fewer than 8 characters, a password or key of fewer than 4,
+  one part of a longer path, and what is written in another way, such as in another letter case, with HTML or `\u` escapes, or
+  escaped more than once.
+  **Reasons already stored are not changed**, and neither are backups of them: they can hold the full address. The two routes show
+  them without it, by the same rules, and `vault apply` quotes them so. Where words are left out of a stored reason, what stands
+  before them stays. If a path, user name, password or key in those addresses is an ordinary word, such as `decision`, harmless text
+  with that word is left out too; the stored reason still has it. **Only the addresses in `FORUM_RELAY_URL` and `FORUM_API_URL` now
+  are recognised**, and any address with an `@`. One that you have changed since is still shown to Power users. If your forum or
+  relay address held a password or a key, change it.
 - **The field `relay` is gone from the output of `vault --json propose` and `vault --json panel publish`.** Nothing in this
   repository reads it. A script of yours that does must take the relay from the setting it gave.
 
@@ -138,7 +305,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one draw and nothing per frame; the headset also does one small pass per physics step while a question is marked.
 - **Loading a run** replaces only what a run of the same method name found. `coanalysis bundle` prints that name and says that
   candidates under another one stay.
+- **Rules and kit of a screen by language models:** `crates/coanalysis/PROTOCOL-MODEL-SCREEN.md` fixes how two models judge the first
+  missing links of each simple method against random pairs, and `coanalysis screen` with `model-caller` lists, asks, collects and
+  scores. It gives a direction only and is not the blind review. It ran once on the corpus, on 30 December 2026 (`crates/coanalysis/results/coanalysis-model-screen-1/model-screen-report.md`). No person judged anything, and nothing is promoted by it.
+- **Kit of that screen, changed since its run:** the folder in which the model program runs and the folder of the calls must belong to the
+  user alone, and a row of the repeats table with a held-back number of pairs no longer prints yes counts that narrow it. The finished
+  screen, its report and its table of synthetic tests stay as they are; a new screen would need a table of its own, made with the new code.
+- **Rules of the blind review by people:** `crates/coanalysis/PROTOCOL-BLIND-REVIEW.md` is a draft and not registered. Nothing may be
+  prepared under it.
 - **Not done:** blind review by people, and any measurement or trial in a headset.
+- **Owner decisions of 31 December 2026:** the four symmetric relations and the `same-as` with `contrasts-with` conflict are confirmed as built; ADR-2279 to ADR-2282 stay proposed until people have reviewed candidates; the GPU gate on the owner's workstation and any real headset are NOT RUN.
 
 ### 2026-12-28: after the closing sprint
 

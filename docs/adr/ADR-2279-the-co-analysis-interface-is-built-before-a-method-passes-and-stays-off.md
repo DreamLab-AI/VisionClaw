@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [src/config/co_analysis.rs, src/api_routes.rs]
 amends: [ADR-2275]
 relates: [ADR-2116, ADR-2234, ADR-2276, ADR-2277, ADR-2280, ADR-2281, ADR-2282]
@@ -53,6 +53,8 @@ the old wording there would be nothing to wire in or test.
    both clients show that. The server loads synthetic bundles only and answers any other with 422
    (`bundle-not-synthetic`). That is the plan's default until the owner says whether questions from the real public pages
    may be shown on a development server (`crates/coanalysis/WIRING-PLAN.md`, question 3).
+   **Since 1 January 2027** the owner may switch on a trial over their own pages with a second flag, `CO_ANALYSIS_OWNER_TRIAL`,
+   read and ignored in production like the first (ADR-2275, "Owner's trial on the real corpus"). Without it this point holds as written.
 8. **Built, tested and in use are reported apart.** Finished code moves `implementation_status` only.
    `activation_status` stays `inactive`.
 9. **If no method passes**, ADR-2275 is rejected as it says, and the interface is deleted: routes, store, both clients'
@@ -76,3 +78,10 @@ the flag off, on, and set in production. They were read for this note, not run. 
 
 Read again at `b8a8bb866` on 29 December 2026, the merge of main `a62c5a5bd`: in `src/api_routes.rs` main changed one comment, on the
 broker inbox. The mount and the flag are as they were.
+
+**Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
+candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+Read again at `907406712` on 1 January 2027: `src/config/co_analysis.rs` reads the second flag of point 7 beside the first, at the same moment and by
+the same rules. Neither does anything in production, and each that is set there is logged once. `tests/co_analysis_flag.rs` was run. What the
+first flag does alone did not change.

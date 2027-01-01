@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
@@ -15,7 +15,7 @@ review_trigger: "The first discovery method passes the tests of ADR-2276, or non
 repo: visionclaw
 domain: BASELINE-architecture
 evidence_class: source
-acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no use of the shared room by people and no headset evidence."
+acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no use of the shared room by people and no evidence from a worn headset."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -124,6 +124,7 @@ rule each, stated in full at the head of its file in `crates/coanalysis/src/bund
   `is-a` recorded both ways. This is less than point 3 asks for. Passages are not compared with each other or with
   external sources, since no exact rule reads what a text says. Other relations recorded both ways are not reported,
   since the vocabulary cannot declare a relation asymmetric (ADR-2126).
+  **Owner decision of 31 December 2026:** `contrasts-with` between two pages that are also `same-as` is a conflict, as built.
 - **(b)** `step.rs`: A–C is recorded with a relation that the vocabulary declares transitive, one half of A–B–C is too,
   and the text of the first page of the other half names its last, with nothing recorded between them. A step for which
   no page can be proposed is never asked about: no exact rule says that one is missing.
@@ -139,3 +140,96 @@ is, who may judge it or what follows from it changed.
 
 Read again at `7ed7f877a` on 29 December 2026, after a second look at rooms: in `candidate_handler.rs` who may be told of a question goes by what is so at
 the end of the look, by the same rule as before. Nothing about what a candidate is, who may judge it or what follows from it changed.
+
+**Review of candidates, 30 December 2026.** Nobody has reviewed anything. A screen by two language models comes first and is
+registered separately (`crates/coanalysis/PROTOCOL-MODEL-SCREEN.md`). It gives none of the verdicts of point 5: it can only order
+what is worth showing to people. The rules for the review by people (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) are a draft and not
+registered. As point 5 asks, verdicts are given alone, on a plain sheet. The answers are finer than the four of point 5:
+"worth pursuing" becomes right without a source, "already known" becomes known elsewhere, and "follows from something else"
+and "two names for one thing" are answers of their own.
+
+**On the owner's workstation, 31 December 2026, at `fbc163b54`** (an RTX 6000 Ada, made-up data, no headset on; as reported by the session
+that ran it). This replaces the statement of the same day that the GPU gate had not run.
+- **The four co-analysis test programs** (`candidate_erasure`, `candidate_routes`, `co_analysis_flag`, `desk_presence`): 68 passed, 0 failed.
+- **The GPU gate, `scripts/gpu-physics-gate.sh`: it EXITED 1, so it did not pass.** Its tests: 4,732 passed, 0 failed, 126 ignored; the
+  compute sanitizer found 0 errors. It stopped at its lint limit, with 127 clippy warnings against a limit of 33. The commit just before
+  co-analysis was first merged (`2f93d49b7`) gives 127 too, so the count did not rise with co-analysis. The limit and the count are a matter for
+  the repository as a whole and are not settled here. The check of the ADR index, which the gate did not reach, was run by itself and passed.
+- **`scripts/co-analysis-acceptance.sh`: 146 of 148 in each of two runs.** The same two failed both times: "when the page is back, so are the
+  question and its verdicts", and, for a deleted page, "the list has all the others and no gap". Both have one cause, a fault in the server:
+  it went for 30 s by a listing of the corpus made while a folder was locked (ADR-2280, Verification). That was reproduced here on fast
+  storage, with the same two failures; it is inferred for the workstation, whose sync times were not reported.
+  The script had a part in the second: it took the empty list for the one to compare with. Both are changed in `ea6608948` and `e9aebd783`.
+  **The fix has NOT been run on the workstation.**
+- **Not measured:** the time of a frame or of a layout step with and without a question shown.
+
+Any real headset: **NOT RUN**. The owner decided that the sprint closes without it; it can be run later. Nothing in this record says that it passed.
+
+**On the owner's workstation, 1 January 2027, at `424ca4c36`** (made-up data, no headset on; as reported by the session that ran it).
+This adds to the note of 31 December 2026: the fix has now been run there.
+- **`scripts/co-analysis-acceptance.sh`: 171 of 171 in each of two runs.** It had 148 checks at the commit run before and has grown since with the
+  questions about the selected page (pull request #255). The two checks that failed on 31 December pass. The sync after the lock took 19.7 s and
+  20.2 s, under 30 s, so both runs exercise the fix.
+- **Three of the candidate test programs** (`an_incomplete_listing_removes_nothing`, `candidate_erasure`, `candidate_routes`): 56 of 56 passed.
+- **The cause is now confirmed by timing on the workstation, not inferred.** In an extra run of the version before the fix (`fbc163b54`), with
+  the script changed only to ask every 2 s, the question came back 9 to 11 s after the sync answered. That is 29 to 31 s after the listing made
+  while the folder was locked, and 30 s is how long a listing was kept. With that wait all 148 checks passed.
+- **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33, as recorded above). **Still not run:** the time of a frame or of a layout
+  step with and without a question shown, and any real headset.
+
+**On the owner's workstation, 1 January 2027, at `4000f3fc6`** (an RTX 6000 Ada, made-up data, headset not worn; as reported by the session
+that ran it; a development measurement, not a benchmark study: one machine, one session, three or four rounds of 30 s per condition, with
+the workstation's other development services sharing the card). This adds to the note at `424ca4c36`: the time of a frame and of a layout
+step has now been measured in this limited sense, and the scene has been run on a real headset, unworn and mostly in standby. Intervals are
+rough 95 % intervals over rounds.
+- **Layout step on the server** (the time the server already records, without readback). At 2,000 nodes the median was 1.091 ms without a
+  question and 1.088 ms with one shown to the room; at 9,900 nodes 4.098 ms and 4.089 ms. The differences are within noise: the mean differences
+  were +0.03 ms [-0.08, +0.14] and -0.13 ms [-0.43, +0.17]. The layout was still moving.
+- **Desktop page** (headless Chromium on the card, not a headed browser on a monitor), camera still. At 2,000 nodes the median time of a
+  frame was 1.410 ms without a question, 1.420 ms with a question and its mark, and 1.420 ms narrowed to the selected page; at 9,900 nodes
+  1.695, 1.695 and 1.700 ms. The mean cost was about 1 % with a question and about 1 to 2 % narrowed, which also opens the page's own panel.
+  With the camera still, the interval excludes zero only for the narrowed case: +0.015 ms [+0.005, +0.025] at 2,000 nodes and +0.047 ms
+  [+0.036, +0.059] at 9,900. With a question and not narrowed they were +0.007 ms [-0.004, +0.019] and +0.029 ms [-0.016, +0.075]. In a slow
+  orbit at 2,000 nodes both did: +0.011 ms [+0.003, +0.018] with a question and +0.018 ms [+0.006, +0.029] narrowed. So a small cost, about
+  1 %, is probably real with a question too. No correction was made for the number of comparisons. Capped at 60 Hz the three were alike
+  (2,000 nodes).
+- **Real headset at 90 Hz** (SteamVR's own frame timing). The app's GPU time per frame had a median of 2.280 ms without a question, 2.325 ms
+  with one and 2.284 ms narrowed, of 11.1 ms. The mean difference with a question was +0.003 ms [-0.022, +0.028], and narrowed +0.048 ms
+  [-0.076, +0.173]. There were 90 frames a second in every block and none was reprojected. The mark adds one draw call and about 320 triangles.
+- **The headset lay still and, by SteamVR's log, was mostly in standby. It was NOT worn.** The scene was made-up content filled in directly,
+  with no server connection. No head movement, controllers or comfort was judged.
+- **Missed client frames** (over 16.7 ms) were 0.9 % without a question, 1.7 % with one and 0.3 % narrowed with one open. With a question it
+  was higher than without in all three rounds, but narrowed, also with a question open, had the fewest, and blocks of one condition differed
+  widely. So this is not evidence that a question causes them, and three rounds cannot rule out a small effect. SteamVR did not count them
+  as reprojected, and that disagreement is unexplained.
+- **Still not done:** a headset being worn and moved and connected to a server; the desktop page in a headed browser on a monitor; a settled
+  layout; any judgement by a person.
+
+## Owner's trial on the real corpus (1 January 2027)
+The owner decided on 1 January 2027 to try questions over his own real graph himself. This is what was built for it. At this
+commit no question from the real corpus has been loaded or shown to anybody.
+
+- **What the switch allows.** With `CO_ANALYSIS_OWNER_TRIAL=1` beside `CO_ANALYSIS_EXPERIMENT=1`, the server takes a bundle
+  that is not marked synthetic. Without it such a bundle is refused as before (422, `bundle-not-synthetic`).
+- **Off by default, never on in production.** It does nothing without the first switch. In production both are ignored, and the
+  log says so for each that is set (`src/config/co_analysis.rs`).
+- **What it is for:** an informal trial by the owner of the corpus, on his own pages. It is not a blind review by people, not a
+  study, and promotes nothing: no method passes ADR-2276 by it, the label "No method has passed its test yet." stays, and so does the
+  status of this record.
+- **Verdicts given in it are the owner's notes.** They are not evidence that any method finds links worth having, and are not
+  counted for ADR-2276.
+- **Every other rule holds for a real bundle as for a made-up one:** an administrator loads it with their own key; only public pages,
+  checked when it is loaded and at every read; typed codes and no free text; passages by byte range and digest; blind until the first verdict;
+  erased by the sync when a page is withdrawn. Nothing goes into the graph.
+- **Who can read the questions:** everybody with a stored role of Editor or above on that server, as with any question, and not the
+  owner alone.
+- **The switch governs loading only.** Real questions that were loaded stay readable after it is switched off, until they are erased or the
+  experiment is switched off.
+- **Made-up and real questions do not mix** (ADR-2280, point 8). If the store already has the same question from a made-up
+  bundle, it stays as it is, labelled as made up, and the real one is left out without a word. So a trial is best begun with a store
+  that has no made-up questions.
+- **The label "Synthetic data" is trusted as it is written.** Whoever makes a bundle says whether it is synthetic; the server cannot tell.
+
+Read again at `907406712` on 1 January 2027: in `candidate_handler.rs` a bundle that is not marked synthetic is let past one check if the switch is on,
+and then goes the way of any other. `tests/candidate_routes.rs` and `tests/co_analysis_flag.rs` were run on a machine without a GPU, and so was
+`scripts/co-analysis-acceptance.sh` (176 of 176). All of it used made-up pages, some of them in bundles marked as of the real corpus.

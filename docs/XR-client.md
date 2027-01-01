@@ -1,10 +1,11 @@
 ---
 title: XR Client Architecture
 doc_id: VC-XR
-version: 0.1.76
+version: 0.1.77
 status: draft-for-ratification
 verified_commit: 
 changelog:
+  - "0.1.77 (2026-12-31): Find > Questions: the questions about the selected page, and a wearer who loses the role keeps nothing of the list (ADR-2282, point 9, proposed). No invariant changed. Rust and headless GUT tests only, no headset."
   - "0.1.76 (2026-12-29): Find > Questions in a shared room: showing the open question and taking that back, what others show, and `room` in a verdict; the mark is larger, dark-rimmed and drawn over the titles (ADR-2282, points 5 and 7). No invariant changed. Rust and headless GUT tests only, no headset."
   - "0.1.75 (2026-12-29): Find > Questions: the server takes erasing and loading from the person's own key only, and a verdict of somebody who has lost the role closes the question (ADR-2281). No invariant changed. Rust tests only, no headset."
   - "0.1.74 (2026-12-29): the page Find > Questions and the mark of the open question (ADR-2282, proposed; there only where the server offers it, off by default). No invariant changed. Rust and headless GUT tests only, no headset."
@@ -1412,6 +1413,12 @@ of its own (`PLACES`), each page of which names the sections its controls belong
   minute (`ROOM_FETCHES`, `candidates/room.rs`); answers are kept for a minute after a question is taken back, and one more is named with "open it
   yourself to read it" until the minute is over. What the wearer opens is not counted. A verdict given in a room names the room. No
   headset evidence yet.
+  While a node that stands for a page is selected and no question is open, a row of two buttons goes between all questions and those that
+  name the page, with their number (ADR-2282, point 9). They are picked out of the list the headset has. Selecting, counting and
+  narrowing send nothing to the server for this; opening a question and reading on send what they always sent, so the server sees which questions are
+  opened and could notice that they share a page. "So far" says that the list was not read to its end. Next ends at the last question about the
+  page; "More questions" beside the two buttons asks for the next 20 and opens nothing. It uses the usual ray press. A question that is not
+  found makes the headset ask for the list once more: if that is gone too, so is the page.
 
 ### Sizes
 

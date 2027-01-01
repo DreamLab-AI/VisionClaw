@@ -108,6 +108,101 @@ static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
 /// repeats it too. In any line, an address with an `@` is cut so: it stands after a user name or
 /// a password, and one in a path or a query cuts the address as well.
 fn without_addresses<'a>(line: Cow<'a, str>, forum: &[String]) -> Cow<'a, str> {
+    cut(line, forum, false)
+}
+
+/// `text` with [`origin`] in place of every address: for the words of a library, the forum or
+/// its relay that go into a reason, which is stored and shown.
+pub(crate) fn origins_only(text: &str) -> String {
+    cut(Cow::Borrowed(text), &FORUM, true).into_owned()
+}
+
+/// What a reason says where [`own_words`] has nothing to give.
+pub(crate) const WORDS_LEFT_OUT: &str = "the words repeat a configured address and are left out";
+
+/// The addresses of the forum's relay and its API that this server was given.
+pub(crate) fn forum_addresses() -> &'static [String] {
+    &FORUM
+}
+
+/// What another party said, for a reason: each address in it by its origin. `None` when it
+/// still repeats a part of one of `addresses`. Give it all that was said: a part that is cut
+/// is not recognised.
+pub(crate) fn own_words(addresses: &[impl AsRef<str>], said: &str) -> Option<String> {
+    let words = origins_only(said);
+    (!repeats(addresses, &words)).then_some(words)
+}
+
+/// Whether `words` repeat a part of one of `addresses` that can be a secret: its password, a
+/// value of its query, its user name or its path. The short ones are not looked for.
+fn repeats(addresses: &[impl AsRef<str>], words: &str) -> bool {
+    let read = |text: &str| {
+        let bytes = urlencoding::decode_binary(text.as_bytes()).into_owned();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let plain = read(&words.replace("\\/", "/"));
+    addresses.iter().any(|address| {
+        let Ok(address) = Url::parse(address.as_ref()) else {
+            return false;
+        };
+        let values = address
+            .query()
+            .into_iter()
+            .flat_map(|query| query.split('&'));
+        let values = values.map(|pair| pair.split_once('=').map_or(pair, |(_, value)| value));
+        let secrets = values
+            .chain(address.password())
+            .filter(|part| part.len() >= 4);
+        let names = [address.username(), address.path().trim_matches('/')];
+        let names = names.into_iter().filter(|part| part.len() >= 8);
+        let mut parts = secrets.chain(names).map(read);
+        parts.any(|part| words.contains(&part) || plain.contains(&part))
+    })
+}
+
+/// A stored reason as it may be shown. Those stored before 30 December 2026 can hold the whole
+/// address of the forum or its relay; the stored text stays as it is, and this takes the address
+/// out when it is read, by the rules that new reasons are written with ([`without_forum`] and
+/// [`own_words`]). A reason that has none of it stays the same, and so does one already cut.
+///
+/// Where a part of an address stands by itself, the reason is shown up to the last `: ` before it,
+/// so that it still says what failed, and [`WORDS_LEFT_OUT`] follows. If a path, user name,
+/// password or key in those addresses is an ordinary word, such as `decision`, harmless text with
+/// that word is left out too; the stored reason still has it.
+///
+/// **Limit:** only `addresses` are recognised, those of the current configuration. One that was
+/// configured when the reason was stored and has been changed since is shown as it is stored,
+/// unless it has an `@` in it. What [`own_words`] does not recognise is not recognised here either.
+pub(crate) fn stored_reason(addresses: &[String], reason: &str) -> String {
+    let shown = without_addresses(Cow::Borrowed(reason), addresses);
+    if !repeats(addresses, &shown) {
+        return shown.into_owned();
+    }
+    let words = cut(Cow::Borrowed(reason), addresses, true);
+    if !repeats(addresses, &words) {
+        return words.into_owned();
+    }
+    // An end inside the part leaves half of it before and half behind, and neither is recognised.
+    // So the part must stand whole behind the end that is taken.
+    let start = words
+        .rmatch_indices(": ")
+        .map(|(at, _)| words.split_at(at + 1))
+        .find(|(start, rest)| !repeats(addresses, start) && repeats(addresses, rest));
+    start.map_or_else(
+        || WORDS_LEFT_OUT.to_owned(),
+        |(start, _)| format!("{start} {WORDS_LEFT_OUT}"),
+    )
+}
+
+/// `text` as the log would show it: an address of the forum, or one with a user name or a
+/// password, is cut wherever it came from. Other addresses, such as the names of classes, stay
+/// in a text that has none of the forum's.
+pub(crate) fn without_forum(text: &str) -> String {
+    without_addresses(Cow::Borrowed(text), &FORUM).into_owned()
+}
+
+/// See [`without_addresses`]; `every` cuts each address, whatever else is in the line.
+fn cut<'a>(line: Cow<'a, str>, forum: &[String], every: bool) -> Cow<'a, str> {
     let place = |url: &Url| Some((url.host_str()?.to_owned(), url.port_or_known_default()));
     let mut line = line;
     // One that is an address up to its end is found below, whatever follows it in the line.
@@ -149,15 +244,15 @@ fn without_addresses<'a>(line: Cow<'a, str>, forum: &[String]) -> Cow<'a, str> {
         url.and_then(|url| place(&url))
             .is_some_and(|at| forum.contains(&at))
     });
-    let cut = ADDRESS.replace_all(&line, |found: &Captures<'_>| {
+    let shown = ADDRESS.replace_all(&line, |found: &Captures<'_>| {
         let (address, rest) = found[0].split_at(address(&found[0]));
-        if of_forum || address.contains('@') {
+        if every || of_forum || address.contains('@') {
             format!("{}{rest}", origin(address))
         } else {
             found[0].to_owned()
         }
     });
-    Cow::Owned(cut.into_owned())
+    Cow::Owned(shown.into_owned())
 }
 
 /// Where the log goes, without the addresses of the forum ([`origin`] stands for them) and
@@ -326,6 +421,60 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_stored_reason_is_shown_as_a_new_one_is_written() {
+        let addresses = [
+            "wss://made-up-user:made-up-pass@relay.example/made-up-path".to_owned(),
+            "https://forum.example/?key=made-up%3A%20key".to_owned(),
+        ];
+        let left = |start: &str| format!("{start}{WORDS_LEFT_OUT}");
+        for (stored, shown) in [
+            // The relay's address, and the forum's, whose key has no `@` before it.
+            (
+                "forum rejected: blocked: not at wss://made-up-user:made-up-pass@relay.example/made-up-path",
+                "forum rejected: blocked: not at wss://relay.example".to_owned(),
+            ),
+            (
+                "forum_unconfirmed: [unreachable] GET https://forum.example/?key=made-up%3A%20key&limit=200: no answer; next try soon",
+                "forum_unconfirmed: [unreachable] GET https://forum.example: no answer; next try soon".to_owned(),
+            ),
+            // A part of it without its host: what failed is still told.
+            (
+                "forum_unconfirmed: [not-configured] GET https://forum.example answered 401: not for made-up-pass",
+                left("forum_unconfirmed: [not-configured] GET https://forum.example answered 401: "),
+            ),
+            (
+                "refused: Cannot GET /made-up-path/api: gone",
+                left("refused: "),
+            ),
+            ("no user made-up-user", left("")),
+            // No start is kept that ends inside the key.
+            ("refused: the key made-up: key is old", left("refused: ")),
+            // Of another host.
+            (
+                "a redirect to https://else.example/?back=made-up-path; not followed",
+                "a redirect to https://else.example; not followed".to_owned(),
+            ),
+        ] {
+            assert_eq!(stored_reason(&addresses, stored), shown);
+            assert_eq!(stored_reason(&addresses, &shown), shown, "cut twice");
+        }
+        for same in [
+            "",
+            "no GitHub token",
+            "https://code.example/tide/pull/12",
+            "no such class https://classes.example/tide#Table",
+            // As they are written now.
+            "forum_unconfirmed: [unreachable] GET https://forum.example answered 503",
+            "forum rejected: blocked: the words repeat a configured address and are left out",
+        ] {
+            assert_eq!(stored_reason(&addresses, same), same);
+        }
+        // The limit: an address that is not configured any more.
+        let old = "GET https://old.example/?key=made-up-old answered 503";
+        assert_eq!(stored_reason(&addresses, old), old);
+    }
+
+    #[test]
     fn what_follows_the_forums_address_does_not_hide_its_host() {
         for (scheme, rest) in [
             ("https", "api/x"),
@@ -362,6 +511,46 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    /// Each part that can be told from other words, as given and with its escapes read.
+    #[test]
+    fn words_that_repeat_a_part_of_an_address_are_none() {
+        let address = "wss://made-up-user:p%40ss@relay.example/a-long-path?key=w%C3%B6rd";
+        for said in [
+            "blocked: not at /a-long-path",
+            "user made-up-user is unknown",
+            "bad password p@ss",
+            "bad password p%40ss",
+            "bad key w\u{f6}rd",
+            r"see https:\/\/made-up-user:x@else.example\/",
+            "see /login?next=https%3A%2F%2Felse.example%2Fa-long-path",
+        ] {
+            assert_eq!(
+                own_words(&["https://else.example", address], said),
+                None,
+                "{said}"
+            );
+            assert_eq!(
+                own_words(&["https://else.example"], said).as_deref(),
+                Some(said)
+            );
+        }
+        assert_eq!(
+            own_words(&[address], &format!("not at {address}")).as_deref(),
+            Some("not at wss://relay.example")
+        );
+    }
+
+    #[test]
+    fn a_reason_keeps_the_words_and_the_origin_of_each_address() {
+        assert_eq!(
+            origins_only(
+                "blocked: 'wss://user:pass@relay.example/x?key=k' is not wss://127.1:7/, see https://help.example/auth."
+            ),
+            "blocked: 'wss://relay.example' is not wss://127.0.0.1:7, see https://help.example."
+        );
+        assert_eq!(origins_only("timeout: 5 of 6"), "timeout: 5 of 6");
     }
 
     #[test]
