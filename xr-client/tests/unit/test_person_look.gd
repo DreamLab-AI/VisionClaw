@@ -229,3 +229,30 @@ func test_a_name_is_one_line() -> void:
 		assert_false(shown.contains(char(code)), "U+%04X" % code)
 	assert_string_starts_with(shown, "Bob")
 	assert_string_starts_with(av.shown_name("\n%s\n" % char(0x2029), "did:nostr:abcd1234"), "XR User 1234")
+
+
+func test_a_suit_has_shoulders_and_a_flat_waist_at_both_distances() -> void:
+	for mesh: ArrayMesh in [PersonLook.near_mesh(), PersonLook.far_mesh()]:
+		var a := mesh.surface_get_arrays(0)
+		var waist := 0.0
+		var shoulder := 0.0
+		for i in a[Mesh.ARRAY_VERTEX].size():
+			var point: Vector3 = a[Mesh.ARRAY_VERTEX][i]
+			if a[Mesh.ARRAY_TEX_UV][i].y < 0.5:
+				continue
+			if point.y < -0.53:
+				waist = maxf(waist, absf(point.x))
+			if point.y > -0.20:
+				shoulder = maxf(shoulder, absf(point.x))
+		assert_gt(waist, shoulder * 0.5, "a broad hem instead of a spike")
+		assert_gt(shoulder, waist, "the jacket narrows toward the waist")
+
+
+func test_neck_reaches_the_helmet_in_both_meshes() -> void:
+	for mesh: ArrayMesh in [PersonLook.near_mesh(), PersonLook.far_mesh()]:
+		var a := mesh.surface_get_arrays(0)
+		var top := -INF
+		for i in a[Mesh.ARRAY_VERTEX].size():
+			if a[Mesh.ARRAY_TEX_UV][i].y > 0.5:
+				top = maxf(top, a[Mesh.ARRAY_VERTEX][i].y)
+		assert_gte(top, 0.0, "the jacket reaches the neck pivot")

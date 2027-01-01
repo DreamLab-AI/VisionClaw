@@ -466,12 +466,14 @@ Physics/layout HTTP writes attach a per-request NIP-98 `Authorization: Nostr
   and a change of room clear them too. Nobody is drawn before their first pose. Level of detail measures
   the head. A head nearer than 0.9 m fades and is gone at 0.5 m, with a ring on the floor in its place.
 - **What they look like (ADR-2239).** `person_look.gd` builds the meshes. The visor is the front of the head.
+  The helmet has side covers and a dark lens. The jacket has a contrasting collar and a small diamond
+  on the front. At a desk, the helmet marker carries the same crown and band count as the headset avatar.
   The body hangs from the head and turns with it; it has no arms, because none are tracked. Hands point
   along the aim, thumb inwards, the left cuff pale and the right one dark. SHA-256 of the key gives one of eight
   colours and one of eight markings, the same on every headset; two people can share a look. The colours are
   kept clear of the domain, agent and highlight colours by `test_person_look.gd`: change either side and
   it says so. The community palette and the memory cloud's colours are not checked. A person is 956 triangles
-  near by, and 344 when five others are nearer. Everybody near is one draw, heads and bodies together, and so are the hands
+  near by, and 336 when five others are nearer. Everybody near is one draw, heads and bodies together, and so are the hands
   (`scripts/crowd_view.gd`, ADR-2268); the names and badges are in the text batch.
 - **Where they begin (ADR-2239).** After `joined`, a headset sends no pose until it has settled
   (`start_spot.gd`): it waits a short time for a pose from everybody who was there before it, stays put if it is

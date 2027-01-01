@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DARK, PALE, PERSON_COLOURS, inkOn, personColour, personName } from '../personLook';
+import { DARK, PALE, PERSON_COLOURS, inkOn, personColour, personMark, personName } from '../personLook';
 
 const HEADSET = readFileSync(resolve(__dirname, '../../../../../xr-client/scripts/person_look.gd'), 'utf8');
 /** Also read by the headset's `tests/unit/test_room_marks.gd`. */
@@ -22,6 +22,13 @@ describe('how another person is shown', () => {
       expect(personColour(did)).toBe(colour);
       expect(personColour(did.toUpperCase().replace('DID:NOSTR', 'did:nostr'))).toBe(colour);
     }
+  });
+
+  it('matches the crown and band indices used by the XR renderer', () => {
+    expect(personMark('did:nostr:' + 'a'.repeat(64))).toBe(0);
+    expect(personMark('did:nostr:' + 'B'.repeat(64))).toBe(2);
+    expect(personMark('did:nostr:' + '4'.padStart(64, '0'))).toBe(4);
+    expect(personMark('b'.padStart(64, '0'))).toBe(7);
   });
 
   it('names somebody by the name they chose, or by the end of their key', () => {

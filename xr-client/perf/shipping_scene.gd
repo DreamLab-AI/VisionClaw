@@ -257,7 +257,7 @@ func _stand(view: String) -> void:
 	eye.global_position = Vector3(0.0, 1.6, 0.0)
 	eye.look_at(middle)
 	scene.hud.global_position = Vector3(0.0, 1.0, 40.0)      # behind, as when it is put away
-	# Edges fade almost out every 36 s. Held at their brightest, two runs give like pictures;
+	# Edges breathe once a minute. Held at their brightest, two runs give like pictures;
 	# they are drawn, and counted, the same at any brightness.
 	for m: ShaderMaterial in scene._beat.pulse_materials():
 		m.set_shader_parameter("breathe_depth", 0.0)
@@ -285,6 +285,11 @@ func _use(view: String) -> void:
 	var extra: Array = []
 	for i: int in 4:
 		extra.append({"volume": vid, "conn": conn, "node_id": first + 1 + i})
+	# Only the ontology has a phrase. Include its text cost without a local trial snapshot.
+	if vid == &"ontology":
+		var label: String = scene._conns[conn].client.label_of(first)
+		var key: String = scene._slugify(label if label != "" else "#%d" % first)
+		scene._phrase_by_page[key] = "A river carves its channel\nthrough many small changes.\n— River systems"
 	scene.select_volume_node(vid, conn, first, extra)
 	# Work in Codescape puts the memory cloud away, and leaving it does not bring it back.
 	if vid != &"codescape":
@@ -305,7 +310,8 @@ func _use(view: String) -> void:
 
 func _in_use() -> Dictionary:
 	return {"menu": scene._radial.visible, "left hand": scene._hands.hand_shown(0), "right hand": scene._hands.hand_shown(1),
-		"ray": scene._hands.ray_shown(1), "selected name": scene._selection_label.visible,
+		"ray": scene._hands.ray_shown(1), "selected name": not scene.hud.selection_line().is_empty(),
+		"ontology phrase": scene._selection_label.visible == (scene._sel_volume == &"ontology"),
 		"selection marks": scene._highlight_marks.multimesh.visible_instance_count > 1,
 		"hulls": _hulls_as_there_is_room(), "palm hint": _seen.has("palm hint"),
 		"hover ring": _seen.has("hover ring"), "line in the view": _seen.has("line in the view")}

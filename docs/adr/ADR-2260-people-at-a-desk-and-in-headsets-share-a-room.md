@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 03de36ab77ca2c73308e5e22777f4b7bdb05594e
+verified_commit: e903111af91363ee6ca3b7861d0787116b38b475
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -31,6 +31,8 @@ relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
 5. **Frames are additive**: `room*` on `/wss`, `participants` and `participant_state` on `/ws/presence`. A headset says what its user points at only after it has been sent `participants`, because an older server closes on any text. An older headset is sent one `participants` and no more.
 6. **What is drawn.** A ring (desk) or a shell clear in the middle (headset) round the node in the person's avatar colour with a pale edge, and their name; stronger when held. A node this view does not draw is not marked, and the desk panel says so and offers no flight. A visor where a headset user's head is, at desks only. There are only eight colours, so a person is never told apart by colour alone: a mark has a name, two people of one name have the end of their key added, and the chip that opens the panel shows initials and a count. A name that draws nothing is no name, and characters that reorder or hide text are removed. Marks do not pulse, and the camera jumps rather than flies under Reduce motion.
 7. **A head's place is sent in the graph's coordinates**, since each headset sizes and places its own volumes. The room's metric poses (ADR-2237) are not sent to desks.
+
+**2026-12-30, `b9f6800c3`.** The desktop visor now shows the same crown and zero to three bands as the headset. The texture is reused while the head moves. Names, surface visibility and selection rings retain their existing rules.
 
 ## Consequences
 - People at desks take places in a room: `PRESENCE_MAX_MEMBERS_PER_ROOM` may need raising.

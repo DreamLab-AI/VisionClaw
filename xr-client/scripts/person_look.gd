@@ -53,23 +53,23 @@ static func of_key(did: String) -> Vector2i:
 
 ## Somebody near by, in the place of the head: seen from the eyes, as the pose sent is the headset's,
 ## so the visor is at the origin and the skull behind it. It looks along -Z. The body is neck,
-## shoulders and chest down from [constant NECK], ending in a point: a suggestion of somebody standing
+## shoulders and chest down from [constant NECK], ending at the waist: a suggestion of somebody standing
 ## there, with nothing that could be taken for tracked arms or legs. It turns under the head, so its
 ## vertices have UV.y 1 and the shader hangs them there (person_common.gdshaderinc).
 static func near_mesh() -> ArrayMesh:
 	if _near == null:
 		var st := _begin()
 		_loft(st, Vector3.AXIS_Y, 14, 2.3, [
-			[-0.620, 0.0, 0.0, 0.030, 0.024], [-0.540, 0.0, 0.0, 0.092, 0.066],
+			[-0.555, 0.0, 0.0, 0.113, 0.070], [-0.525, 0.0, 0.0, 0.136, 0.085],
 			[-0.405, 0.0, 0.0, 0.146, 0.092], [-0.375, 0.0, 0.0, 0.155, 0.096],
 			[-0.340, 0.0, 0.0, 0.165, 0.099], [-0.310, 0.0, 0.0, 0.172, 0.101],
 			[-0.275, 0.0, 0.0, 0.180, 0.103], [-0.245, 0.0, 0.0, 0.186, 0.103],
-			[-0.150, 0.0, 0.0, 0.186, 0.092], [-0.105, 0.0, 0.0, 0.130, 0.072],
-			[-0.075, 0.0, 0.0, 0.056, 0.052], [0.020, 0.0, 0.0, 0.044, 0.046],
+			[-0.150, 0.0, 0.0, 0.201, 0.094], [-0.109, 0.0, 0.0, 0.166, 0.079],
+			[-0.076, 0.0, 0.0, 0.085, 0.070], [0.020, 0.0, 0.0, 0.044, 0.046],
 		], [Paint.OWN, Paint.OWN, Paint.BAND_3, Paint.OWN, Paint.BAND_2, Paint.OWN, Paint.BAND_1,
 			Paint.OWN, Paint.OWN, Paint.OWN, Paint.OWN], 1.0)
 		_loft(st, Vector3.AXIS_Y, 14, 2.4, [
-			[-0.135, 0.0, 0.060, 0.040, 0.050], [-0.105, 0.0, 0.070, 0.066, 0.082],
+			[-0.135, 0.0, 0.060, 0.054, 0.065], [-0.105, 0.0, 0.070, 0.066, 0.082],
 			[-0.030, 0.0, 0.085, 0.080, 0.100], [0.050, 0.0, 0.088, 0.084, 0.104],
 			[0.078, 0.0, 0.089, 0.078, 0.097], [0.108, 0.0, 0.090, 0.060, 0.076],
 			[0.124, 0.0, 0.092, 0.032, 0.042],
@@ -95,7 +95,7 @@ static func hand_mesh() -> ArrayMesh:
 	if _hand == null:
 		var st := _begin()
 		_loft(st, Vector3.AXIS_Z, 10, 2.6, [
-			[-0.115, 0.0, 0.0, 0.010, 0.006], [-0.080, 0.0, 0.0, 0.032, 0.013],
+			[-0.110, 0.0, 0.0, 0.026, 0.011], [-0.087, 0.0, 0.0, 0.037, 0.016],
 			[-0.025, 0.0, 0.0, 0.043, 0.018], [0.030, 0.0, 0.0, 0.036, 0.020],
 			[0.034, 0.0, 0.0, 0.040, 0.029], [0.075, 0.0, 0.0, 0.040, 0.029],
 		], [Paint.OWN, Paint.OWN, Paint.OWN, Paint.CUFF, Paint.CUFF])
@@ -115,7 +115,7 @@ static func far_mesh() -> ArrayMesh:
 	if _far == null:
 		var st := _begin()
 		_loft(st, Vector3.AXIS_Y, 8, 2.4, [
-			[-0.135, 0.0, 0.060, 0.042, 0.052], [-0.030, 0.0, 0.085, 0.084, 0.104],
+			[-0.135, 0.0, 0.060, 0.054, 0.066], [-0.030, 0.0, 0.085, 0.084, 0.104],
 			[0.078, 0.0, 0.089, 0.081, 0.100], [0.124, 0.0, 0.092, 0.034, 0.044],
 		], [Paint.OWN, Paint.OWN, Paint.CROWN])
 		for visor: Array in [
@@ -123,12 +123,12 @@ static func far_mesh() -> ArrayMesh:
 				[Paint.BLACK, [-0.058, 0.0, 0.005, 0.066, 0.026], [-0.030, 0.0, 0.005, 0.078, 0.034]]]:
 			_loft(st, Vector3.AXIS_Z, 8, 4.0, [visor[1], visor[2]], [visor[0]])
 		_loft(st, Vector3.AXIS_Y, 8, 2.3, [
-			[-0.620, 0.0, 0.0, 0.034, 0.027], [-0.405, 0.0, 0.0, 0.150, 0.095],
+			[-0.555, 0.0, 0.0, 0.122, 0.075], [-0.405, 0.0, 0.0, 0.150, 0.095],
 			[-0.375, 0.0, 0.0, 0.159, 0.099], [-0.340, 0.0, 0.0, 0.169, 0.102],
 			[-0.310, 0.0, 0.0, 0.176, 0.104], [-0.275, 0.0, 0.0, 0.184, 0.106],
-			[-0.245, 0.0, 0.0, 0.190, 0.106], [-0.150, 0.0, 0.0, 0.190, 0.095],
-			[-0.075, 0.0, 0.0, 0.058, 0.054],
-		], [Paint.OWN, Paint.BAND_3, Paint.OWN, Paint.BAND_2, Paint.OWN, Paint.BAND_1, Paint.OWN, Paint.OWN], 1.0)
+			[-0.245, 0.0, 0.0, 0.190, 0.106], [-0.150, 0.0, 0.0, 0.207, 0.097],
+			[-0.076, 0.0, 0.0, 0.087, 0.072], [0.020, 0.0, 0.0, 0.046, 0.048],
+		], [Paint.OWN, Paint.BAND_3, Paint.OWN, Paint.BAND_2, Paint.OWN, Paint.BAND_1, Paint.OWN, Paint.OWN, Paint.OWN], 1.0)
 		_far = _end(st)
 		_far.custom_aabb = REACH
 	return _far
@@ -139,9 +139,9 @@ static func far_hand_mesh() -> ArrayMesh:
 	if _far_hand == null:
 		var st := _begin()
 		_loft(st, Vector3.AXIS_Z, 6, 2.6, [
-			[-0.115, 0.0, 0.0, 0.012, 0.007], [-0.025, 0.0, 0.0, 0.045, 0.019],
+			[-0.110, 0.0, 0.0, 0.035, 0.014],
 			[0.032, 0.0, 0.0, 0.040, 0.027], [0.075, 0.0, 0.0, 0.040, 0.029],
-		], [Paint.OWN, Paint.OWN, Paint.CUFF])
+		], [Paint.OWN, Paint.CUFF])
 		_far_hand = _end(st)
 	return _far_hand
 

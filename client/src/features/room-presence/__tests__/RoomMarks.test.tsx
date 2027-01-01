@@ -53,6 +53,25 @@ describe('the marks in the graph', () => {
     expect(useRoomStore.getState().offView.size).toBe(0);
   });
 
+  it('shows the headset bands on the helmet and reuses it as the wearer moves', () => {
+    const did = 'did:nostr:' + 'b'.padStart(64, '0'); // mark 7, crown and three bands
+    const roundRect = vi.fn();
+    const context = {
+      roundRect, scale: vi.fn(), beginPath: vi.fn(), fill: vi.fn(), stroke: vi.fn(),
+      fillText: vi.fn(), measureText: () => ({ width: 22 }),
+    };
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValueOnce(context as unknown as CanvasRenderingContext2D);
+    useRoomStore.setState({
+      participants: [{ ...ada, surface: 'headset', did, held: [], selected: null }],
+      heads: new Map([[did, [1, 2, 3]]]),
+    });
+    render(marks([]));
+    const bands = () => roundRect.mock.calls.filter(([, , , height]) => height === 3);
+    expect(bands()).toHaveLength(3);
+    act(() => useRoomStore.setState({ heads: new Map([[did, [4, 5, 6]]]) }));
+    expect(bands()).toHaveLength(3);
+  });
+
   it('leaves nothing behind when the graph goes', () => {
     const dropped = vi.spyOn(THREE.SpriteMaterial.prototype, 'dispose');
     const view = render(marks(['1', '2']));
