@@ -15,7 +15,7 @@ review_trigger: "A new kind of candidate, a change to page identity, private or 
 repo: visionclaw
 domain: DATA-authority-erasure
 evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Only synthetic bundles can be loaded; no store with real candidates has been erased or restored."
+acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Only synthetic bundles can be loaded unless the owner's trial of ADR-2275 is switched on; no store with real candidates has been erased or restored."
 ---
 
 # ADR-2280 — Candidates have their own store, identifier and erasure
@@ -84,8 +84,8 @@ change nothing, keep no text and must vanish with their pages. The share store (
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
    out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
    sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is
-   done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), and
-   none while a sync runs.
+   done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), unless the
+   owner's trial is switched on (ADR-2275), and none while a sync runs.
 
    **Known limit.** A web address and the short machine names (generation, method, version) are checked for their form
    only. An address may have 2,048 visible ASCII characters and a machine name 128 without a space, so either could still

@@ -53,6 +53,8 @@ the old wording there would be nothing to wire in or test.
    both clients show that. The server loads synthetic bundles only and answers any other with 422
    (`bundle-not-synthetic`). That is the plan's default until the owner says whether questions from the real public pages
    may be shown on a development server (`crates/coanalysis/WIRING-PLAN.md`, question 3).
+   **Since 1 January 2027** the owner may switch on a trial over their own pages with a second flag, `CO_ANALYSIS_OWNER_TRIAL`,
+   read and ignored in production like the first (ADR-2275, "Owner's trial on the real corpus"). Without it this point holds as written.
 8. **Built, tested and in use are reported apart.** Finished code moves `implementation_status` only.
    `activation_status` stays `inactive`.
 9. **If no method passes**, ADR-2275 is rejected as it says, and the interface is deleted: routes, store, both clients'

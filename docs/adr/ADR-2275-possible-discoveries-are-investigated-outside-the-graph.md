@@ -204,3 +204,28 @@ rough 95 % intervals over rounds.
   as reprojected, and that disagreement is unexplained.
 - **Still not done:** a headset being worn and moved and connected to a server; the desktop page in a headed browser on a monitor; a settled
   layout; any judgement by a person.
+
+## Owner's trial on the real corpus (1 January 2027)
+The owner decided on 1 January 2027 to try questions over his own real graph himself. This is what was built for it. At this
+commit no question from the real corpus has been loaded or shown to anybody.
+
+- **What the switch allows.** With `CO_ANALYSIS_OWNER_TRIAL=1` beside `CO_ANALYSIS_EXPERIMENT=1`, the server takes a bundle
+  that is not marked synthetic. Without it such a bundle is refused as before (422, `bundle-not-synthetic`).
+- **Off by default, never on in production.** It does nothing without the first switch. In production both are ignored, and the
+  log says so for each that is set (`src/config/co_analysis.rs`).
+- **What it is for:** an informal trial by the owner of the corpus, on his own pages. It is not a blind review by people, not a
+  study, and promotes nothing: no method passes ADR-2276 by it, the label "No method has passed its test yet." stays, and so does the
+  status of this record.
+- **Verdicts given in it are the owner's notes.** They are not evidence that any method finds links worth having, and are not
+  counted for ADR-2276.
+- **Every other rule holds for a real bundle as for a made-up one:** an administrator loads it with their own key; only public pages,
+  checked when it is loaded and at every read; typed codes and no free text; passages by byte range and digest; blind until the first verdict;
+  erased by the sync when a page is withdrawn. Nothing goes into the graph.
+- **Who can read the questions:** everybody with a stored role of Editor or above on that server, as with any question, and not the
+  owner alone.
+- **The switch governs loading only.** Real questions that were loaded stay readable after it is switched off, until they are erased or the
+  experiment is switched off.
+- **Made-up and real questions do not mix** (ADR-2280, point 8). If the store already has the same question from a made-up
+  bundle, it stays as it is, labelled as made up, and the real one is left out without a word. So a trial is best begun with a store
+  that has no made-up questions.
+- **The label "Synthetic data" is trusted as it is written.** Whoever makes a bundle says whether it is synthetic; the server cannot tell.

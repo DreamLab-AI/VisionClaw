@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-01: co-analysis, a switch for the owner's trial on the real corpus
+
+- **`CO_ANALYSIS_OWNER_TRIAL=1` lets an administrator load questions about the real corpus,** for an informal trial by its owner on his own
+  pages. It works only beside `CO_ANALYSIS_EXPERIMENT=1`, is off by default and never on in production: a production server ignores both and logs
+  it. Without it nothing changes, and only made-up test data can be loaded.
+- **Every other rule holds for real questions too:** public pages only, checked at every read; blind until one's own first verdict; erased by the
+  sync when a page is withdrawn. Everybody with a stored role of Editor or above on that server can read them, and both clients show them
+  without the label of made-up data and with "Experiment. No method has passed its test yet."
+- The switch governs loading only: questions loaded with it stay readable without it, until they are erased or the experiment is off.
+- **Not a blind review, not a study, and it promotes nothing.** Verdicts given in it are the owner's notes and no evidence that a method finds
+  links worth having (ADR-2275, proposed). No question from the real corpus has been loaded or shown yet.
+
 ### 2027-01-01: co-analysis, the test of fused lists again on a public corpus
 
 - **The result: undecided.** The test of fused lists was run once more on a corpus that anyone can rebuild, 11,823 English Wikipedia articles with 91,968

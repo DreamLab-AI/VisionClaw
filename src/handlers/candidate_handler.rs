@@ -117,6 +117,8 @@ pub struct CoAnalysisParts {
     pub present: PresenceRoomRegistry,
     /// This server's own signing key, which is no person's.
     pub server_key: Option<String>,
+    /// Whether a bundle of the real corpus may be loaded: the owner's trial (ADR-2275).
+    pub takes_real_bundles: bool,
 }
 
 /// The state of the routes, one for all workers.
@@ -129,6 +131,7 @@ pub struct CoAnalysis {
     present: PresenceRoomRegistry,
     check: CallerCheck,
     limit: RateLimit,
+    takes_real_bundles: bool,
 }
 
 /// Whom a route lets in.
@@ -165,6 +168,7 @@ impl CoAnalysis {
             roles,
             headsets: app.headset_signer.clone(),
             server_key: app.acsp_client.as_ref().map(|c| c.pubkey_hex()),
+            takes_real_bundles: app.co_analysis.takes_real_bundles(),
         }))
     }
 
@@ -187,7 +191,14 @@ impl CoAnalysis {
             limit: RateLimit::new(
                 RateLimitConfig::new(LIMIT_REQUESTS, LIMIT_WINDOW).with_user_id(),
             ),
+            takes_real_bundles: parts.takes_real_bundles,
         }
+    }
+
+    /// Whether a bundle of the real corpus may be loaded.
+    #[must_use]
+    pub fn takes_real_bundles(&self) -> bool {
+        self.takes_real_bundles
     }
 
     /// The person behind `req`, if the route is for them and this server can answer yet.
@@ -787,8 +798,9 @@ async fn erase_person(req: HttpRequest, state: State, payload: web::Payload) -> 
 async fn load(req: HttpRequest, state: State, payload: web::Payload) -> Answer {
     let body = signed_body(&req, payload, MAX_SIGNED_BODY).await?;
     let bundle = Bundle::from_json(&body)?;
-    // WIRING-PLAN, question 3: until the owner says otherwise, nothing of the real corpus.
-    if !bundle.run().synthetic {
+    // Nothing of the real corpus, unless the owner has switched on their trial (ADR-2275). From here
+    // on a bundle of it is treated as any other.
+    if !bundle.run().synthetic && !state.takes_real_bundles() {
         return Err(Refused::Because(RefusalCode::BundleNotSynthetic));
     }
     // Not while a sync runs: what it finds private after the look would still be written. A sync

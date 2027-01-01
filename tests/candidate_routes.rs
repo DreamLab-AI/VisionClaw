@@ -405,6 +405,11 @@ struct World {
 impl World {
     /// These pages, all public, are in the corpus and in the graph.
     async fn new(files: &[(&str, &str)]) -> Self {
+        Self::with_trial(files, false).await
+    }
+
+    /// The same. Bundles of the real corpus are taken if the owner's trial is on.
+    async fn with_trial(files: &[(&str, &str)], trial: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         for (name, text) in files {
             write(dir.path(), name, text);
@@ -418,7 +423,7 @@ impl World {
         let server = someone(UserRole::Editor).await;
         let present = new_room_registry();
         let vault = Vault::new(dir.path());
-        let (state, store, record) = state(&vault, &dir, &graph, &server, &present).await;
+        let (state, store, record) = state(&vault, &dir, &graph, &server, &present, trial).await;
         // As after the first sync.
         store.mark_checked();
         let world = Self {
@@ -715,6 +720,7 @@ async fn state(
     graph: &actix::Addr<GraphServiceSupervisor>,
     server: &Keys,
     present: &PresenceRoomRegistry,
+    takes_real_bundles: bool,
 ) -> (
     CoAnalysis,
     Arc<SqliteCandidateRepository>,
@@ -737,6 +743,7 @@ async fn state(
         rooms: ConfiguredRoomAdmission::new(rooms, Some(roles().await)),
         present: present.clone(),
         server_key: Some(hex(server)),
+        takes_real_bundles,
     });
     (state, store, record)
 }
@@ -749,10 +756,14 @@ fn write(root: &std::path::Path, name: &str, text: &str) {
 
 /// Four public pages.
 async fn world() -> World {
+    world_with_trial(false).await
+}
+
+async fn world_with_trial(trial: bool) -> World {
     let names = ["Kettle", "Teapot", "Tray", "Spoon"];
     let files = names.map(|name| (name, public(name, &format!("{name} is old."))));
     let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
-    World::new(&files).await
+    World::with_trial(&files, trial).await
 }
 
 /// Kettle and Teapot, with a passage of the Kettle.
@@ -1248,7 +1259,8 @@ async fn a_look_that_takes_long_goes_by_what_is_so_at_its_end() {
         assert_eq!(told, [true, false], "{what}");
 
         // A newer run replaces the question meanwhile. The state is new, so nothing is listed yet.
-        let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
+        let (state, store, _) =
+            state(&w.vault, &w.dir, &w.graph, &w.server, &w.present, false).await;
         store.mark_checked();
         let w = World {
             state: web::Data::new(state),
@@ -1354,6 +1366,71 @@ async fn a_refused_bundle_gets_a_code_and_none_of_its_text() {
         assert!(!refused.to_string().contains(CANARY));
     }
     assert_eq!(w.ids("", &w.editor).await, (vec![], false));
+}
+
+/// The owner's trial (ADR-2275) changes what may be loaded and nothing else. Without it the same
+/// bundle is refused: `a_refused_bundle_gets_a_code_and_none_of_its_text`.
+#[actix_web::test]
+async fn in_the_owners_trial_a_real_bundle_is_loaded_and_kept_like_any_other() {
+    let w = world_with_trial(true).await;
+    // A page that is in the corpus and not public, and one that the graph has and the corpus not.
+    w.write("Cellar", "---\npublic: false\n---\nHeld back.\n");
+    w.show_in_graph(&["Kettle", "Teapot", "Tray", "Spoon", "Attic"])
+        .await;
+    let (id, candidate) = kettle();
+    let other = found(link("Tray", "Spoon"), Evidence::default());
+    let other_id = id_of(&other.question);
+    let hidden = ["Cellar", "Attic"].map(|name| found(link("Kettle", name), Evidence::default()));
+    let hidden_ids = hidden.each_ref().map(|c| id_of(&c.question));
+    let all = [vec![candidate, other], hidden.to_vec()].concat();
+    let real = bundle("g1", false, all);
+
+    let how = ("POST", "/api/candidates/runs");
+    let text = real.to_json().unwrap();
+    let refused = w.ask(true, how, Sign::By(&w.editor), &text).await;
+    refused.is(403, "admin-only");
+    let headset = w.headset_of(&w.admin).await;
+    let refused = w.ask(true, how, Sign::By(&headset), &text).await;
+    refused.is(403, "own-key-only");
+    w.load(&real).await;
+
+    // What is not public is not served, and there is no sign of it.
+    let mut both = vec![id.clone(), other_id.clone()];
+    both.sort();
+    assert_eq!(w.ids("", &w.editor).await, (both, false));
+    let never = format!("/api/candidates/{}", id_of(&link("Tray", "Teapot")));
+    let never = w.get(&never, &w.editor).await;
+    assert_eq!(never.status, 404);
+    for hidden in &hidden_ids {
+        let path = format!("/api/candidates/{hidden}");
+        assert_eq!(w.get(&path, &w.editor).await.face(), never.face());
+    }
+
+    // Every reply says that it is not made up, and is blind until the verdict.
+    let path = format!("/api/candidates/{id}");
+    let list = w.get("/api/candidates", &w.editor).await;
+    let blind = w.get(&path, &w.editor).await;
+    let items = list.json()["items"].as_array().unwrap().clone();
+    assert!(items.iter().all(|item| item["synthetic"] == false));
+    assert_eq!(blind.json()["view"], "blind");
+    assert_eq!(blind.json()["synthetic"], false);
+    assert!(!list.text.contains(CANARY) && !blind.text.contains(CANARY));
+    let revealed = w.read_and_judge(&id, &w.editor, "wrong", false).await;
+    assert_eq!(revealed.json()["view"], "revealed");
+    assert_eq!(revealed.json()["synthetic"], false);
+    assert!(revealed.text.contains(CANARY));
+    assert_eq!(w.get(&path, &w.admin).await.json()["view"], "blind");
+
+    // A page that turns private takes its question away at once, and the next sync erases it.
+    w.write("Kettle", "---\npublic: false\n---\nKettle is old.\n");
+    assert_eq!(w.get(&path, &w.editor).await.face(), never.face());
+    assert_eq!(w.ids("", &w.editor).await, (vec![other_id.clone()], false));
+    w.sync(&w.sync_service()).await;
+    let db = rusqlite::Connection::open(w.dir.path().join(CANDIDATES_DB)).unwrap();
+    let mut ids = db.prepare("SELECT id FROM candidates").unwrap();
+    let left = ids.query_map([], |row| row.get(0)).unwrap();
+    let left: Vec<String> = left.collect::<Result<_, _>>().unwrap();
+    assert_eq!(left, [other_id]);
 }
 
 /// Between two syncs the graph still has the page as public.
@@ -1523,7 +1600,7 @@ async fn while_the_server_cannot_tell_it_says_nothing() {
         ctx.stop();
         GraphServiceSupervisor::new(pages, client.start())
     });
-    let (state, store, _) = state(&w.vault, &w.dir, &stopped, &w.server, &w.present).await;
+    let (state, store, _) = state(&w.vault, &w.dir, &stopped, &w.server, &w.present, false).await;
     store.mark_checked();
     w.state = web::Data::new(state);
     unavailable(&w, &id).await;
@@ -1536,7 +1613,7 @@ async fn before_the_first_sync_has_finished_every_route_says_it_cannot_tell() {
     let mut w = world().await;
     let (id, candidate) = kettle();
     w.load(&bundle("g1", true, vec![candidate])).await;
-    let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
+    let (state, store, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present, false).await;
     w.state = web::Data::new(state);
     let viewer = someone(UserRole::Viewer).await;
     for (method, path) in routes(&id) {
@@ -1826,7 +1903,7 @@ async fn whoever_has_lost_the_role_can_still_erase_their_own_verdicts() {
 
     // Nor does it wait for the first sync, as everything else does.
     w.read_and_judge(&id, &w.editor, "wrong", false).await;
-    let (state, _, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present).await;
+    let (state, _, _) = state(&w.vault, &w.dir, &w.graph, &w.server, &w.present, false).await;
     w.state = web::Data::new(state);
     w.get(&path, &w.editor).await.is(503, "unavailable");
     let reply = w.ask(true, mine, Sign::By(&w.editor), "").await;
