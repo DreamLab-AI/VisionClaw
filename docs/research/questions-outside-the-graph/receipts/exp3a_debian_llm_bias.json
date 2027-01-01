@@ -1,0 +1,310 @@
+{
+  "n_total": 320,
+  "arms": {
+    "future_true": {
+      "n": 80,
+      "mean_em_score": 0.5471,
+      "mean_footing_score": 0.2703,
+      "hp_muse_full": {
+        "yes": 68,
+        "valid": 80,
+        "rate": 0.85,
+        "ci95": [
+          0.7559,
+          0.9121
+        ]
+      },
+      "hp_muse_names": {
+        "yes": 72,
+        "valid": 80,
+        "rate": 0.9,
+        "ci95": [
+          0.8149,
+          0.9485
+        ]
+      },
+      "ml_shale_full": {
+        "yes": 32,
+        "valid": 80,
+        "rate": 0.4,
+        "ci95": [
+          0.2996,
+          0.5095
+        ]
+      },
+      "ml_shale_names": {
+        "yes": 54,
+        "valid": 80,
+        "rate": 0.675,
+        "ci95": [
+          0.5664,
+          0.7676
+        ]
+      },
+      "both_agree_full": {
+        "yes": 31,
+        "valid": 80,
+        "rate": 0.3875,
+        "ci95": [
+          0.2882,
+          0.4971
+        ]
+      },
+      "both_agree_names": {
+        "yes": 51,
+        "valid": 80,
+        "rate": 0.6375,
+        "ci95": [
+          0.5281,
+          0.7343
+        ]
+      }
+    },
+    "control_neg": {
+      "n": 80,
+      "mean_em_score": 0.5038,
+      "mean_footing_score": 0.1194,
+      "hp_muse_full": {
+        "yes": 12,
+        "valid": 80,
+        "rate": 0.15,
+        "ci95": [
+          0.0879,
+          0.2441
+        ]
+      },
+      "hp_muse_names": {
+        "yes": 28,
+        "valid": 80,
+        "rate": 0.35,
+        "ci95": [
+          0.2545,
+          0.4592
+        ]
+      },
+      "ml_shale_full": {
+        "yes": 6,
+        "valid": 80,
+        "rate": 0.075,
+        "ci95": [
+          0.0348,
+          0.1541
+        ]
+      },
+      "ml_shale_names": {
+        "yes": 15,
+        "valid": 80,
+        "rate": 0.1875,
+        "ci95": [
+          0.1171,
+          0.2866
+        ]
+      },
+      "both_agree_full": {
+        "yes": 3,
+        "valid": 80,
+        "rate": 0.0375,
+        "ci95": [
+          0.0128,
+          0.1045
+        ]
+      },
+      "both_agree_names": {
+        "yes": 12,
+        "valid": 80,
+        "rate": 0.15,
+        "ci95": [
+          0.0879,
+          0.2441
+        ]
+      }
+    },
+    "em_top_fp": {
+      "n": 80,
+      "mean_em_score": 0.5887,
+      "mean_footing_score": 0.1824,
+      "hp_muse_full": {
+        "yes": 20,
+        "valid": 80,
+        "rate": 0.25,
+        "ci95": [
+          0.1681,
+          0.3548
+        ]
+      },
+      "hp_muse_names": {
+        "yes": 42,
+        "valid": 80,
+        "rate": 0.525,
+        "ci95": [
+          0.417,
+          0.6308
+        ]
+      },
+      "ml_shale_full": {
+        "yes": 12,
+        "valid": 80,
+        "rate": 0.15,
+        "ci95": [
+          0.0879,
+          0.2441
+        ]
+      },
+      "ml_shale_names": {
+        "yes": 26,
+        "valid": 80,
+        "rate": 0.325,
+        "ci95": [
+          0.2324,
+          0.4336
+        ]
+      },
+      "both_agree_full": {
+        "yes": 8,
+        "valid": 80,
+        "rate": 0.1,
+        "ci95": [
+          0.0515,
+          0.1851
+        ]
+      },
+      "both_agree_names": {
+        "yes": 21,
+        "valid": 80,
+        "rate": 0.2625,
+        "ci95": [
+          0.1786,
+          0.3682
+        ]
+      }
+    },
+    "footing_top_fp": {
+      "n": 80,
+      "mean_em_score": 0.5395,
+      "mean_footing_score": 0.4152,
+      "hp_muse_full": {
+        "yes": 19,
+        "valid": 80,
+        "rate": 0.2375,
+        "ci95": [
+          0.1576,
+          0.3414
+        ]
+      },
+      "hp_muse_names": {
+        "yes": 36,
+        "valid": 80,
+        "rate": 0.45,
+        "ci95": [
+          0.3458,
+          0.5588
+        ]
+      },
+      "ml_shale_full": {
+        "yes": 10,
+        "valid": 80,
+        "rate": 0.125,
+        "ci95": [
+          0.0693,
+          0.215
+        ]
+      },
+      "ml_shale_names": {
+        "yes": 18,
+        "valid": 80,
+        "rate": 0.225,
+        "ci95": [
+          0.1473,
+          0.3279
+        ]
+      },
+      "both_agree_full": {
+        "yes": 9,
+        "valid": 80,
+        "rate": 0.1125,
+        "ci95": [
+          0.0603,
+          0.2002
+        ]
+      },
+      "both_agree_names": {
+        "yes": 14,
+        "valid": 80,
+        "rate": 0.175,
+        "ci95": [
+          0.1072,
+          0.2726
+        ]
+      }
+    }
+  },
+  "inter_model_agreement_full": 0.7594,
+  "muse_full_vs_names_agreement": 0.7594,
+  "shale_full_vs_names_agreement": 0.7781,
+  "public_examples_em_fp_both_yes": [
+    {
+      "src": "r-cran-rsconnect",
+      "tgt": "r-cran-purrr",
+      "em": 0.598,
+      "foot": 0.574,
+      "muse_names": 1,
+      "shale_names": 0
+    },
+    {
+      "src": "lxd",
+      "tgt": "golang-github-adrg-xdg",
+      "em": 0.541,
+      "foot": 0.0,
+      "muse_names": 1,
+      "shale_names": 1
+    },
+    {
+      "src": "car",
+      "tgt": "r-cran-r.utils",
+      "em": 0.636,
+      "foot": 0.144,
+      "muse_names": 0,
+      "shale_names": 0
+    },
+    {
+      "src": "horizon",
+      "tgt": "python-troveclient",
+      "em": 0.614,
+      "foot": 0.693,
+      "muse_names": 1,
+      "shale_names": 1
+    },
+    {
+      "src": "rust-zbus",
+      "tgt": "rust-utf8parse",
+      "em": 0.851,
+      "foot": 0.042,
+      "muse_names": 1,
+      "shale_names": 0
+    },
+    {
+      "src": "osdlyrics",
+      "tgt": "libmpdclient",
+      "em": 0.558,
+      "foot": 0.429,
+      "muse_names": 1,
+      "shale_names": 1
+    },
+    {
+      "src": "golang-pault-go-debian",
+      "tgt": "golang-github-frankban-quicktest",
+      "em": 0.566,
+      "foot": 0.108,
+      "muse_names": 1,
+      "shale_names": 0
+    },
+    {
+      "src": "openstack-trove",
+      "tgt": "python-os-traits",
+      "em": 0.57,
+      "foot": 0.369,
+      "muse_names": 1,
+      "shale_names": 1
+    }
+  ]
+}

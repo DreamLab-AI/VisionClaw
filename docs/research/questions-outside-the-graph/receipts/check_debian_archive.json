@@ -1,0 +1,615 @@
+{
+  "source_packages": 1453,
+  "registered_needs": 2442,
+  "pooled_needs": 2989,
+  "pooled_parts": {
+    "registered": 2442,
+    "soft": 174,
+    "known_need": 294,
+    "halves": 79
+  },
+  "registered_set": {
+    "NL": {
+      "1": {
+        "hits": 8,
+        "recall": 0.0033,
+        "precision": 0.0055,
+        "packages_with_a_hit": 0.0055,
+        "breakeven": 0.0055
+      },
+      "3": {
+        "hits": 10,
+        "recall": 0.0041,
+        "precision": 0.0023,
+        "packages_with_a_hit": 0.0069,
+        "breakeven": 0.0023
+      },
+      "5": {
+        "hits": 12,
+        "recall": 0.0049,
+        "precision": 0.0017,
+        "packages_with_a_hit": 0.0083,
+        "breakeven": 0.0017
+      },
+      "10": {
+        "hits": 16,
+        "recall": 0.0066,
+        "precision": 0.0011,
+        "packages_with_a_hit": 0.011,
+        "breakeven": 0.0011
+      }
+    },
+    "SN": {
+      "1": {
+        "hits": 20,
+        "recall": 0.0082,
+        "precision": 0.0138,
+        "packages_with_a_hit": 0.0138,
+        "breakeven": 0.014
+      },
+      "3": {
+        "hits": 45,
+        "recall": 0.0184,
+        "precision": 0.0103,
+        "packages_with_a_hit": 0.0303,
+        "breakeven": 0.0104
+      },
+      "5": {
+        "hits": 70,
+        "recall": 0.0287,
+        "precision": 0.0096,
+        "packages_with_a_hit": 0.044,
+        "breakeven": 0.0097
+      },
+      "10": {
+        "hits": 103,
+        "recall": 0.0422,
+        "precision": 0.0071,
+        "packages_with_a_hit": 0.0661,
+        "breakeven": 0.0071
+      }
+    },
+    "KW": {
+      "1": {
+        "hits": 12,
+        "recall": 0.0049,
+        "precision": 0.0083,
+        "packages_with_a_hit": 0.0083,
+        "breakeven": 0.0083
+      },
+      "3": {
+        "hits": 23,
+        "recall": 0.0094,
+        "precision": 0.0053,
+        "packages_with_a_hit": 0.0158,
+        "breakeven": 0.0053
+      },
+      "5": {
+        "hits": 31,
+        "recall": 0.0127,
+        "precision": 0.0043,
+        "packages_with_a_hit": 0.0213,
+        "breakeven": 0.0043
+      },
+      "10": {
+        "hits": 46,
+        "recall": 0.0188,
+        "precision": 0.0032,
+        "packages_with_a_hit": 0.031,
+        "breakeven": 0.0032
+      }
+    },
+    "TS": {
+      "1": {
+        "hits": 11,
+        "recall": 0.0045,
+        "precision": 0.0076,
+        "packages_with_a_hit": 0.0076,
+        "breakeven": 0.0076
+      },
+      "3": {
+        "hits": 36,
+        "recall": 0.0147,
+        "precision": 0.0083,
+        "packages_with_a_hit": 0.0241,
+        "breakeven": 0.0083
+      },
+      "5": {
+        "hits": 52,
+        "recall": 0.0213,
+        "precision": 0.0072,
+        "packages_with_a_hit": 0.0344,
+        "breakeven": 0.0072
+      },
+      "10": {
+        "hits": 77,
+        "recall": 0.0315,
+        "precision": 0.0053,
+        "packages_with_a_hit": 0.0502,
+        "breakeven": 0.0053
+      }
+    },
+    "EM": {
+      "1": {
+        "hits": 15,
+        "recall": 0.0061,
+        "precision": 0.0103,
+        "packages_with_a_hit": 0.0103,
+        "breakeven": 0.0104
+      },
+      "3": {
+        "hits": 43,
+        "recall": 0.0176,
+        "precision": 0.0099,
+        "packages_with_a_hit": 0.0275,
+        "breakeven": 0.01
+      },
+      "5": {
+        "hits": 67,
+        "recall": 0.0274,
+        "precision": 0.0092,
+        "packages_with_a_hit": 0.042,
+        "breakeven": 0.0093
+      },
+      "10": {
+        "hits": 87,
+        "recall": 0.0356,
+        "precision": 0.006,
+        "packages_with_a_hit": 0.0557,
+        "breakeven": 0.006
+      }
+    },
+    "footing": {
+      "1": {
+        "hits": 60,
+        "recall": 0.0246,
+        "precision": 0.0413,
+        "packages_with_a_hit": 0.0413,
+        "breakeven": 0.0431
+      },
+      "3": {
+        "hits": 132,
+        "recall": 0.0541,
+        "precision": 0.0303,
+        "packages_with_a_hit": 0.0881,
+        "breakeven": 0.0312
+      },
+      "5": {
+        "hits": 172,
+        "recall": 0.0704,
+        "precision": 0.0237,
+        "packages_with_a_hit": 0.1136,
+        "breakeven": 0.0242
+      },
+      "10": {
+        "hits": 255,
+        "recall": 0.1044,
+        "precision": 0.0175,
+        "packages_with_a_hit": 0.1631,
+        "breakeven": 0.0179
+      }
+    },
+    "sections": {
+      "1": {
+        "hits": 2,
+        "recall": 0.0008,
+        "precision": 0.0014,
+        "packages_with_a_hit": 0.0014,
+        "breakeven": 0.0014
+      },
+      "3": {
+        "hits": 3,
+        "recall": 0.0012,
+        "precision": 0.0007,
+        "packages_with_a_hit": 0.0021,
+        "breakeven": 0.0007
+      },
+      "5": {
+        "hits": 6,
+        "recall": 0.0025,
+        "precision": 0.0008,
+        "packages_with_a_hit": 0.0041,
+        "breakeven": 0.0008
+      },
+      "10": {
+        "hits": 7,
+        "recall": 0.0029,
+        "precision": 0.0005,
+        "packages_with_a_hit": 0.0048,
+        "breakeven": 0.0005
+      }
+    },
+    "maintainers": {
+      "1": {
+        "hits": 0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "packages_with_a_hit": 0.0,
+        "breakeven": 0.0
+      },
+      "3": {
+        "hits": 4,
+        "recall": 0.0016,
+        "precision": 0.0009,
+        "packages_with_a_hit": 0.0028,
+        "breakeven": 0.0009
+      },
+      "5": {
+        "hits": 18,
+        "recall": 0.0074,
+        "precision": 0.0025,
+        "packages_with_a_hit": 0.011,
+        "breakeven": 0.0025
+      },
+      "10": {
+        "hits": 68,
+        "recall": 0.0278,
+        "precision": 0.0047,
+        "packages_with_a_hit": 0.0303,
+        "breakeven": 0.0047
+      }
+    },
+    "Footing+EM interleaved": {
+      "1": {
+        "hits": 60,
+        "recall": 0.0246,
+        "precision": 0.0413,
+        "packages_with_a_hit": 0.0413,
+        "breakeven": 0.0431
+      },
+      "3": {
+        "hits": 113,
+        "recall": 0.0463,
+        "precision": 0.0259,
+        "packages_with_a_hit": 0.0764,
+        "breakeven": 0.0266
+      },
+      "5": {
+        "hits": 155,
+        "recall": 0.0635,
+        "precision": 0.0213,
+        "packages_with_a_hit": 0.1005,
+        "breakeven": 0.0218
+      },
+      "10": {
+        "hits": 225,
+        "recall": 0.0921,
+        "precision": 0.0155,
+        "packages_with_a_hit": 0.1459,
+        "breakeven": 0.0157
+      }
+    },
+    "Footing+EM+Maint interleaved": {
+      "1": {
+        "hits": 60,
+        "recall": 0.0246,
+        "precision": 0.0413,
+        "packages_with_a_hit": 0.0413,
+        "breakeven": 0.0431
+      },
+      "3": {
+        "hits": 73,
+        "recall": 0.0299,
+        "precision": 0.0167,
+        "packages_with_a_hit": 0.0502,
+        "breakeven": 0.017
+      },
+      "5": {
+        "hits": 124,
+        "recall": 0.0508,
+        "precision": 0.0171,
+        "packages_with_a_hit": 0.0819,
+        "breakeven": 0.0174
+      },
+      "10": {
+        "hits": 190,
+        "recall": 0.0778,
+        "precision": 0.0131,
+        "packages_with_a_hit": 0.1232,
+        "breakeven": 0.0132
+      }
+    }
+  },
+  "pooled_as_in_exp6": {
+    "NL": {
+      "1": {
+        "hits": 8,
+        "recall": 0.0027,
+        "precision": 0.0055,
+        "packages_with_a_hit": 0.0055,
+        "breakeven": 0.0055
+      },
+      "3": {
+        "hits": 10,
+        "recall": 0.0033,
+        "precision": 0.0023,
+        "packages_with_a_hit": 0.0069,
+        "breakeven": 0.0023
+      },
+      "5": {
+        "hits": 12,
+        "recall": 0.004,
+        "precision": 0.0017,
+        "packages_with_a_hit": 0.0083,
+        "breakeven": 0.0017
+      },
+      "10": {
+        "hits": 16,
+        "recall": 0.0054,
+        "precision": 0.0011,
+        "packages_with_a_hit": 0.011,
+        "breakeven": 0.0011
+      }
+    },
+    "SN": {
+      "1": {
+        "hits": 23,
+        "recall": 0.0077,
+        "precision": 0.0158,
+        "packages_with_a_hit": 0.0158,
+        "breakeven": 0.0161
+      },
+      "3": {
+        "hits": 56,
+        "recall": 0.0187,
+        "precision": 0.0128,
+        "packages_with_a_hit": 0.0365,
+        "breakeven": 0.013
+      },
+      "5": {
+        "hits": 85,
+        "recall": 0.0284,
+        "precision": 0.0117,
+        "packages_with_a_hit": 0.0523,
+        "breakeven": 0.0118
+      },
+      "10": {
+        "hits": 128,
+        "recall": 0.0428,
+        "precision": 0.0088,
+        "packages_with_a_hit": 0.0757,
+        "breakeven": 0.0089
+      }
+    },
+    "KW": {
+      "1": {
+        "hits": 13,
+        "recall": 0.0043,
+        "precision": 0.0089,
+        "packages_with_a_hit": 0.0089,
+        "breakeven": 0.009
+      },
+      "3": {
+        "hits": 24,
+        "recall": 0.008,
+        "precision": 0.0055,
+        "packages_with_a_hit": 0.0165,
+        "breakeven": 0.0055
+      },
+      "5": {
+        "hits": 33,
+        "recall": 0.011,
+        "precision": 0.0045,
+        "packages_with_a_hit": 0.0227,
+        "breakeven": 0.0046
+      },
+      "10": {
+        "hits": 50,
+        "recall": 0.0167,
+        "precision": 0.0034,
+        "packages_with_a_hit": 0.0337,
+        "breakeven": 0.0035
+      }
+    },
+    "TS": {
+      "1": {
+        "hits": 11,
+        "recall": 0.0037,
+        "precision": 0.0076,
+        "packages_with_a_hit": 0.0076,
+        "breakeven": 0.0076
+      },
+      "3": {
+        "hits": 41,
+        "recall": 0.0137,
+        "precision": 0.0094,
+        "packages_with_a_hit": 0.0275,
+        "breakeven": 0.0095
+      },
+      "5": {
+        "hits": 58,
+        "recall": 0.0194,
+        "precision": 0.008,
+        "packages_with_a_hit": 0.0385,
+        "breakeven": 0.008
+      },
+      "10": {
+        "hits": 84,
+        "recall": 0.0281,
+        "precision": 0.0058,
+        "packages_with_a_hit": 0.0551,
+        "breakeven": 0.0058
+      }
+    },
+    "EM": {
+      "1": {
+        "hits": 16,
+        "recall": 0.0054,
+        "precision": 0.011,
+        "packages_with_a_hit": 0.011,
+        "breakeven": 0.0111
+      },
+      "3": {
+        "hits": 44,
+        "recall": 0.0147,
+        "precision": 0.0101,
+        "packages_with_a_hit": 0.0282,
+        "breakeven": 0.0102
+      },
+      "5": {
+        "hits": 70,
+        "recall": 0.0234,
+        "precision": 0.0096,
+        "packages_with_a_hit": 0.044,
+        "breakeven": 0.0097
+      },
+      "10": {
+        "hits": 93,
+        "recall": 0.0311,
+        "precision": 0.0064,
+        "packages_with_a_hit": 0.0592,
+        "breakeven": 0.0064
+      }
+    },
+    "footing": {
+      "1": {
+        "hits": 62,
+        "recall": 0.0207,
+        "precision": 0.0427,
+        "packages_with_a_hit": 0.0427,
+        "breakeven": 0.0446
+      },
+      "3": {
+        "hits": 140,
+        "recall": 0.0468,
+        "precision": 0.0321,
+        "packages_with_a_hit": 0.0922,
+        "breakeven": 0.0332
+      },
+      "5": {
+        "hits": 184,
+        "recall": 0.0616,
+        "precision": 0.0253,
+        "packages_with_a_hit": 0.1191,
+        "breakeven": 0.026
+      },
+      "10": {
+        "hits": 274,
+        "recall": 0.0917,
+        "precision": 0.0189,
+        "packages_with_a_hit": 0.1693,
+        "breakeven": 0.0192
+      }
+    },
+    "sections": {
+      "1": {
+        "hits": 2,
+        "recall": 0.0007,
+        "precision": 0.0014,
+        "packages_with_a_hit": 0.0014,
+        "breakeven": 0.0014
+      },
+      "3": {
+        "hits": 5,
+        "recall": 0.0017,
+        "precision": 0.0011,
+        "packages_with_a_hit": 0.0034,
+        "breakeven": 0.0011
+      },
+      "5": {
+        "hits": 8,
+        "recall": 0.0027,
+        "precision": 0.0011,
+        "packages_with_a_hit": 0.0055,
+        "breakeven": 0.0011
+      },
+      "10": {
+        "hits": 9,
+        "recall": 0.003,
+        "precision": 0.0006,
+        "packages_with_a_hit": 0.0062,
+        "breakeven": 0.0006
+      }
+    },
+    "maintainers": {
+      "1": {
+        "hits": 0,
+        "recall": 0.0,
+        "precision": 0.0,
+        "packages_with_a_hit": 0.0,
+        "breakeven": 0.0
+      },
+      "3": {
+        "hits": 4,
+        "recall": 0.0013,
+        "precision": 0.0009,
+        "packages_with_a_hit": 0.0028,
+        "breakeven": 0.0009
+      },
+      "5": {
+        "hits": 18,
+        "recall": 0.006,
+        "precision": 0.0025,
+        "packages_with_a_hit": 0.011,
+        "breakeven": 0.0025
+      },
+      "10": {
+        "hits": 70,
+        "recall": 0.0234,
+        "precision": 0.0048,
+        "packages_with_a_hit": 0.0317,
+        "breakeven": 0.0048
+      }
+    },
+    "Footing+EM interleaved": {
+      "1": {
+        "hits": 62,
+        "recall": 0.0207,
+        "precision": 0.0427,
+        "packages_with_a_hit": 0.0427,
+        "breakeven": 0.0446
+      },
+      "3": {
+        "hits": 119,
+        "recall": 0.0398,
+        "precision": 0.0273,
+        "packages_with_a_hit": 0.0785,
+        "breakeven": 0.0281
+      },
+      "5": {
+        "hits": 164,
+        "recall": 0.0549,
+        "precision": 0.0226,
+        "packages_with_a_hit": 0.1046,
+        "breakeven": 0.0231
+      },
+      "10": {
+        "hits": 239,
+        "recall": 0.08,
+        "precision": 0.0164,
+        "packages_with_a_hit": 0.1521,
+        "breakeven": 0.0167
+      }
+    },
+    "Footing+EM+Maint interleaved": {
+      "1": {
+        "hits": 62,
+        "recall": 0.0207,
+        "precision": 0.0427,
+        "packages_with_a_hit": 0.0427,
+        "breakeven": 0.0446
+      },
+      "3": {
+        "hits": 76,
+        "recall": 0.0254,
+        "precision": 0.0174,
+        "packages_with_a_hit": 0.0516,
+        "breakeven": 0.0177
+      },
+      "5": {
+        "hits": 130,
+        "recall": 0.0435,
+        "precision": 0.0179,
+        "packages_with_a_hit": 0.084,
+        "breakeven": 0.0182
+      },
+      "10": {
+        "hits": 199,
+        "recall": 0.0666,
+        "precision": 0.0137,
+        "packages_with_a_hit": 0.1266,
+        "breakeven": 0.0139
+      }
+    }
+  }
+}

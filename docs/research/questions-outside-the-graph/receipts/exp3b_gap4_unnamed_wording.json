@@ -1,0 +1,106 @@
+{
+  "n_ntl_population": 4006,
+  "n_sampled_matched_pairs": 100,
+  "synthetic_planted_gate": {
+    "hp_muse_30b": {
+      "tp": 20,
+      "fn": 0,
+      "tn": 20,
+      "fp": 0,
+      "sensitivity": 1.0,
+      "specificity": 1.0
+    },
+    "ml_shale_35b": {
+      "tp": 20,
+      "fn": 0,
+      "tn": 20,
+      "fp": 0,
+      "sensitivity": 1.0,
+      "specificity": 1.0
+    }
+  },
+  "unnamed_description_rates": {
+    "hp_muse_30b": {
+      "linked_yes": 66,
+      "linked_n": 100,
+      "linked_rate": 0.66,
+      "unlinked_yes": 14,
+      "unlinked_n": 100,
+      "unlinked_rate": 0.14,
+      "excess_linked_minus_unlinked": 0.52
+    },
+    "ml_shale_35b": {
+      "linked_yes": 60,
+      "linked_n": 100,
+      "linked_rate": 0.6,
+      "unlinked_yes": 10,
+      "unlinked_n": 100,
+      "unlinked_rate": 0.1,
+      "excess_linked_minus_unlinked": 0.5
+    },
+    "both_models_agree": {
+      "linked_yes": 56,
+      "linked_n": 100,
+      "linked_rate": 0.56,
+      "unlinked_yes": 10,
+      "unlinked_n": 100,
+      "unlinked_rate": 0.1,
+      "excess_linked_minus_unlinked": 0.46
+    },
+    "either_model_flags": {
+      "linked_yes": 70,
+      "linked_n": 100,
+      "linked_rate": 0.7,
+      "unlinked_yes": 14,
+      "unlinked_n": 100,
+      "unlinked_rate": 0.14,
+      "excess_linked_minus_unlinked": 0.56
+    },
+    "inter_model_item_agreement": 0.91
+  },
+  "sample_overall_auc": {
+    "n_matched_pairs": 100,
+    "NL": 0.5006,
+    "SN": 0.761,
+    "KW": 0.8329,
+    "TS": 0.7612
+  },
+  "counterfactual_auc_no_unnamed_desc_consensus": {
+    "n_linked": 44,
+    "n_unlinked": 90,
+    "NL": 0.5848,
+    "SN": 0.7678,
+    "KW": 0.7255,
+    "TS": 0.7045
+  },
+  "counterfactual_auc_with_unnamed_desc_consensus": {
+    "n_linked": 56,
+    "n_unlinked": 10,
+    "NL": 0.6143,
+    "SN": 0.7357,
+    "KW": 0.9232,
+    "TS": 0.7179
+  },
+  "counterfactual_auc_strict_neither_model_flags": {
+    "n_linked": 30,
+    "n_unlinked": 86,
+    "NL": 0.605,
+    "SN": 0.7744,
+    "KW": 0.6965,
+    "TS": 0.6876
+  },
+  "matched_clean_consensus": {
+    "n_matched_pairs": 42,
+    "NL": 0.4989,
+    "SN": 0.7426,
+    "KW": 0.7103,
+    "TS": 0.6559
+  },
+  "matched_clean_strict_neither": {
+    "n_matched_pairs": 29,
+    "NL": 0.4982,
+    "SN": 0.7687,
+    "KW": 0.6891,
+    "TS": 0.6587
+  }
+}

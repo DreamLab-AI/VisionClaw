@@ -1,0 +1,16 @@
+{
+  "pairs": 2000,
+  "sn_ties": 675,
+  "sn_strict_losses": 256,
+  "kw_or_ts_wins": {
+    "all_pairs": 0.859,
+    "where_sn_wins": 0.8943,
+    "where_sn_does_not_win": 0.8185,
+    "where_sn_strictly_loses": 0.7695
+  },
+  "spearman_sn_kw": {
+    "all_items": 0.1615,
+    "linked_only": 0.0637,
+    "unlinked_only": 0.1341
+  }
+}

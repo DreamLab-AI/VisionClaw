@@ -1,0 +1,123 @@
+{
+  "n_matched_pairs": 10000,
+  "methods": {
+    "SN": {
+      "auc": 0.8107,
+      "matched_win": 0.7982,
+      "matched_win_ties_half": 0.8736,
+      "share_linked_in_top": {
+        "50": 0.988,
+        "100": 0.99,
+        "500": 0.9484,
+        "2000": 0.9289
+      }
+    },
+    "KW": {
+      "auc": 0.7999,
+      "matched_win": 0.7893,
+      "matched_win_ties_half": 0.8085,
+      "share_linked_in_top": {
+        "50": 1.0,
+        "100": 1.0,
+        "500": 0.976,
+        "2000": 0.939
+      }
+    },
+    "TS": {
+      "auc": 0.7962,
+      "matched_win": 0.8805,
+      "matched_win_ties_half": 0.8805,
+      "share_linked_in_top": {
+        "50": 0.9,
+        "100": 0.94,
+        "500": 0.96,
+        "2000": 0.895
+      }
+    },
+    "SN+KW": {
+      "auc": 0.8708,
+      "matched_win": 0.9014,
+      "matched_win_ties_half": 0.906,
+      "share_linked_in_top": {
+        "50": 0.98,
+        "100": 0.97,
+        "500": 0.976,
+        "2000": 0.953
+      }
+    },
+    "SN+TS": {
+      "auc": 0.8444,
+      "matched_win": 0.9292,
+      "matched_win_ties_half": 0.9292,
+      "share_linked_in_top": {
+        "50": 1.0,
+        "100": 0.99,
+        "500": 0.964,
+        "2000": 0.9155
+      }
+    },
+    "KW+TS": {
+      "auc": 0.8364,
+      "matched_win": 0.875,
+      "matched_win_ties_half": 0.875,
+      "share_linked_in_top": {
+        "50": 1.0,
+        "100": 0.99,
+        "500": 0.97,
+        "2000": 0.9515
+      }
+    },
+    "SN+KW+TS": {
+      "auc": 0.8696,
+      "matched_win": 0.9197,
+      "matched_win_ties_half": 0.9197,
+      "share_linked_in_top": {
+        "50": 0.98,
+        "100": 0.97,
+        "500": 0.966,
+        "2000": 0.9485
+      }
+    }
+  },
+  "spearman": {
+    "SN-KW": {
+      "all_items": 0.4049,
+      "linked_only": 0.0403,
+      "unlinked_only": 0.2907
+    },
+    "SN-TS": {
+      "all_items": 0.5994,
+      "linked_only": 0.3911,
+      "unlinked_only": 0.4814
+    },
+    "KW-TS": {
+      "all_items": 0.5849,
+      "linked_only": 0.4257,
+      "unlinked_only": 0.4557
+    }
+  },
+  "sn_not_won": 2018,
+  "sn_ties": 1508,
+  "sn_strict_losses": 510,
+  "kw_or_ts_wins": {
+    "all_pairs": 0.9361,
+    "where_sn_wins": 0.9524,
+    "where_sn_does_not_win": 0.8717,
+    "where_sn_ties": 0.9164,
+    "where_sn_strictly_loses": 0.7392
+  },
+  "single_text_method_wins": {
+    "KW": {
+      "all_pairs": 0.7893,
+      "where_sn_strictly_loses": 0.5961
+    },
+    "TS": {
+      "all_pairs": 0.8805,
+      "where_sn_strictly_loses": 0.549
+    }
+  },
+  "sn_wins": {
+    "all_pairs": 0.7982,
+    "where_both_text_methods_fail": 0.5947
+  }
+}
