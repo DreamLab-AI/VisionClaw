@@ -162,5 +162,5 @@ a proof of a fifth. This record's decision is not amended.
 654 of 18,040 hidden links, shared neighbours 870 and keyword search 222: 0.75 times shared neighbours (95% interval 0.65 to 0.86). It did beat
 the same list with exchanged keyword scores (426), so the words of the pairs add something, but less than fusing takes away. The overall
 ranking was better with fusion (0.869 against 0.807), so a better overall ranking does not make a better list. The corpus was that of the recovery
-test, with links it had not scored. Shared neighbours stay the simple method that another one has to beat
+test, with links it had not scored. This holds under this test's way of hiding, which also takes out the text that names the other page: on the 7,334 links that lost no text the two lists were level (129 against 123), and why the loss sits among the others was not tested. Shared neighbours stay the simple method that another one has to beat
 (`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).

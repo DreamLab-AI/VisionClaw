@@ -51,6 +51,13 @@ const SPAWNS: &[(&str, usize, &str)] = &[
          the runner's own. The server does not link this crate",
     ),
     (
+        "crates/coanalysis/src/run/ledger/source.rs",
+        2,
+        "git over a folder that `coanalysis fusion` is given, to see whether it is a clone of the \
+         corpus (one), run by the person making the test; fixed subcommands. And a test fixture \
+         (one). The server does not link this crate",
+    ),
+    (
         "crates/coanalysis/src/screen/runner.rs",
         1,
         "the `claude` program, once for each question of the screen by language models, by \
