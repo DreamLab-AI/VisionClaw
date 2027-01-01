@@ -9,14 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 2027-01-01: co-analysis, frame and layout-step time with a question shown
 
-- **Showing a question made little or no measurable difference** on the owner's workstation at `4000f3fc6` (a development measurement, not a
-  benchmark study; figures as reported by the session that ran it). Median without and with a question: layout step on the server 1.091 and
-  1.088 ms at 2,000 nodes, 4.098 and 4.089 ms at 9,900; desktop frame 1.410 and 1.420 ms at 2,000 nodes, 1.695 and 1.695 ms at 9,900; GPU time
-  of the app in a real headset at 90 Hz 2.280 and 2.325 ms of 11.1. Narrowed to the selected page, the desktop frame cost about 1 to 2 % more
-  on the mean, which is probably real.
+- **Showing a question made no clear difference to the layout step or to the app's GPU time in a headset, and a small one, about 1 % on the
+  mean, to the desktop frame** on the owner's workstation at `4000f3fc6` (a development measurement, not a benchmark study; figures as
+  reported by the session that ran it). Median without and with a question: layout step on the server 1.091 and 1.088 ms at 2,000 nodes,
+  4.098 and 4.089 ms at 9,900; desktop frame 1.410 and 1.420 ms at 2,000 nodes, 1.695 and 1.695 ms at 9,900; GPU time of the app in a real
+  headset at 90 Hz 2.280 and 2.325 ms of 11.1. On the desktop the mean cost was about 1 % with a question and about 1 to 2 % narrowed to the
+  selected page. With the camera still, the interval excludes zero only for the narrowed case; in a slow orbit at 2,000 nodes it does for
+  both (+0.011 ms [+0.003, +0.018] with a question, +0.018 ms [+0.006, +0.029] narrowed). No correction was made for the number of
+  comparisons.
 - **Limits:** the headset was not worn (it lay still, mostly in standby), its scene was made-up content with no server connection, and the
-  desktop page ran in headless Chromium, not a headed browser on a monitor. More client frames were missed with a question open (1.7 % against
-  0.9 %) but fewer when narrowed (0.3 %); this is not explained and a small effect is not ruled out (ADR-2275, ADR-2282, Verification).
+  desktop page ran in headless Chromium, not a headed browser on a monitor. More client frames were missed with a question open (1.7 %
+  against 0.9 %), higher in all three rounds, but fewest when narrowed, also with a question open (0.3 %). This is not evidence that a
+  question causes them, and a small effect is not ruled out; SteamVR did not count them as reprojected, and that disagreement is unexplained
+  (ADR-2275, ADR-2282, Verification).
 
 ### 2027-01-01: co-analysis, a development test of fused lists
 
