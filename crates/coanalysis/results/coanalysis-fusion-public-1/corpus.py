@@ -61,11 +61,15 @@ def call(cache, **query):
                 part = kept.with_suffix(".part")
                 part.write_bytes(gzip.compress(raw))
                 part.rename(kept)
-                time.sleep(0.1)
+                time.sleep(1)
                 return answer
             print("API says", answer["error"].get("code"), file=sys.stderr)
             if answer["error"].get("code") not in ("maxlag", "ratelimited", "readonly"):
                 raise SystemExit(json.dumps(answer["error"]))
+        except urllib.error.HTTPError as e:
+            asked = e.headers.get("Retry-After", "")
+            wait = max(wait, int(asked) if asked.isdigit() else 0)
+            print(f"HTTP {e.code}, waiting {wait} s", file=sys.stderr)
         except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as e:
             print("retry after", e, file=sys.stderr)
         time.sleep(wait)
@@ -152,19 +156,19 @@ def select(cache):
         articles += own
     now = {page: (title, revision) for page, title, revision in
            keep_texts(cache, [a[0] for a in articles], "pageids").values()}
+    # Step back from revisions after AT, to the one before each, until none is left.
+    while late := {page: r["parentid"] for page, (_, r) in now.items() if r["timestamp"] > AT}:
+        print(f"{len(late)} articles were edited after {AT}", file=sys.stderr)
+        before = {page: (title, r) for page, title, r in
+                  keep_texts(cache, [parent for parent in late.values() if parent], "revids").values()}
+        for page in late:
+            del now[page]
+        now |= before
     rows, titles = [], {}
     for page, domain, category, depth in articles:
         if page not in now:
             continue
         title, revision = now[page]
-        if revision["timestamp"] > AT:
-            older = call(cache, pageids=page, prop="revisions", rvslots="main", rvlimit="1", rvstart=AT,
-                         rvdir="older", rvprop="ids|timestamp|sha1|content")["query"]["pages"]
-            revision = next(iter(older[0].get("revisions", [])), None)
-            if revision is None:
-                continue
-            (cache / "text" / str(revision["revid"])).write_text(
-                revision["slots"]["main"]["content"], encoding="utf-8", newline="")
         text = (cache / "text" / str(revision["revid"])).read_text(encoding="utf-8")
         if is_no_article(text):
             continue
@@ -344,7 +348,7 @@ def markdown(title, text, resolve, stems):
     return "\n\n".join(lines) + "\n", list(linked)
 
 
-VOCABULARY = """version: 1
+VOCABULARY = """version: 3
 namespace: "urn:ngm:class:"
 relations:
   related-to: {{ owl: "vc:relatedTo" }}
