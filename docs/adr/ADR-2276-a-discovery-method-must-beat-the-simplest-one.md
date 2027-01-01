@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: dcf4cbec1cf68aec56f8793cb7809977405e2c0b
+verified_commit: 3916f1033ce2dea6084e4fbf229958eaf3720247
 verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/PROTOCOL-FUSION.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
@@ -151,13 +151,9 @@ the folder in which the calls run must belong to the user alone, and that a chan
 **Owner decision of 31 December 2026.** No review by people is being prepared now. The rules for it
 (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) stay a draft, not registered.
 
-**A test of fused lists is drafted, 31 December 2026** (read at `9d79973b8`). `crates/coanalysis/PROTOCOL-FUSION.md` asks whether a list
-fused from shared neighbours and keyword search serves more hidden recorded links than the better of the two. It is a **draft: not
-registered and not run**, no real data was scored for it, and its kit refuses real data until the rules say that they are registered.
-It is recovery. It can promote no method, candidate or interface, and it counts for none of points 3, 5 and 8. A gain would only make
-the fused list the simple method that another one has to beat. The other rules, the reports and this record's reading of them are unchanged.
-
-Read again at `dcf4cbec1` on 31 December 2026, after an independent review of that draft: it now decides one thing, whether a list of 1,000 pairs finds at
-least a fifth more than the better part. A gain that the same list has with the keyword scores exchanged among like pairs does not count. Nothing
-will be decided about lists of 100. A true gain of 30% would be shown in 17% to 53% of tests, so a test that shows none is no proof that there is
-none. It is still a **draft, not registered and not run**. This record's decision is not amended.
+**A test of fused lists, 1 January 2027** (read at `3916f1033`). `crates/coanalysis/PROTOCOL-FUSION.md` asks whether one list of 1,000 pairs fused from shared
+neighbours and keyword search serves at least a fifth more hidden recorded links than the better of the two. It is a **development
+test: rules written before the run, not a preregistered study**. It is recovery. It can promote no method, candidate or interface, and it
+counts for none of points 3, 5 and 8. A gain would only make the fused list the simple method that another one has to beat.
+By decision of the owner the claim asks for a gain over both parts that is statistically clear, and for an estimate of a fifth, not for
+a proof of a fifth. This record's decision is not amended.
