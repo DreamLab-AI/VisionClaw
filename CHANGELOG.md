@@ -7,23 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### 2026-12-31: co-analysis, a test of fused lists is drafted: not registered, not run
+### 2027-01-01: co-analysis, a development test of fused lists
 
-- **Draft rules and a kit for the question whether a list of 1,000 pairs fused from two simple methods finds at least a fifth more
-  than the better of the two** (`crates/coanalysis/PROTOCOL-FUSION.md`, `coanalysis fusion`). Recorded links are hidden in rounds,
-  lists are made without them, and the hidden links that each list finds are counted. It is recovery, not discovery: no person
-  judges anything, and nothing is promoted by it. The steps on real data refuse while the rules are a draft.
-- **An independent review found that the first draft counted a gain where words say nothing**, because keyword search falls as pages
-  have more links. Now the fused list is also held against itself with the keyword scores exchanged among pairs of equal shared
-  neighbours and of like number of links, and a gain that does not beat that is marked and does not count.
-- **Nothing will be decided about lists of 100 pairs**: the corpus is too small for that. Even at 1,000 pairs a true gain of 30% would be
-  shown to be worth having in clearly less than 70% of tests. The rules have the table.
-- **The new snapshot is the head of the corpus as GitHub recorded the pushes**, not by dates that commits carry, and links added since the
-  recovery test are not hidden. A rehearsal refuses a clone of the corpus.
-- **Tried on made-up data only.** No list and no score of the corpus was made. Reading GitHub's record of the corpus was not tried.
+- **A development test: does one list of 1,000 pairs fused from shared neighbours and keyword search find at least a fifth more hidden
+  links than the better of the two?** (`crates/coanalysis/PROTOCOL-FUSION.md`, `coanalysis fusion`). Rules written before the run; not a
+  preregistered study. Recorded links are hidden in rounds, lists are made without them, and the hidden links that each list finds
+  are counted. It is recovery, not discovery: no person judges anything, and nothing is promoted by it.
+- **The claim rests on the estimated gain**, by decision of the owner: better than both parts for certain, and by a fifth as estimated.
+  When the true gain is a little below a fifth it can hold by chance; the rules say how often.
+- **The fused list is also held against itself with the keyword scores exchanged among like pairs**, because keyword search falls as
+  pages have more links, and that alone can look like a gain. A gain that does not beat that is marked and does not count.
+- **Nothing is decided about lists of 100 pairs**: the corpus is too small for that.
 - **The kit's code digest changes again.** A table of synthetic tests made by earlier code no longer matches, so another screen
-  would need its own. What the screen and the recovery test compute is unchanged; the seed, the log and the scores of a bundle
-  are now shared with the new test.
+  would need its own. What the screen and the recovery test compute is unchanged; the log and the scores of a bundle are now
+  shared with the new test.
 
 ### 2026-12-31: co-analysis, a question is back soon after its page is
 
