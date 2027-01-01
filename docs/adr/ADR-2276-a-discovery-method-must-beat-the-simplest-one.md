@@ -157,3 +157,10 @@ test: rules written before the run, not a preregistered study**. It is recovery.
 counts for none of points 3, 5 and 8. A gain would only make the fused list the simple method that another one has to beat.
 By decision of the owner the claim asks for a gain over both parts that is statistically clear, and for an estimate of a fifth, not for
 a proof of a fifth. This record's decision is not amended.
+
+**Its outcome, the same day: the claim does not hold.** At 1,000 places the fused list was *worse than its best part*. Over 20 rounds it found
+654 of 18,040 hidden links, shared neighbours 870 and keyword search 222: 0.75 times shared neighbours (95% interval 0.65 to 0.86). It did beat
+the same list with exchanged keyword scores (426), so the words of the pairs add something, but less than fusing takes away. The overall
+ranking was better with fusion (0.869 against 0.807), so a better overall ranking does not make a better list. The corpus was that of the recovery
+test, with links it had not scored. Shared neighbours stay the simple method that another one has to beat
+(`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).

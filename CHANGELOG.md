@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 2027-01-01: co-analysis, a development test of fused lists
 
+- **The result: no. The fused list was worse than shared neighbours alone.** In 20 rounds of 1,000 places the list fused from shared
+  neighbours and keyword search found 654 of 18,040 hidden links; shared neighbours found 870 and keyword search 222. That is 0.75 times
+  the better part (95% interval 0.65 to 0.86). The claim does not hold and nothing is changed: shared neighbours stay the simple method
+  to beat. Over all matched pairs the fused ranking is still the better one (0.869 against 0.807), but not at the top of a list, which is
+  what people read. It was the same corpus as in the recovery test, with links that test had not scored
+  (`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).
 - **A development test: does one list of 1,000 pairs fused from shared neighbours and keyword search find at least a fifth more hidden
   links than the better of the two?** (`crates/coanalysis/PROTOCOL-FUSION.md`, `coanalysis fusion`). Rules written before the run; not a
   preregistered study. Recorded links are hidden in rounds, lists are made without them, and the hidden links that each list finds
