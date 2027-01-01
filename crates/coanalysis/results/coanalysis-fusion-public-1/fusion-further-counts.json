@@ -1,0 +1,164 @@
+{
+  "places": [
+    100,
+    1000
+  ],
+  "groups": [
+    {
+      "group": "all hidden links",
+      "links": 16286,
+      "in_pool": 14837,
+      "finds": {
+        "KW": [
+          17,
+          220
+        ],
+        "KW, ties by SN": [
+          17,
+          220
+        ],
+        "NL": [
+          1,
+          27
+        ],
+        "SN": [
+          44,
+          494
+        ],
+        "SN+KW": [
+          82,
+          447
+        ],
+        "SN+TS": [
+          87,
+          554
+        ],
+        "SN, ties by KW": [
+          43,
+          501
+        ],
+        "TS": [
+          26,
+          439
+        ]
+      }
+    },
+    {
+      "group": "no text taken",
+      "links": 0,
+      "in_pool": 0,
+      "finds": {
+        "KW": [
+          0,
+          0
+        ],
+        "KW, ties by SN": [
+          0,
+          0
+        ],
+        "NL": [
+          0,
+          0
+        ],
+        "SN": [
+          0,
+          0
+        ],
+        "SN+KW": [
+          0,
+          0
+        ],
+        "SN+TS": [
+          0,
+          0
+        ],
+        "SN, ties by KW": [
+          0,
+          0
+        ],
+        "TS": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "group": "one place named the other page",
+      "links": 8582,
+      "in_pool": 7555,
+      "finds": {
+        "KW": [
+          4,
+          47
+        ],
+        "KW, ties by SN": [
+          4,
+          47
+        ],
+        "NL": [
+          0,
+          14
+        ],
+        "SN": [
+          1,
+          85
+        ],
+        "SN+KW": [
+          3,
+          71
+        ],
+        "SN+TS": [
+          5,
+          77
+        ],
+        "SN, ties by KW": [
+          1,
+          87
+        ],
+        "TS": [
+          4,
+          73
+        ]
+      }
+    },
+    {
+      "group": "two or more places did",
+      "links": 7704,
+      "in_pool": 7282,
+      "finds": {
+        "KW": [
+          13,
+          173
+        ],
+        "KW, ties by SN": [
+          13,
+          173
+        ],
+        "NL": [
+          1,
+          13
+        ],
+        "SN": [
+          43,
+          409
+        ],
+        "SN+KW": [
+          79,
+          376
+        ],
+        "SN+TS": [
+          82,
+          477
+        ],
+        "SN, ties by KW": [
+          42,
+          414
+        ],
+        "TS": [
+          22,
+          366
+        ]
+      }
+    }
+  ]
+}
