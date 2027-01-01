@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-01: co-analysis, frame and layout-step time with a question shown
+
+- **Showing a question made little or no measurable difference** on the owner's workstation at `4000f3fc6` (a development measurement, not a
+  benchmark study; figures as reported by the session that ran it). Median without and with a question: layout step on the server 1.091 and
+  1.088 ms at 2,000 nodes, 4.098 and 4.089 ms at 9,900; desktop frame 1.410 and 1.420 ms at 2,000 nodes, 1.695 and 1.695 ms at 9,900; GPU time
+  of the app in a real headset at 90 Hz 2.280 and 2.325 ms of 11.1. Narrowed to the selected page, the desktop frame cost about 1 to 2 % more
+  on the mean, which is probably real.
+- **Limits:** the headset was not worn (it lay still, mostly in standby), its scene was made-up content with no server connection, and the
+  desktop page ran in headless Chromium, not a headed browser on a monitor. More client frames were missed with a question open (1.7 % against
+  0.9 %) but fewer when narrowed (0.3 %); this is not explained and a small effect is not ruled out (ADR-2275, ADR-2282, Verification).
+
 ### 2027-01-01: co-analysis, a development test of fused lists
 
 - **The result: no. The fused list was worse than shared neighbours alone.** In 20 rounds of 1,000 places the list fused from shared
