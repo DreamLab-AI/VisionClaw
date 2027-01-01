@@ -31,14 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 2027-01-01: co-analysis, the fix confirmed on the workstation
 
-- **The fix for questions that stayed hidden has now been run on the owner's workstation**, at `424ca4c36`, with made-up data and no headset on.
+- **The fix for questions that stayed hidden has now been run on the owner's workstation**, at `424ca4c36`, with made-up data and no headset on (figures as reported from there, not rerun for this entry).
   `scripts/co-analysis-acceptance.sh` passed 171 of 171 checks in each of two runs (it had 148 at the commit run before, and grew with #255). The
   sync after the lock took 19.7 s and 20.2 s, under 30 s, so both runs exercise the fix. The two checks that failed on 31 December pass, and three
   candidate test programs passed 56 of 56.
 - **The cause is now confirmed by timing there, not inferred.** In an extra run of the version before the fix, asking every 2 s, the question came
   back 9 to 11 s after the sync answered, 29 to 31 s after the listing made while the folder was locked; 30 s is how long a listing was kept.
   With that wait all 148 checks passed.
-- **Still not run:** the full GPU gate (it stops at its lint limit, 127 warnings against 33), the time of a frame or of a layout step with and
+- **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). **Still not run:** the time of a frame or of a layout step with and
   without a question shown, and any real headset.
 
 ### 2026-12-31: co-analysis, a question is back soon after its page is

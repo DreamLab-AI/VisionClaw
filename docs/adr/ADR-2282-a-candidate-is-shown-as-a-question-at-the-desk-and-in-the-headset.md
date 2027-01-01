@@ -285,5 +285,5 @@ of the note of 31 December has now been run there.
 - **The cause is now confirmed by timing on the workstation, not inferred.** In an extra run of the version before the fix (`fbc163b54`), with
   the script changed only to ask every 2 s, the question came back 9 to 11 s after the sync answered, 29 to 31 s after the listing made while
   the folder was locked; 30 s is how long a listing was kept. With that wait all 148 checks passed.
-- **Still not run:** the full GPU gate (it stops at its lint limit, 127 warnings against 33), the time of a frame or of a layout step with and
+- **Not run again:** the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). **Still not run:** the time of a frame or of a layout step with and
   without a question shown, and any real headset.
