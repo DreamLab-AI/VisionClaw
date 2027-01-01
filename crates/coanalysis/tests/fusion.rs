@@ -10,7 +10,7 @@ use bundle_support::{page, vault};
 use coanalysis::corpus::{PageIx, Snapshot};
 use coanalysis::eligible::{Ground, Rule};
 use coanalysis::fusion::flow::{Fusion, GivenUp, Step, Subject};
-use coanalysis::fusion::freeze::{is_registered, FusionFreeze};
+use coanalysis::fusion::freeze::{are_fixed, FusionFreeze};
 use coanalysis::fusion::recovery::{Drawn, Lists, Scale, Sizes};
 use coanalysis::fusion::synthetic::Row;
 use coanalysis::fusion::{List, HEADLINE, REGISTRATION, REPORT};
@@ -697,25 +697,22 @@ fn a_draft_reads_no_real_data() {
         .unwrap_err()
         .to_string();
     assert!(why.contains("draft"), "{why}");
-    if is_registered(&rules).is_err() {
+    if are_fixed(&rules).is_err() {
         let why = Subject::real(nowhere, nowhere, &rules)
             .unwrap_err()
             .to_string();
         assert!(why.contains("draft"), "{why}");
-        for step in ["source", "freeze", "prepare", "score", "void"] {
+        for step in ["freeze", "prepare", "score", "void"] {
             let output = std::process::Command::new(env!("CARGO_BIN_EXE_coanalysis"))
                 .args(["fusion", step])
                 .args(match step {
-                    "source" => &[][..],
-                    "void" => &["--private", "/no/such", "--reason", "data-lost"],
+                    "void" => &["--private", "/no/such", "--reason", "data-lost"][..],
                     "freeze" => &[
                         "--snapshot",
                         "/no/such",
                         "--old",
                         "/no/such",
                         "--seen",
-                        "/no/such",
-                        "--private",
                         "/no/such",
                     ],
                     _ => &[
@@ -736,9 +733,9 @@ fn a_draft_reads_no_real_data() {
             assert!(said.contains("the rules are a draft"), "{step}: {said}");
         }
     }
-    // With registered rules a made-up vault still is not a real one.
+    // With fixed rules a made-up vault still is not a real one.
     let dir = vault();
-    let why = Subject::real(dir.path(), nowhere, "Status: REGISTERED").unwrap_err();
+    let why = Subject::real(dir.path(), nowhere, "Status: RULES FIXED 1 January 2027").unwrap_err();
     assert!(why.to_string().contains("made-up"), "{why}");
     std::fs::remove_file(dir.path().join("SYNTHETIC")).unwrap();
     assert!(Subject::rehearsal(dir.path(), None, Scale::Small).is_err());

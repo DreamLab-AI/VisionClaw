@@ -129,52 +129,36 @@ pub fn trials(setting: &Setting, sizes: &Sizes, trials: u32, seeds: &Seeds) -> F
     }
 }
 
-/// The table of section 6 for the registered comparison: how often each label comes and
-/// how often the claim holds, by the true gain and by the share of it that the control
-/// has too. The marks that ask for another method and for the shuffle of links are not
-/// simulated.
+/// The table of section 6 for the registered comparison, by the true gain. The weaker
+/// part is at 80% of the better one, and the control has 40% of the gain. The marks that
+/// ask for another method and for the shuffle of links are not simulated.
 #[must_use]
 pub fn table(sizes: &Sizes, hidden: usize, clean: f64, count: u32) -> String {
     use std::fmt::Write as _;
     let mut text = String::from(
-        "| Finds per 100, better part | True ratio | Control has of the gain | Better, any label | \
-         By the minimum gain | No gain worth having | Worse | Better, no mark | **The claim holds** |\n\
-         |---|---|---|---|---|---|---|---|---|\n",
+        "| Finds per 100, better part | True ratio | Better, any label | By the minimum gain | \
+         **The claim holds** |\n|---|---|---|---|---|\n",
     );
     for per_hundred in [2.0, 4.0] {
-        for ratio in [1.0, 1.2, 1.3, 1.5] {
-            for control in [0.0, 0.4, 0.7] {
-                if ratio == 1.0 && control > 0.0 {
-                    continue;
-                }
-                let setting = Setting {
-                    hidden,
-                    places: sizes.lengths[PRIMARY],
-                    rounds: sizes.rounds,
-                    per_hundred,
-                    weaker: 0.8,
-                    ratio,
-                    control,
-                    clean,
-                };
-                let found = trials(&setting, sizes, count, &Seeds::rehearsal());
-                let of = if ratio == 1.0 {
-                    "–".to_owned()
-                } else {
-                    format!("{control}")
-                };
-                let _ = writeln!(
-                    text,
-                    "| {per_hundred} | {ratio:.1} | {of} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | \
-                     **{:.2}** |",
-                    found.better(),
-                    found.share(Label::WorthHaving),
-                    found.share(Label::NoGain),
-                    found.share(Label::Worse),
-                    found.unmarked,
-                    found.counts,
-                );
-            }
+        for ratio in [1.0, 1.1, 1.15, 1.2, 1.3, 1.5] {
+            let setting = Setting {
+                hidden,
+                places: sizes.lengths[PRIMARY],
+                rounds: sizes.rounds,
+                per_hundred,
+                weaker: 0.8,
+                ratio,
+                control: 0.4,
+                clean,
+            };
+            let found = trials(&setting, sizes, count, &Seeds::rehearsal());
+            let _ = writeln!(
+                text,
+                "| {per_hundred} | {ratio:.2} | {:.0}% | {:.0}% | **{:.0}%** |",
+                100.0 * found.better(),
+                100.0 * found.share(Label::WorthHaving),
+                100.0 * found.counts,
+            );
         }
     }
     text
@@ -205,7 +189,11 @@ mod tests {
         assert!(none.better() <= 0.045, "{none:?}");
         assert!(none.share(Label::Worse) <= 0.045, "{none:?}");
         let least = of(at(1.2, 0.0), 1_000);
-        assert!(least.share(Label::WorthHaving) <= 0.045, "{least:?}");
+        // The estimate of a true gain of exactly the minimum is above it in half of tests.
+        assert!(
+            (0.4..=0.6).contains(&least.share(Label::WorthHaving)),
+            "{least:?}"
+        );
         assert!(least.share(Label::NoGain) <= 0.045, "{least:?}");
         let much = of(at(1.5, 0.0), 200);
         assert!(much.counts > 0.8, "{much:?}");

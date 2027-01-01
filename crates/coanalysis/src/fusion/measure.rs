@@ -15,8 +15,18 @@ pub const Z_ABOVE: f64 = 1.959_963_984_540_054;
 pub const Z_BELOW: f64 = 2.241_402_727_604_947;
 /// Which of the two lengths decides: the longer.
 pub const PRIMARY: usize = 1;
-/// The smallest gain worth having: a fifth more finds in as many places.
-pub const RATIO: f64 = 1.2;
+/// The minimum gain, a fifth, as a fraction: 6 finds of the fused list for 5 of a part.
+pub const MINIMUM: [usize; 2] = [6, 5];
+/// The same as one number.
+pub const RATIO: f64 = MINIMUM[0] as f64 / MINIMUM[1] as f64;
+
+/// Whether the estimated gain over a part is at least the minimum: the finds of the
+/// fused list over all rounds, divided by those of the part, are at least [`RATIO`]. It is
+/// counted in whole numbers, and a ratio of exactly the minimum is enough.
+#[must_use]
+pub fn is_by_the_minimum(fused: usize, part: usize) -> bool {
+    MINIMUM[1] * fused >= MINIMUM[0] * part
+}
 
 /// One hidden link and which lists found it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +127,81 @@ fn sum(links: &[Link], of: impl Fn(&Link) -> f64) -> Gain {
     }
 }
 
+/// The finds of one list divided by those of another, with a 95% interval. No label
+/// depends on it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Ratio {
+    /// The estimate; nothing if the other list found nothing.
+    pub value: Option<f64>,
+    /// The lower end. It is above 1 exactly when the lower end of the gain is above 0.
+    pub lower: f64,
+    /// The upper end; nothing if the other list found too few for one.
+    pub upper: Option<f64>,
+}
+
+impl Ratio {
+    /// To three decimals.
+    #[must_use]
+    pub fn rounded(self) -> Self {
+        let round = |x: f64| (x * 1_000.0).round() / 1_000.0;
+        Self {
+            value: self.value.map(round),
+            lower: round(self.lower),
+            upper: self.upper.map(round),
+        }
+    }
+
+    /// As printed: the estimate, then the two ends.
+    #[must_use]
+    pub fn text(self) -> String {
+        let or = |x: Option<f64>, none: &str| x.map_or(none.to_owned(), |x| format!("{x:.2}"));
+        format!(
+            "{} ({:.2}, {})",
+            or(self.value, "none"),
+            self.lower,
+            or(self.upper, "no upper end")
+        )
+    }
+}
+
+/// The ratio of two sums over the links, by Fieller's method: the interval holds every
+/// `c` at which the sum of `a_i − c · b_i` is within [`Z_ABOVE`] standard errors of 0, with
+/// the errors of [`gain`].
+fn ratio(links: &[Link], a: impl Fn(&Link) -> f64, b: impl Fn(&Link) -> f64) -> Ratio {
+    let at = |c: f64| {
+        let gain = sum(links, |link| a(link) - c * b(link));
+        (gain.lower, 2.0 * gain.value - gain.lower)
+    };
+    // The one end is concave in `c` and the other convex, so each falls through 0 once if
+    // it starts above 0 and ends below.
+    let crossing = |end: &dyn Fn(f64) -> f64| {
+        let (mut low, mut high) = (0.0, 1.0);
+        while end(high) > 0.0 && high < 1e6 {
+            (low, high) = (high, 2.0 * high);
+        }
+        for _ in 0..40 {
+            let middle = (low + high) / 2.0;
+            if end(middle) > 0.0 {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    };
+    let (own, other) = (sum(links, &a), sum(links, &b));
+    let lower = if own.lower > 0.0 {
+        crossing(&|c| at(c).0)
+    } else {
+        0.0
+    };
+    Ratio {
+        value: (other.value > 0.0).then(|| own.value / other.value),
+        lower,
+        upper: (other.lower > 0.0).then(|| crossing(&|c| at(c).1)),
+    }
+}
+
 /// What a fused list gets at one length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -125,53 +210,39 @@ pub enum Label {
     TooFew,
     /// The upper end of the difference to one of the parts is below 0.
     Worse,
-    /// Both lower ends are above 0 after [`RATIO`] times the finds of the part.
+    /// Both lower ends are above 0, and the estimated gain over each part is at least the
+    /// minimum ([`is_by_the_minimum`]).
     WorthHaving,
-    /// Both lower ends are above 0, and the upper end after [`RATIO`] times the finds of
-    /// one part is below 0: a gain, and one shown to be smaller than the least worth
-    /// having.
+    /// Both lower ends are above 0, and the estimated gain over a part is less than the
+    /// minimum.
     BetterByLess,
-    /// Both lower ends are above 0, and nothing more is known.
-    BetterOnly,
-    /// The upper end after [`RATIO`] times the finds of one part is below 0: whatever
-    /// gain there is, is smaller than the least worth having.
-    NoGain,
     /// Anything else. It is not evidence of no gain.
-    Undecided,
+    NoGain,
 }
 
 impl Label {
     /// Every label.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 5] = [
         Self::TooFew,
         Self::Worse,
         Self::WorthHaving,
         Self::BetterByLess,
-        Self::BetterOnly,
         Self::NoGain,
-        Self::Undecided,
     ];
 
-    /// The label for the most finds of the three lists and, for each part, the plain gain
-    /// and the gain after [`RATIO`] times its finds.
+    /// The label for the finds of the fused list and of each part, and the gain over each.
     #[must_use]
-    pub fn of(most: usize, fewest: usize, plain: [Gain; 2], beyond: [Gain; 2]) -> Self {
-        let above = |gains: [Gain; 2]| gains.iter().all(|gain| gain.lower > 0.0);
-        let below = |gains: [Gain; 2]| gains.iter().any(|gain| gain.upper < 0.0);
-        if most < fewest.max(1) {
+    pub fn of(fused: usize, parts: [usize; 2], fewest: usize, gains: [Gain; 2]) -> Self {
+        if parts.into_iter().fold(fused, usize::max) < fewest.max(1) {
             Self::TooFew
-        } else if below(plain) {
+        } else if gains.iter().any(|gain| gain.upper < 0.0) {
             Self::Worse
-        } else if above(beyond) {
-            Self::WorthHaving
-        } else if above(plain) && below(beyond) {
-            Self::BetterByLess
-        } else if above(plain) {
-            Self::BetterOnly
-        } else if below(beyond) {
+        } else if !gains.iter().all(|gain| gain.lower > 0.0) {
             Self::NoGain
+        } else if parts.iter().all(|&part| is_by_the_minimum(fused, part)) {
+            Self::WorthHaving
         } else {
-            Self::Undecided
+            Self::BetterByLess
         }
     }
 
@@ -183,19 +254,14 @@ impl Label {
             Self::Worse => "worse than its best part",
             Self::WorthHaving => "better by the minimum gain",
             Self::BetterByLess => "better, but by less than the minimum gain",
-            Self::BetterOnly => "better, but not shown to be by the minimum gain",
-            Self::NoGain => "no gain worth having",
-            Self::Undecided => "undecided",
+            Self::NoGain => "no gain shown",
         }
     }
 
     /// Whether it says that there is a gain. Only then does a mark take anything away.
     #[must_use]
     pub fn is_gain(self) -> bool {
-        matches!(
-            self,
-            Self::WorthHaving | Self::BetterByLess | Self::BetterOnly
-        )
+        matches!(self, Self::WorthHaving | Self::BetterByLess)
     }
 }
 
@@ -236,8 +302,6 @@ pub struct Against {
     pub finds: usize,
     /// The gain in finds.
     pub plain: Gain,
-    /// The gain after [`RATIO`] times the finds of the part.
-    pub beyond: Gain,
 }
 
 /// Whether the relative gain on the links that lost no text is less than half of that on
@@ -306,16 +370,10 @@ impl Comparison {
             part,
             finds: finds(links, part, length),
             plain: gain(links, list, part, 1.0, length),
-            beyond: gain(links, list, part, RATIO, length),
         });
-        let of = |f: fn(&Against) -> Gain| against.each_ref().map(f);
         let own = finds(links, list, length);
-        let label = Label::of(
-            against.iter().fold(own, |most, a| most.max(a.finds)),
-            fewest,
-            of(|a| a.plain),
-            of(|a| a.beyond),
-        );
+        let found = against.each_ref().map(|a| a.finds);
+        let label = Label::of(own, found, fewest, against.each_ref().map(|a| a.plain));
         let control = Control {
             finds: links.iter().map(|l| l.shuffled(list, length)).sum(),
             gain: sum(links, |l| l.finds(list, length) - l.shuffled(list, length)),
@@ -376,6 +434,17 @@ impl Comparison {
     #[must_use]
     pub fn is_unmarked_gain(&self) -> bool {
         self.label.is_gain() && self.marks.is_empty()
+    }
+
+    /// The finds divided by those of each part, then by those of the shuffled lists. `links`
+    /// are those of the comparison.
+    #[must_use]
+    pub fn ratios(&self, links: &[Link]) -> [Ratio; 3] {
+        let own = |link: &Link| link.finds(self.list, self.length);
+        let over = |part: List| ratio(links, own, |link| link.finds(part, self.length));
+        let [one, two] = self.parts.map(|of| over(of.part));
+        let control = ratio(links, own, |link| link.shuffled(self.list, self.length));
+        [one, two, control]
     }
 
     /// Whether the claim holds: better by the minimum gain, without a mark.
@@ -480,7 +549,7 @@ mod tests {
             })
         };
         assert_eq!(label(&with(900, 500, 400)), Label::WorthHaving);
-        assert_eq!(label(&with(620, 500, 400)), Label::BetterOnly);
+        assert_eq!(label(&with(620, 500, 400)), Label::WorthHaving);
         assert_eq!(label(&with(530, 500, 400)), Label::BetterByLess);
         assert_eq!(label(&with(500, 500, 400)), Label::NoGain);
         assert_eq!(label(&with(300, 500, 100)), Label::Worse);
@@ -490,7 +559,7 @@ mod tests {
             200..=249 => vec![List::Kw],
             _ => vec![],
         });
-        assert_eq!(label(&apart), Label::Undecided);
+        assert_eq!(label(&apart), Label::NoGain);
         assert_eq!(label(&with(49, 40, 20)), Label::TooFew);
         assert_eq!(label(&with(90, 5, 0)), Label::WorthHaving);
         assert_eq!(label(&[]), Label::TooFew);
@@ -551,10 +620,75 @@ mod tests {
             });
             Comparison::new(&links, List::SnKw, 0, 50, None)
         };
-        for (fused, counts) in [(530, false), (620, false), (900, true)] {
+        for (fused, counts) in [(530, false), (590, false), (900, true)] {
             let of = of(fused);
             assert!(of.is_unmarked_gain(), "{of:?}");
             assert_eq!(of.counts(), counts, "{of:?}");
+        }
+    }
+
+    /// The claim asks for an estimate of 1.2 over the better part and for lower ends above
+    /// 1, and for both.
+    #[test]
+    fn the_claim_turns_on_an_estimated_ratio_of_one_fifth_more() {
+        let of = |fused: u32, sn: u32, kw: u32| {
+            let links = links(20_000, move |i| {
+                let lists = [(List::SnKw, fused), (List::Sn, sn), (List::Kw, kw)];
+                let one = |(list, limit)| (i < limit).then_some(list);
+                lists.into_iter().filter_map(one).collect()
+            });
+            let of = Comparison::new(&links, List::SnKw, 0, 50, None);
+            let ratios = of.ratios(&links);
+            (of, ratios)
+        };
+        for (fused, label, counts) in [
+            (1_190, Label::BetterByLess, false),
+            (1_199, Label::BetterByLess, false),
+            (1_200, Label::WorthHaving, true),
+            (1_210, Label::WorthHaving, true),
+        ] {
+            // Whichever part is the better one.
+            for (sn, kw) in [(1_000, 800), (800, 1_000), (1_000, 1_000)] {
+                let (of, ratios) = of(fused, sn, kw);
+                assert_eq!((of.label, of.counts()), (label, counts), "{of:?}");
+                assert!(ratios[..2].iter().all(|ratio| ratio.lower > 1.0));
+            }
+        }
+        // An estimate of 1.25 whose lower end is below 1 is no gain.
+        let apart = links(20_000, |i| match i {
+            0..=74 => vec![List::SnKw],
+            100..=159 => vec![List::Sn],
+            _ => vec![],
+        });
+        let of = Comparison::new(&apart, List::SnKw, 0, 50, None);
+        let [sn, ..] = of.ratios(&apart);
+        assert_eq!((of.label, sn.value), (Label::NoGain, Some(1.25)));
+        assert!(sn.lower < 1.0);
+    }
+
+    #[test]
+    fn a_ratio_has_the_ends_at_which_the_gain_is_lost() {
+        let links = links(20_000, |i| match i {
+            0..=299 => vec![List::SnKw, List::Sn],
+            300..=699 => vec![List::SnKw],
+            700..=799 => vec![List::Sn],
+            _ => vec![],
+        });
+        let of = Comparison::new(&links, List::SnKw, 0, 50, None);
+        let [sn, kw, control] = of.ratios(&links);
+        assert_eq!(sn.value, Some(1.75));
+        let upper = sn.upper.expect("SN found 400");
+        let at = |c| gain(&links, List::SnKw, List::Sn, c, 0);
+        assert!(at(sn.lower).lower.abs() < 1e-3, "{sn:?}");
+        let high = at(upper);
+        assert!(
+            (2.0 * high.value - high.lower).abs() < 1e-3,
+            "{sn:?} {high:?}"
+        );
+        assert!(1.0 < sn.lower && sn.lower < 1.75 && 1.75 < upper);
+        // Nothing was found by KW or by the shuffled lists.
+        for none in [kw, control] {
+            assert_eq!((none.value, none.upper), (None, None));
         }
     }
 

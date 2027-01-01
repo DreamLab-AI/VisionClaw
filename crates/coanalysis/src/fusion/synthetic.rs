@@ -4,7 +4,7 @@
 
 use super::flow::Subject;
 use super::freeze::FusionFreeze;
-use super::measure::{Comparison, Label, Mark, PRIMARY};
+use super::measure::{Comparison, Label, Link, Mark, Ratio, PRIMARY};
 use super::power::{trials, Setting};
 use super::recovery::{Scale, Scored};
 use crate::run::synthetic::write_with;
@@ -171,7 +171,7 @@ pub fn score(
 
 /// A comparison in words. The label is given for every one, as if each were registered:
 /// the vaults are made up, and a gain where none was planted must show at any length.
-fn in_words(of: &Comparison, scale: Scale) -> String {
+fn in_words(of: &Comparison, links: &[Link], scale: Scale) -> String {
     let sizes = scale.sizes();
     let marks: Vec<&str> = of.marks.iter().map(|mark| mark.text()).collect();
     let marks = if marks.is_empty() {
@@ -180,9 +180,10 @@ fn in_words(of: &Comparison, scale: Scale) -> String {
         format!(" [{}]", marks.join("; "))
     };
     let [one, two] = of.parts;
+    let [over_one, over_two, over_control] = of.ratios(links).map(Ratio::text);
     format!(
         "{} at {}: {} found, {} {}, {} {}, shuffled {:.0}; without loss of text {}, {} and {}: \
-         {}{marks}",
+         {}{marks}; ratio {over_one} over {}, {over_two} over {}, {over_control} over shuffled",
         of.list.name(),
         sizes.lengths[of.length],
         of.finds,
@@ -194,7 +195,9 @@ fn in_words(of: &Comparison, scale: Scale) -> String {
         of.clean[0],
         of.clean[1],
         of.clean[2],
-        of.label.text()
+        of.label.text(),
+        one.part.name(),
+        two.part.name(),
     )
 }
 
@@ -223,7 +226,7 @@ pub fn run(row: Row, effort: &Effort, fresh: Option<u64>) -> Result<Outcome, Err
             None,
         ));
         for of in &scored.comparisons {
-            figures.push((in_words(of, effort.scale), expected(row, of)));
+            figures.push((in_words(of, &lists.links, effort.scale), expected(row, of)));
         }
     } else {
         drawn(row, effort, fresh, &mut figures);
@@ -273,8 +276,9 @@ fn drawn(row: Row, effort: &Effort, fresh: Option<u64>, figures: &mut Vec<(Strin
     };
     let seeds = fresh.map_or_else(Seeds::rehearsal, Seeds::new);
     let found = trials(&setting, &sizes, effort.trials, &seeds);
-    // 2.5% are allowed for both sorts of claim; four standard errors of the trials are
-    // added.
+    // Without a gain, 2.5% are allowed for both sorts of error, and four standard errors of
+    // the trials are added. A true gain of exactly the minimum is estimated above it in
+    // about half of tests, which is the price of a claim on the estimate.
     let at_most = |allowed: f64| {
         allowed + 4.0 * (allowed * (1.0 - allowed) / f64::from(effort.trials)).sqrt()
     };
@@ -287,20 +291,21 @@ fn drawn(row: Row, effort: &Effort, fresh: Option<u64>, figures: &mut Vec<(Strin
         Row::DrawnNone => {
             say("called better", better, Some(better <= at_most(0.025)));
             say("called worse", worse, Some(worse <= at_most(0.025)));
-            say("called no gain worth having", none, None);
-        }
-        Row::DrawnLeast => {
             say(
                 "called better by the minimum gain",
                 least,
                 Some(least <= at_most(0.025)),
             );
+            say("called no gain shown", none, None);
+        }
+        Row::DrawnLeast => {
             say(
-                "called no gain worth having",
-                none,
-                Some(none <= at_most(0.025)),
+                "called better by the minimum gain",
+                least,
+                Some((0.4..=0.6).contains(&least)),
             );
-            say("called better", better, None);
+            say("called better", better, Some(better >= 0.95));
+            say("called no gain shown", none, None);
         }
         Row::DrawnGain => {
             say("called better", better, Some(better >= 0.95));
@@ -341,7 +346,6 @@ pub fn table(outcomes: &[Outcome]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::measure::Link;
     use super::super::{FUSED, LISTS};
     use super::*;
 

@@ -6,10 +6,10 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use super::freeze::FusionFreeze;
-use super::measure::{finds, Comparison, Control, Gain, Label, Mark, RATIO};
+use super::measure::{finds, Comparison, Control, Gain, Label, Mark, Ratio, RATIO};
 use super::recovery::{Counts, Overall, Scored, Sizes};
 use super::{List, HEADLINE};
-use crate::run::{nested, Count};
+use crate::run::{nested, Count, REGISTERED_SNAPSHOT};
 
 /// The report.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -84,6 +84,8 @@ pub struct ComparisonReport {
     pub parts: Vec<PartReport>,
     /// Against the list with the second part exchanged among like pairs.
     pub control: Option<Control>,
+    /// The finds divided by those of that control.
+    pub control_ratio: Option<Ratio>,
     /// Finds of the fused list on the links whose hiding took no text.
     pub clean: Count,
 }
@@ -93,9 +95,11 @@ pub struct ComparisonReport {
 pub struct PartReport {
     /// The part.
     pub part: List,
-    /// The gain in finds per 100 places, and the gain after 1.2 times the finds of the
-    /// part.
-    pub gains: Option<[Gain; 2]>,
+    /// The gain in finds per 100 places.
+    pub gain: Option<Gain>,
+    /// The finds of the fused list divided by those of the part, with a 95% interval. No
+    /// label depends on the interval.
+    pub ratio: Option<Ratio>,
     /// Finds of the part on the links whose hiding took no text.
     pub clean: Count,
 }
@@ -111,12 +115,12 @@ pub fn outcome(primary: &Comparison) -> &'static str {
         Label::WorthHaving => {
             "The claim does not hold, because of the marks. The fused list takes no place."
         }
-        Label::BetterByLess | Label::BetterOnly => {
-            "The claim does not hold: a gain is not shown to be as large as the minimum. The \
-             fused list takes no place."
+        Label::BetterByLess => {
+            "The claim does not hold: the gain found is smaller than the minimum. The fused list \
+             takes no place."
         }
-        Label::Worse | Label::NoGain => "The claim does not hold. The fused list takes no place.",
-        Label::Undecided | Label::TooFew => {
+        Label::Worse => "The claim does not hold. The fused list takes no place.",
+        Label::NoGain | Label::TooFew => {
             "Nothing is changed. This says nothing for or against fusion, and it is no reason for \
              another run."
         }
@@ -159,6 +163,8 @@ impl Report {
             let places = sizes.lengths[of.length];
             let all = places * sizes.rounds;
             let figures = |gain: Gain| three_decimals(gain.per_hundred(all));
+            let ratios = of.ratios(links).map(Ratio::rounded);
+            let has_control = of.finds >= 5 && of.control.finds >= 5.0;
             ComparisonReport {
                 list: of.list,
                 places,
@@ -169,17 +175,21 @@ impl Report {
                     .parts
                     .iter()
                     .enumerate()
-                    .map(|(at, a)| PartReport {
-                        part: a.part,
-                        gains: (!of.gives_few_away(links, at))
-                            .then(|| [a.plain, a.beyond].map(figures)),
-                        clean: Count::part(of.clean[at + 1], a.finds),
+                    .map(|(at, a)| {
+                        let shown = !of.gives_few_away(links, at);
+                        PartReport {
+                            part: a.part,
+                            gain: shown.then(|| figures(a.plain)),
+                            ratio: shown.then_some(ratios[at]),
+                            clean: Count::part(of.clean[at + 1], a.finds),
+                        }
                     })
                     .collect(),
-                control: (of.finds >= 5 && of.control.finds >= 5.0).then(|| Control {
+                control: has_control.then(|| Control {
                     finds: (of.control.finds * 10.0).round() / 10.0,
                     gain: figures(of.control.gain),
                 }),
+                control_ratio: has_control.then_some(ratios[2]),
                 clean: Count::part(of.clean[0], of.finds),
             }
         };
@@ -228,6 +238,17 @@ impl Report {
         if self.made_up {
             text.push_str("\nThis is a rehearsal on made-up data.\n");
         }
+        if let Some(source) = &self.freeze.source {
+            let same = if self.freeze.snapshot == REGISTERED_SNAPSHOT {
+                "This is the same corpus as in the recovery test, with a fresh draw of hidden \
+                 links that leaves out every pair the earlier run scored."
+            } else {
+                "The corpus has changed since the recovery test. Only links that it had then are \
+                 hidden, and no pair that the earlier run scored."
+            };
+            let (commit, date) = (&source.commit, &source.date);
+            let _ = write!(text, "\nCorpus at commit `{commit}` of {date}. {same}\n");
+        }
         let s = &self.sample;
         let _ = write!(
             text,
@@ -256,7 +277,7 @@ impl Report {
             let marks: Vec<&str> = marks.collect();
             let _ = write!(
                 text,
-                "## The registered comparison\n\n{} at {} places: **{}**. Marks: {}. {}\n\n\
+                "## The main comparison\n\n{} at {} places: **{}**. Marks: {}. {}\n\n\
                  Nothing is decided about lists of another length, or about {}.\n\n",
                 primary.list.name(),
                 primary.places,
@@ -273,10 +294,13 @@ impl Report {
         let _ = write!(
             text,
             "## Gains\n\n\
-             Finds per 100 places, with their ends. The first two rows belong to the registered \
+             Finds per 100 places, with their ends. The first two rows belong to the main \
              comparison; the others are figures without a label. A gain is held back if it would \
-             show that fewer than 5 links were found by one list alone or by both.\n\n\
-             | List | Places | Against | Gain (lower, upper) | After {RATIO} times the part |\n\
+             show that fewer than 5 links were found by one list alone or by both. The ratio is the \
+             finds of the fused list divided by those of the part, with a 95% interval. The claim \
+             asks for an estimate of at least {RATIO} over both parts. No label depends on the \
+             interval of the ratio: it says how large or small the gain may be.\n\n\
+             | List | Places | Against | Gain (lower, upper) | Ratio (95%) |\n\
              |---|---|---|---|---|\n",
         );
         let show = |g: &Gain| format!("{:.3} ({:.3}, {:.3})", g.value, g.lower, g.upper);
@@ -284,27 +308,27 @@ impl Report {
         for of in &self.comparisons {
             let (list, places) = (of.list.name(), of.places);
             for part in &of.parts {
-                let [plain, beyond] = match &part.gains {
-                    Some(gains) => gains.each_ref().map(show),
-                    None => [held(), held()],
-                };
+                let gain = part.gain.as_ref().map_or_else(held, show);
+                let ratio = part.ratio.map_or_else(held, Ratio::text);
                 let name = part.part.name();
-                let _ = writeln!(text, "| {list} | {places} | {name} | {plain} | {beyond} |");
+                let _ = writeln!(text, "| {list} | {places} | {name} | {gain} | {ratio} |");
             }
         }
         text.push_str(
             "\n## Do the words of the pairs add to it?\n\n\
              The same fusion with the second part exchanged at random among pairs of equal SN and \
              of the same band of NL: the mean finds of 20 such lists, and the gain over them.\n\n\
-             | List | Places | Finds, shuffled | Gain over them per 100 places |\n|---|---|---|---|\n",
+             | List | Places | Finds, shuffled | Gain over them per 100 places | Ratio (95%) |\n\
+             |---|---|---|---|---|\n",
         );
         for of in &self.comparisons {
             let (finds, gain) = match &of.control {
                 Some(control) => (format!("{:.1}", control.finds), show(&control.gain)),
                 None => (held(), held()),
             };
+            let ratio = of.control_ratio.map_or_else(held, Ratio::text);
             let (list, places) = (of.list.name(), of.places);
-            let _ = writeln!(text, "| {list} | {places} | {finds} | {gain} |");
+            let _ = writeln!(text, "| {list} | {places} | {finds} | {gain} | {ratio} |");
         }
         text.push_str(
             "\n## Finds among the links whose hiding took no text\n\n\
@@ -434,8 +458,11 @@ mod tests {
     fn a_small_count_is_held_back_with_the_figures_that_give_it_away() {
         let of = report(50, 10, 5, None);
         let parts = &of.comparisons[0].parts;
-        assert!(parts[0].gains.is_some(), "no small number of SN");
-        assert!(parts[1].gains.is_none(), "KW found 3");
+        assert!(parts[0].gain.is_some() && parts[0].ratio.is_some());
+        assert!(
+            parts[1].gain.is_none() && parts[1].ratio.is_none(),
+            "KW found 3"
+        );
         assert!(of.comparisons[0].control.is_none(), "no shuffled finds");
         let text = of.markdown();
         assert!(text.contains("| KW | <5 | <5 | 50 |"), "{text}");
@@ -446,8 +473,9 @@ mod tests {
         // The variance would show that SN alone found 4, or that both found 4.
         for (both, fused, sn) in [(50, 10, 4), (50, 4, 10), (4, 60, 60)] {
             let of = report(both, fused, sn, None);
+            let part = &of.comparisons[0].parts[0];
             assert!(
-                of.comparisons[0].parts[0].gains.is_none(),
+                part.gain.is_none() && part.ratio.is_none(),
                 "{both} {fused} {sn}"
             );
         }
@@ -467,6 +495,16 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("The claim holds"), "{text}");
+        // 420 finds for 105.
+        let ratio = report(100, 320, 5, None).markdown();
+        assert!(ratio.contains("| 4.00 ("), "{ratio}");
+        let less = report(100, 19, 0, None);
+        assert_eq!(less.comparisons[0].label, Some(Label::BetterByLess));
+        assert!(
+            less.outcome.contains("smaller than the minimum"),
+            "{}",
+            less.outcome
+        );
         assert!(text.contains("within domain and tool: no."), "{text}");
         assert!(report(100, 300, 0, None).markdown().contains("not known"));
         let marked = report(100, 300, 0, Some(true));

@@ -35,7 +35,8 @@ use crate::run::screen_log::Registration;
 pub const QUESTION: &str = "coanalysis-fusion-1";
 
 /// What every output of the test says first.
-pub const HEADLINE: &str = "Recovery of hidden recorded links. No person judged anything, no \
+pub const HEADLINE: &str = "Development test. Rules written before the run; not a \
+preregistered study. Recovery of hidden recorded links. No person judged anything, no \
 new link was found, and nothing is promoted by it.";
 
 /// Its rules, branch and public files.

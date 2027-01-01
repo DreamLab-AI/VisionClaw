@@ -15,14 +15,14 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::freeze::{check_table, is_registered, FusionFreeze};
+use super::freeze::{are_fixed, check_table, FusionFreeze};
 use super::recovery::{Counts, Drawn, Scale, Scored};
 use super::report::Report;
 use super::{QUESTION, REGISTRATION, REPORT};
 use crate::corpus::Snapshot;
 use crate::eligible::Ground;
 use crate::leaks::Failure;
-use crate::run::screen_log::{code_commit, may_list, may_score, Line, Log, Registered, State};
+use crate::run::screen_log::{code_commit, may_list, may_score, Line, Log, State};
 use crate::run::source::is_corpus_clone;
 use crate::run::{crates_dir, now, FreezeError, REGISTERED_SNAPSHOT, SYNTHETIC_MARK};
 use crate::screen::calls::digest;
@@ -113,24 +113,18 @@ fn is_of_known_size(pages: usize, links: usize) -> bool {
 }
 
 impl Subject {
-    /// A real corpus, at the registered size: a new snapshot, for rules that are
-    /// registered, with the snapshot of the recovery test in `old`, whose links alone may
-    /// be hidden. Nothing is read otherwise.
+    /// A real corpus, at the registered size, for rules that are fixed, with the snapshot
+    /// of the recovery test in `old`, whose links alone may be hidden. The two may be the
+    /// same. Nothing is read otherwise.
     ///
     /// # Errors
-    /// [`Error::Refused`] for a draft, for a made-up vault and for the snapshot that the
-    /// recovery test has spent, and if `old` is not that one; or [`Error::Load`].
+    /// [`Error::Refused`] for a draft and for a made-up vault, and if `old` is not that one; or [`Error::Load`].
     pub fn real(root: &Path, old: &Path, rules: &str) -> Result<Self, Error> {
-        is_registered(rules)?;
+        are_fixed(rules)?;
         if root.join(SYNTHETIC_MARK).is_file() {
             return Err(Error::Refused("this is a made-up vault: use --rehearsal"));
         }
         let snapshot = load(root)?;
-        if snapshot.input_digest == REGISTERED_SNAPSHOT {
-            return Err(Error::Refused(
-                "this is the snapshot of the recovery test, which is spent",
-            ));
-        }
         let old = load(old)?;
         if old.input_digest != REGISTERED_SNAPSHOT {
             return Err(Error::Refused(
@@ -254,17 +248,6 @@ impl Fusion {
         &self.folder
     }
 
-    /// Keep GitHub's answer about the pushes to the corpus beside the folder of the test.
-    /// The freeze has its digest; the text names people, and stays here.
-    ///
-    /// # Errors
-    /// [`Error::Io`].
-    pub fn keep_answer(&self, answer: &str) -> Result<PathBuf, Error> {
-        let path = self.folder.with_extension("pushes.json");
-        write(&path, answer)?;
-        Ok(path)
-    }
-
     /// Draw the links to hide and check them, once `listing` is public.
     ///
     /// # Errors
@@ -346,7 +329,7 @@ impl Fusion {
         let again = FusionFreeze::compute(
             subject.digest(),
             seen,
-            freeze.seed.clone(),
+            freeze.rules_commit.clone(),
             freeze.source.clone(),
         )?;
         if again != *freeze {
@@ -420,7 +403,7 @@ impl Fusion {
         files.into_iter().collect::<Result<_, _>>().map(Some)
     }
 
-    /// Push the line that the test is given up, from the first freeze on. If a report was
+    /// Push the line that the test is given up, once it is open. If a report was
     /// made, it is published with the line.
     ///
     /// # Errors
@@ -449,30 +432,24 @@ fn name_of(failure: &Failure) -> String {
     name.as_str().unwrap_or_default().to_owned()
 }
 
-/// The rules are registered, the freeze is on the remote as it is here, its seed holds,
-/// its source was chosen by the seed's round, the code was not changed since, the rules
-/// name these seen pairs, and the table of synthetic tests is of this code.
+/// The rules are fixed, the freeze is on the remote as it is here, neither the rules nor
+/// the code were changed since, the rules name these seen pairs, and the table of
+/// synthetic tests is of this code.
 fn is_public_freeze(freeze: &FusionFreeze, seen: &Seen, log: &mut Log) -> Result<(), Error> {
     let rules = log.published(REGISTRATION.rules)?.unwrap_or_default();
-    is_registered(&rules)?;
+    are_fixed(&rules)?;
     if log.published(REGISTRATION.freeze)?.as_ref() != Some(&freeze.to_json()) {
         let why = "it is not on the remote branch as computed here";
         return Err(FreezeError::Missing(why.into()).into());
     }
-    let (Some(seed), Some(source)) = (&freeze.seed, &freeze.source) else {
+    if freeze.source.is_none() || freeze.rules_commit.is_none() {
+        return Err(Error::Refused("a real test needs its rules and its source"));
+    }
+    if log.rules_commit()? != freeze.rules_commit {
         return Err(Error::Refused(
-            "a real test needs its seed from the beacon and its source",
+            "the rules or the code were changed on the branch since the freeze",
         ));
-    };
-    seed.check()?;
-    if source.due != crate::run::utc(crate::screen::beacon::due(seed.beacon.round)) {
-        return Err(FreezeError::Differs("second that chooses the source").into());
     }
-    if !log.lines()?.iter().any(|line| is_frozen(line, freeze)) {
-        let why = "its line `frozen` is not in the public log";
-        return Err(FreezeError::Missing(why.into()).into());
-    }
-    is_still_registered(log.registered()?.as_ref(), &seed.registered)?;
     seen.is_named_in(&rules)?;
     let table = log.published(REGISTRATION.tests)?;
     Ok(check_table(
@@ -482,43 +459,9 @@ fn is_public_freeze(freeze: &FusionFreeze, seen: &Seen, log: &mut Log) -> Result
     )?)
 }
 
-/// The line that says that a freeze was made. Every freeze is in the public log.
-#[must_use]
-pub fn frozen(freeze: &FusionFreeze) -> Line {
-    Line::new(QUESTION, &freeze.snapshot, &freeze.digest(), State::Frozen)
-}
-
-fn is_frozen(line: &Line, freeze: &FusionFreeze) -> bool {
-    line.state == State::Frozen && line.freeze == freeze.digest()
-}
-
-/// The registering commit must not move once the test is frozen.
-fn is_still_registered(now: Option<&Registered>, frozen: &Registered) -> Result<(), Error> {
-    if now == Some(frozen) {
-        return Ok(());
-    }
-    Err(Error::Refused(
-        "the rules or the code were changed on the branch since the freeze, perhaps by a \
-         merge of main, which the rules forbid",
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_registration_that_moved_blocks_the_test() {
-        let of = |commit: &str| Registered {
-            commit: commit.to_owned(),
-            pushed: "2026-12-31T10:00:00Z".to_owned(),
-            commits: 1,
-        };
-        assert!(is_still_registered(Some(&of("a")), &of("a")).is_ok());
-        let moved = is_still_registered(Some(&of("b")), &of("a")).unwrap_err();
-        assert!(moved.to_string().contains("merge of main"), "{moved}");
-        assert!(is_still_registered(None, &of("a")).is_err());
-    }
 
     #[test]
     fn what_is_of_the_real_size_is_no_made_up_vault() {

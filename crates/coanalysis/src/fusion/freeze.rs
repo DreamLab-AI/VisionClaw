@@ -1,5 +1,5 @@
 //! What must be the same from the synthetic tests to the report
-//! (`PROTOCOL-FUSION.md` section 7), and what makes the rules registered.
+//! (`PROTOCOL-FUSION.md` section 7), and what makes the rules fixed.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -9,28 +9,27 @@ use super::{HEADLINE, QUESTION, REGISTRATION};
 use crate::hex;
 use crate::run::source::Source;
 use crate::run::{crates_dir, Freeze, FreezeError};
-use crate::screen::freeze::{shared, Seed};
+use crate::screen::freeze::shared;
 use crate::screen::seen::Seen;
 use crate::screen::Error;
 
 /// What the line of the rules with their status begins with.
 const STATUS: &str = "Status: ";
-/// What stands after it once they are registered.
-const REGISTERED: &str = "REGISTERED";
+/// What stands after it, before the date, once they are fixed.
+const FIXED: &str = "RULES FIXED ";
 
-/// Refuse real data unless the rules say in their one status line that they are
-/// registered. A draft may lie on the public branch; it registers nothing.
+/// Refuse real data unless the rules say in their one status line that they are fixed.
 ///
 /// # Errors
 /// [`Error::Refused`].
-pub fn is_registered(rules: &str) -> Result<(), Error> {
+pub fn are_fixed(rules: &str) -> Result<(), Error> {
     let mut lines = rules.lines().filter_map(|line| line.strip_prefix(STATUS));
-    if (lines.next(), lines.next()) == (Some(REGISTERED), None) {
-        return Ok(());
+    match (lines.next(), lines.next()) {
+        (Some(status), None) if status.starts_with(FIXED) => Ok(()),
+        _ => Err(Error::Refused(
+            "the rules are a draft: no real data may be read before they are fixed",
+        )),
     }
-    Err(Error::Refused(
-        "the rules are a draft: no real data may be read before they are registered",
-    ))
 }
 
 /// The freeze of a fusion test.
@@ -39,8 +38,9 @@ pub fn is_registered(rules: &str) -> Result<(), Error> {
 pub struct FusionFreeze {
     /// The fixed string `coanalysis-fusion-1`.
     pub question: String,
-    /// What the seed comes from; nothing for made-up data.
-    pub seed: Option<Seed>,
+    /// The last public commit that changed the rules or the code. The seed comes from it
+    /// and from the code; nothing for made-up data.
+    pub rules_commit: Option<String>,
     /// The commit that the snapshot was taken from; nothing for made-up data.
     pub source: Option<Source>,
     /// SHA-256 of the rules.
@@ -63,14 +63,14 @@ pub struct FusionFreeze {
 
 impl FusionFreeze {
     /// Compute the freeze of this program, its sources, the rules beside them, a
-    /// snapshot digest and the pairs seen before, with the seed and the source.
+    /// snapshot digest and the pairs seen before, with the commit of the rules and the source.
     ///
     /// # Errors
     /// [`FreezeError`], as for the recovery test.
     pub fn compute(
         snapshot: &str,
         seen: &Seen,
-        seed: Option<Seed>,
+        rules_commit: Option<String>,
         source: Option<Source>,
     ) -> Result<Self, FreezeError> {
         let of = Freeze::compute(snapshot)?;
@@ -79,7 +79,7 @@ impl FusionFreeze {
         let rules = std::fs::read(root.join(REGISTRATION.rules)).map_err(FreezeError::Read)?;
         Ok(Self {
             question: QUESTION.to_owned(),
-            seed,
+            rules_commit,
             source,
             rules: hex(&Sha256::digest(rules)),
             code: of.code,
@@ -92,11 +92,13 @@ impl FusionFreeze {
         })
     }
 
-    /// The master seed. Made-up data has one that never changes.
+    /// The master seed: the first 8 bytes of SHA-256 of
+    /// `coanalysis-fusion-1|<commit of the rules>|<code>`. Made-up data has one that never
+    /// changes.
     #[must_use]
     pub fn master(&self) -> u64 {
-        match &self.seed {
-            Some(seed) => seed.master(QUESTION, &self.code),
+        match &self.rules_commit {
+            Some(commit) => first_eight(&format!("{QUESTION}|{commit}|{}", self.code)),
             None => 20_261_231,
         }
     }
@@ -127,7 +129,11 @@ fn seed_line(commit: &str) -> String {
 /// the code.
 #[must_use]
 pub fn fresh_seed(commit: &str) -> u64 {
-    let digest = Sha256::digest(format!("{QUESTION} vaults|{commit}"));
+    first_eight(&format!("{QUESTION} vaults|{commit}"))
+}
+
+fn first_eight(text: &str) -> u64 {
+    let digest = Sha256::digest(text);
     u64::from_be_bytes(digest[..8].try_into().expect("eight of 32 bytes"))
 }
 
@@ -136,7 +142,7 @@ pub fn fresh_seed(commit: &str) -> u64 {
 #[must_use]
 pub fn table_text(code: &str, commit: Option<&str>, table: &str) -> String {
     let seeds = commit.map_or_else(
-        || "Vault seeds of the tests: this table is not for a registration.".to_owned(),
+        || "Vault seeds of the tests: this table does not count.".to_owned(),
         seed_line,
     );
     format!(
@@ -175,18 +181,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_draft_is_not_registered() {
+    fn a_draft_is_not_fixed() {
         for no in [
             "",
             "Status: DRAFT, not registered",
-            "Status: REGISTERED soon",
-            "text Status: REGISTERED",
-            "Status: DRAFT\nStatus: REGISTERED",
-            "Status: REGISTERED\nStatus: REGISTERED",
+            "text Status: RULES FIXED 1 January 2027",
+            "Status: DRAFT\nStatus: RULES FIXED 1 January 2027",
         ] {
-            assert!(is_registered(no).is_err(), "{no}");
+            assert!(are_fixed(no).is_err(), "{no}");
         }
-        assert!(is_registered("# Rules\n\nStatus: REGISTERED\n").is_ok());
+        assert!(are_fixed("# Rules\n\nStatus: RULES FIXED 1 January 2027\n").is_ok());
     }
 
     /// If a name must change, the code and the rules change together.

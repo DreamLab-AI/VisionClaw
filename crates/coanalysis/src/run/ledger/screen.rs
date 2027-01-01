@@ -81,8 +81,6 @@ const ACTIVITY: &str = "https://api.github.com/repos/DreamLab-AI/VisionClaw/acti
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum State {
-    /// A freeze was made. Only the fusion test logs it, so that every one is seen.
-    Frozen,
     /// The list may be made. Public before it is.
     Listing,
     /// A check failed: no model was asked.
@@ -102,7 +100,6 @@ impl State {
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Self::Frozen => "frozen",
             Self::Listing => "listing",
             Self::ChecksFailed => "checks-failed",
             Self::Asking => "asking",
@@ -299,7 +296,9 @@ impl Log {
             return Ok(None);
         };
         let commit = registering(git, self.of.rules)?;
-        let answer = pushes(self.of.branch)?;
+        let answer = pushes(self.of.branch).map_err(|e| {
+            LedgerError::Repository(format!("GitHub does not say when it was pushed: {e}"))
+        })?;
         let pushed = first_push(&answer, &commit, |after| git.is_ancestor(&commit, after))
             .map_err(|why| LedgerError::Repository(why.into()))?;
         let commits = registering_commits(git, self.of.rules, &answer)?;
@@ -308,6 +307,18 @@ impl Log {
             pushed,
             commits,
         }))
+    }
+
+    /// The commit alone that [`Log::registered`] finds, without asking GitHub when it was
+    /// pushed. `None` in a rehearsal.
+    ///
+    /// # Errors
+    /// If git fails, or the rules or the code here are not those of the remote.
+    pub fn rules_commit(&mut self) -> Result<Option<String>, LedgerError> {
+        match &mut self.place {
+            Place::Folder(_) => Ok(None),
+            Place::Git(git) => registering(git, self.of.rules).map(Some),
+        }
     }
 
     /// The lines that the remote holds.
@@ -526,39 +537,25 @@ fn registering(git: &mut Git, rules: &str) -> Result<String, LedgerError> {
 
 /// A push as GitHub tells of it.
 #[derive(Debug, Deserialize)]
-pub(super) struct Push {
-    pub(super) after: String,
-    pub(super) timestamp: String,
-    pub(super) activity_type: String,
+struct Push {
+    after: String,
+    timestamp: String,
+    activity_type: String,
 }
 
 /// Most pushes that one answer of GitHub tells of.
-pub(super) const MOST_PUSHES: usize = 100;
+const MOST_PUSHES: usize = 100;
 
-/// What GitHub answers when asked for the last hundred pushes to a branch, as it saw
-/// them: the text, as it came. `token` is needed for a repository that is not public.
-pub(super) fn activity(
-    address: &str,
-    branch: &str,
-    token: Option<&str>,
-) -> Result<String, ureq::Error> {
-    let mut request = ureq::get(address)
+/// The last hundred pushes to a branch, as GitHub saw them.
+fn pushes(branch: &str) -> Result<Vec<Push>, ureq::Error> {
+    ureq::get(ACTIVITY)
         .query("ref", format!("refs/heads/{branch}"))
         .query("per_page", MOST_PUSHES.to_string())
         .header("User-Agent", "coanalysis")
-        .header("Accept", "application/vnd.github+json");
-    if let Some(token) = token {
-        request = request.header("Authorization", format!("Bearer {token}"));
-    }
-    request.call()?.body_mut().read_to_string()
-}
-
-/// The last hundred pushes to a branch of the public repository.
-fn pushes(branch: &str) -> Result<Vec<Push>, LedgerError> {
-    let refuse =
-        |e: String| LedgerError::Repository(format!("GitHub does not say when it was pushed: {e}"));
-    let answer = activity(ACTIVITY, branch, None).map_err(|e| refuse(e.to_string()))?;
-    serde_json::from_str(&answer).map_err(|e| refuse(e.to_string()))
+        .header("Accept", "application/vnd.github+json")
+        .call()?
+        .body_mut()
+        .read_json()
 }
 
 /// The time of the first push after which the branch held `commit`. Times of one form
@@ -683,7 +680,7 @@ pub fn may_go_on(
 /// # Errors
 /// [`LedgerError::Forbidden`] with the rule.
 pub fn may_score(log: &[Line], freeze: &str, draw: &str) -> Result<(), LedgerError> {
-    let last = log.iter().rfind(|l| l.state != State::Frozen);
+    let last = log.last();
     let rule = match last {
         Some(l) if l.state == State::Complete => "its report is complete",
         Some(l) if l.state == State::Void => "it was given up, and is not repeated",
@@ -702,7 +699,7 @@ pub fn may_score(log: &[Line], freeze: &str, draw: &str) -> Result<(), LedgerErr
 
 #[cfg(test)]
 mod tests {
-    use super::State::{Asking, ChecksFailed, Complete, Frozen, Listing, Scoring, Void};
+    use super::State::{Asking, ChecksFailed, Complete, Listing, Scoring, Void};
     use super::*;
 
     fn log(lines: &[(State, &str)]) -> Vec<Line> {
@@ -756,8 +753,6 @@ mod tests {
             );
         }
         assert!(!may(&[], "list"));
-        assert!(!may(&[(Frozen, "now")], "list"), "a freeze allows nothing");
-        assert!(may(&[(Listing, "now"), (Frozen, "later")], "list"));
     }
 
     #[test]
