@@ -165,9 +165,12 @@ ranking was better with fusion (0.869 against 0.807), so a better overall rankin
 test, with links it had not scored. This holds under this test's way of hiding, which also takes out the text that names the other page: on the 7,334 links that lost no text the two lists were level (129 against 123), and why the loss sits among the others was not tested. Shared neighbours stay the simple method that another one has to beat
 (`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).
 
-**The same test on a public corpus, 1 January 2027: undecided** (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`, rules fixed at `56771c858`, run once). On 11,823 English
+**The same test on a public corpus, 1 January 2027: undecided** (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`, rules fixed at `56771c858`, run once). Development test. Rules written before the run; not a preregistered study. On 11,823 English
 Wikipedia articles the fused list again ranked balanced pairs better than its better part (0.746 against 0.717) and again found fewer hidden links at
 1,000 places (447 against 494, of 16,286), but 0.91 times as many, with a 95% interval of 0.77 to 1.07, is not clear of chance: *no gain shown*. The
-clear loss above was not reproduced; a smaller one is not ruled out. No split by lost text was possible, as every hidden link lost some. It counts for none of points 3, 5
+clear loss above was not reproduced; a smaller one is not ruled out. No split by lost text was possible, as every hidden link lost some.
+This holds under this test's way of hiding: for every hidden link the sentences that name the other article, and the sentence after each, were taken out, which can weaken KW and TS but not SN.
+Without a label, two results go against the private finding: in the first 100 places SN+KW found more than SN (82 against 44, 1.86 times, 95% interval 1.22 to 3.03), and SN+TS had both the best ranking (0.754) and the most finds at 1,000 (554, 1.12 times SN, 1.00 to 1.26), where on the private corpus it found fewer than SN (0.84 times, 0.77 to 0.93).
+It counts for none of points 3, 5
 and 8, and shared neighbours stay the simple method to beat by this record's rule. Text similarity, and its fusion with shared neighbours (554 finds), were reported
 without a label (`crates/coanalysis/results/coanalysis-fusion-public-1/fusion-report.md`).

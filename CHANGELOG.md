@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its better part (0.746 against 0.717) and found fewer hidden links in 20 rounds of 1,000 places (447 against 494, of 16,286). But here the loss is not clear of
   chance: 0.91 times the better part, 95% interval 0.77 to 1.07, where the private corpus gave 0.75 (0.65 to 0.86). The label is
   "no gain shown". So the clear loss was not reproduced, and a smaller one is not ruled out.
-- **Without a label:** in the first 100 places the fused list found more than shared neighbours (82 against 44), the other way round from the private corpus; and the list fused
+- **Without a label:** in the first 100 places the fused list found more than shared neighbours (82 against 44), the other way round from the private corpus,
+  where the difference was not clear (109 against 133); and the list fused
   with text similarity had both the best ranking (0.754) and the most finds at 1,000 (554).
 - **Anyone can rerun it:** rules, selection rule, revision ids, scripts and every hidden link with the lists that found it are in
   `crates/coanalysis/results/coanalysis-fusion-public-1/` (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`). The article text is not in the
