@@ -398,6 +398,18 @@ impl<'s> Ground<'s> {
     /// The first exclusion of a linked pair, in the order of section 4.3.
     #[must_use]
     pub fn exclusion(&self, a: PageIx, b: PageIx) -> Option<Exclusion> {
+        self.exclusion_by(&self.derivations, a, b)
+    }
+
+    /// The same, with exclusion 5 read from other links than those of the corpus: from
+    /// what is left of them when some pairs are hidden ([`Derivations::without`]).
+    #[must_use]
+    pub fn exclusion_by(
+        &self,
+        derivations: &Derivations,
+        a: PageIx,
+        b: PageIx,
+    ) -> Option<Exclusion> {
         let over_half = |p: PageIx, q: PageIx| {
             let text = self.texts.page(p);
             text.loses_over_half(text.removed_by(&text.blocks(q)).len())
@@ -405,10 +417,7 @@ impl<'s> Ground<'s> {
         self.excluded_by_name(a, b).or_else(|| {
             if over_half(a, b) || over_half(b, a) {
                 Some(Exclusion::OverHalf)
-            } else if self
-                .derivations
-                .derivable(a, b, &[(a, b)], Rule::Registered)
-            {
+            } else if derivations.derivable(a, b, &[(a, b)], Rule::Registered) {
                 Some(Exclusion::Derivable)
             } else {
                 None

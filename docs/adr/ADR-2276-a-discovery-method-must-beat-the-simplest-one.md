@@ -7,8 +7,8 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 30dd23f975e990aaf63880a9a5862530cef6a60b
-verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/results/coanalysis-1/report.md]
+verified_commit: 3916f1033ce2dea6084e4fbf229958eaf3720247
+verified_paths: [crates/coanalysis/PROTOCOL.md, crates/coanalysis/PROTOCOL-MODEL-SCREEN.md, crates/coanalysis/PROTOCOL-BLIND-REVIEW.md, crates/coanalysis/PROTOCOL-FUSION.md, crates/coanalysis/results/coanalysis-1/report.md]
 relates: [ADR-2147, ADR-2113, ADR-2174, ADR-2204, ADR-2206, ADR-2275, ADR-2277, ADR-2278, ADR-2279]
 owner: jjohare
 review_trigger: "The census is published, the first scored run ends, or the corpus gains links from a new bulk import."
@@ -150,3 +150,17 @@ the folder in which the calls run must belong to the user alone, and that a chan
 
 **Owner decision of 31 December 2026.** No review by people is being prepared now. The rules for it
 (`crates/coanalysis/PROTOCOL-BLIND-REVIEW.md`) stay a draft, not registered.
+
+**A test of fused lists, 1 January 2027** (read at `3916f1033`). `crates/coanalysis/PROTOCOL-FUSION.md` asks whether one list of 1,000 pairs fused from shared
+neighbours and keyword search serves at least a fifth more hidden recorded links than the better of the two. It is a **development
+test: rules written before the run, not a preregistered study**. It is recovery. It can promote no method, candidate or interface, and it
+counts for none of points 3, 5 and 8. A gain would only make the fused list the simple method that another one has to beat.
+By decision of the owner the claim asks for a gain over both parts that is statistically clear, and for an estimate of a fifth, not for
+a proof of a fifth. This record's decision is not amended.
+
+**Its outcome, the same day: the claim does not hold.** At 1,000 places the fused list was *worse than its best part*. Over 20 rounds it found
+654 of 18,040 hidden links, shared neighbours 870 and keyword search 222: 0.75 times shared neighbours (95% interval 0.65 to 0.86). It did beat
+the same list with exchanged keyword scores (426), so the words of the pairs add something, but less than fusing takes away. The overall
+ranking was better with fusion (0.869 against 0.807), so a better overall ranking does not make a better list. The corpus was that of the recovery
+test, with links it had not scored. This holds under this test's way of hiding, which also takes out the text that names the other page: on the 7,334 links that lost no text the two lists were level (129 against 123), and why the loss sits among the others was not tested. Shared neighbours stay the simple method that another one has to beat
+(`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).

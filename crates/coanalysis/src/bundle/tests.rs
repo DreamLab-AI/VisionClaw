@@ -105,11 +105,7 @@ fn a_pair_scores_as_in_the_unedited_view() {
         };
         let view = views.view(&item, Level::L0);
         let registered = methods::score_all(&view, a as u32, b as u32).unwrap();
-        let ours = PairView {
-            counts: &work.counts,
-            texts: &texts,
-            pair,
-        };
+        let ours = PairView::unedited(&work.counts, &texts, pair);
         assert_eq!(ours.scores().unwrap(), registered);
     }
 }

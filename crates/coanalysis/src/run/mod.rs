@@ -52,12 +52,13 @@ use crate::text::Texts;
 use crate::view::Views;
 
 pub use count::Count;
-pub(crate) use count::{hide_small, is_small, that_add_up};
+pub(crate) use count::{hide_small, is_small, nested, that_add_up};
 pub use freeze::{
     check_synthetic_tests, crates_dir, synthetic_tests_text, Freeze, FreezeError,
     REGISTERED_SNAPSHOT, TOOLCHAIN,
 };
 pub use ledger::screen as screen_log;
+pub use ledger::source;
 pub use ledger::{
     Folder, Git, Ledger, LedgerError, LogLine, Remote, State, LOG_PATH, PUBLIC_BRANCH,
     PUBLIC_REMOTE, RESULTS_PATH, SYNTHETIC_TESTS_PATH,

@@ -52,6 +52,12 @@ impl Seed {
         }
         self.beacon.check()
     }
+
+    /// The master seed of a question under this code ([`beacon::master`]).
+    #[must_use]
+    pub fn master(&self, question: &str, code: &str) -> u64 {
+        beacon::master(question, &self.registered.commit, code, &self.beacon)
+    }
 }
 
 /// The freeze of a screen.
@@ -98,7 +104,7 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 }
 
 /// SHA-256 over path and content of the sources of the two shared crates.
-fn shared() -> std::io::Result<String> {
+pub(crate) fn shared() -> std::io::Result<String> {
     let crates = crates_dir();
     let root = crates.parent().unwrap_or(&crates).to_path_buf();
     let mut files = Vec::new();
@@ -153,7 +159,7 @@ impl ScreenFreeze {
     #[must_use]
     pub fn master(&self) -> u64 {
         match &self.seed {
-            Some(seed) => beacon::master(&seed.registered.commit, &self.code, &seed.beacon),
+            Some(seed) => seed.master(QUESTION, &self.code),
             None => 20_261_230,
         }
     }
