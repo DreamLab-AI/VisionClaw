@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b8a8bb8667bb569994451942dae20699e2bc1ba7
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [src/config/co_analysis.rs, src/api_routes.rs]
 amends: [ADR-2275]
 relates: [ADR-2116, ADR-2234, ADR-2276, ADR-2277, ADR-2280, ADR-2281, ADR-2282]
@@ -81,3 +81,7 @@ broker inbox. The mount and the flag are as they were.
 
 **Owner decision of 31 December 2026.** This record stays proposed until people have reviewed candidates. The only review of
 candidates so far is a screen by language models: "Directional screen by language models. No person judged anything."
+
+Read again at `907406712` on 1 January 2027: `src/config/co_analysis.rs` reads the second flag of point 7 beside the first, at the same moment and by
+the same rules. Neither does anything in production, and each that is set there is logged once. `tests/co_analysis_flag.rs` was run. What the
+first flag does alone did not change.

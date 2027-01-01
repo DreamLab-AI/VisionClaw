@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [src/handlers/candidate_caller.rs, src/handlers/candidate_handler.rs, crates/visionclaw-candidate/src/reply.rs, crates/visionclaw-candidate/src/codes.rs, src/middleware/rbac_gate.rs]
 relates: [ADR-2002, ADR-2010, ADR-2116, ADR-2127, ADR-2205, ADR-2234, ADR-2236, ADR-2260, ADR-2275, ADR-2279, ADR-2280, ADR-2282]
 owner: jjohare
@@ -169,3 +169,7 @@ candidates so far is a screen by language models: "Directional screen by languag
 `GET /api/candidates`, which has the pages of each question already. Selecting a page, counting its questions and narrowing the list send nothing here; opening a question and reading
 on send what they always sent. The server sees which questions are opened, and could notice that they share a page. The headset now asks for the list once more when a question is not
 found, as the desktop did already, to learn whether the role is gone. Who gets a list, and what everybody else gets, is as in this record. Tested with automated tests and simulated clients only: no person and no real headset.
+
+Read again at `907406712` on 1 January 2027: `candidate_handler.rs`. `POST /api/candidates/runs` takes a bundle that is not marked synthetic if the owner's
+trial is switched on (ADR-2275), and refuses it as before if not. Who may load, who may read, what a blind reply has and what is left out did not
+change, and do not depend on the mark. `in_the_owners_trial_a_real_bundle_is_loaded_and_kept_like_any_other` in `tests/candidate_routes.rs` holds that; that file was run.

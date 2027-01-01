@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: live
 supersedes: []
 superseded_by: []
-verified_commit: 39ae4268ddf75e5c638c3b2c89e7b8c1ab234dcd
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [src/utils/nip98.rs, docs/SECURITY-profiles.md]
 owner: jjohare
 review_trigger: horizontal scaling of the backend (replicas/load balancer), or any change to TOKEN_MAX_AGE_SECONDS
@@ -248,5 +248,6 @@ Since that check `docs/SECURITY-profiles.md` alone changed among the cited files
 - **`7e3f4b48e`, two socket routes withdrawn (read on 2026-12-28).** `docs/SECURITY-profiles.md` alone changed among the cited files (0.1.21): the two new start-up pins, the withdrawn relay and multi-MCP sockets, and the hidden-node list without `/api/constraints/list`. Invariant 4, on which this record rests, is unchanged. The clauses hold.
 - **`9bb6e66ef`, one row in the flag matrix (read on 2026-12-29).** `docs/SECURITY-profiles.md` alone changed among the cited files (0.1.22): a row for `CO_ANALYSIS_EXPERIMENT` and a version line. Invariant 4, on which this record rests, is unchanged. The clauses hold.
 - **`39ae4268d`, after the final review of co-analysis (read on 2026-12-29).** `nip98.rs`: two debug lines cut the address of a candidate route down. The check of an address, the cache of used events and what the signature covers did not change. The clauses hold.
+- **`907406712`, one row in the flag matrix (read on 2027-01-01).** `docs/SECURITY-profiles.md` alone changed among the cited files (0.1.23): a row for `CO_ANALYSIS_OWNER_TRIAL` and a version line. Invariant 4, on which this record rests, is unchanged. The clauses hold.
 
 **Earlier wording.** This entry replaced 54 sections on 2026-12-26; 28 of them said that they were not checked clause by clause or against the decision. Their full text, with test counts and moved line numbers, is in `git show 82fceb5d2:docs/adr/ADR-2002-nip98-single-use-replay-cache.md`; a pointer elsewhere in this record to a re-verification means that text.

@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: 7ed7f877a3dad7e9b2fcb383d825f4efdf8f0e9f
+verified_commit: 9074067124402d460f8476c895272f9f729a87e4
 verified_paths: [crates/visionclaw-candidate/src/question.rs, src/handlers/candidate_handler.rs]
 relates: [ADR-2010, ADR-2021, ADR-2110, ADR-2113, ADR-2116, ADR-2127, ADR-2147, ADR-2204, ADR-2206, ADR-2234, ADR-2236, ADR-2260, ADR-2262, ADR-2276, ADR-2277, ADR-2278, ADR-2279, ADR-2280, ADR-2281, ADR-2282]
 owner: jjohare
@@ -229,3 +229,7 @@ commit no question from the real corpus has been loaded or shown to anybody.
   bundle, it stays as it is, labelled as made up, and the real one is left out without a word. So a trial is best begun with a store
   that has no made-up questions.
 - **The label "Synthetic data" is trusted as it is written.** Whoever makes a bundle says whether it is synthetic; the server cannot tell.
+
+Read again at `907406712` on 1 January 2027: in `candidate_handler.rs` a bundle that is not marked synthetic is let past one check if the switch is on,
+and then goes the way of any other. `tests/candidate_routes.rs` and `tests/co_analysis_flag.rs` were run on a machine without a GPU, and so was
+`scripts/co-analysis-acceptance.sh` (176 of 176). All of it used made-up pages, some of them in bundles marked as of the real corpus.
