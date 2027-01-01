@@ -88,7 +88,7 @@ Our thesis has two parts: \textbf{methods that suggest links should be judged at
 \end{enumerate}
 
 \paragraph{Scope.}
-We distinguish \emph{recovery} (finding a hidden or future recorded link) from \emph{discovery} (confirming an unrecorded relation with domain reviewers). No person has judged any served question, and nobody has used the feature in a headset (Section~\ref{sec:roadmap}).
+We distinguish \emph{recovery} (finding a hidden or future recorded link) from \emph{discovery} (confirming an unrecorded relation with domain reviewers). No person has judged any served question, and the feature has had one informal try in a headset, on made-up data (Section~\ref{sec:roadmap}).
 
 % ==============================================================================
 \section{Related Work}
@@ -561,7 +561,7 @@ Four observations limit what such rates mean. For \texttt{visionGraph}: \screenl
 \begin{enumerate}
 \item \textbf{No person has judged any served question.} A study with people would be needed to claim that the feature, its marks, or its blind-first review helps anyone find or judge links; none is being prepared at the time of writing.
 \item \textbf{Unreleased primary corpus:} \texttt{visionGraph} is the public-tagged subset of one owner's notes, much of it written with tools. The snapshot, page names, pair lists and model answers are not released, so third parties cannot rerun \texttt{coanalysis-1} or \texttt{coanalysis-fusion-1}. The public rerun of the fusion test can be repeated by anyone: its rules, code, list of article revisions and scripts are in the repository (\nolinkurl{crates/coanalysis/results/coanalysis-fusion-public-1/}). It is one more corpus, not a general answer, and it did not clearly reproduce the private loss. The smaller Wikipedia study, which is exploratory, points the same way on leakage. The Debian protocol and freeze record are not public, so its preregistration cannot be checked from outside.
-\item \textbf{No one has used the feature in a headset:} The Godot client is tested only by automated tests and under software GL. The frame timing (Table~\ref{tab:frametime}) ran on a real headset that nobody wore: it lay still, mostly in standby, and showed a made-up scene with no server connection. It was one session on one machine, does not rule out a small effect on missed frames, and says nothing about head movement, comfort, legibility, controllers, or whether the feature helps anyone.
+\item \textbf{One informal try in a headset, nothing measured:} On 1 January 2027 the owner tried the feature once in a worn headset, on made-up pages and questions, and reported that it worked as designed. Nothing was measured or recorded, no checklist was followed, and no real page or question was shown. Otherwise the Godot client is tested only by automated tests and under software GL. The frame timing (Table~\ref{tab:frametime}) ran separately, on a real headset that nobody wore: it lay still, mostly in standby, and showed a made-up scene with no server connection. It was one session on one machine, does not rule out a small effect on missed frames, and says nothing about head movement, comfort, legibility, controllers, or whether the feature helps anyone.
 \end{enumerate}
 
 \subsection{Conclusion}
@@ -578,7 +578,7 @@ On \texttt{visionGraph} 54.3\% of recorded links were derivable from others and 
 \begin{thebibliography}{99}
 \footnotesize
 \setlength{\itemsep}{0pt}
-\setlength{\parskip}{2pt}
+\setlength{\parskip}{0pt}
 \bibitem{pirolli2005} Pirolli, P.\ and Card, S.\ The sensemaking process and leverage points for analyst technology as identified through cognitive task analysis. \emph{Proc.\ International Conference on Intelligence Analysis}, Vol.~5, pp.~2--4, 2005.
 \bibitem{horvitz1999} Horvitz, E.\ Principles of mixed-initiative user interfaces. \emph{Proc.\ ACM CHI 1999}, pp.~159--166. \href{https://doi.org/10.1145/302979.303030}{\nolinkurl{doi:10.1145/302979.303030}}.
 \bibitem{bucinca2021} Bu\c{c}inca, Z., Malaya, M.\,B.\ and Gajos, K.\,Z.\ To trust or to think: cognitive forcing functions can reduce overreliance on AI in AI-assisted decision-making. \emph{Proc.\ ACM Hum.-Comput.\ Interact.} 5(CSCW1), Article 188, 2021. \href{https://doi.org/10.1145/3449287}{\nolinkurl{doi:10.1145/3449287}}.
