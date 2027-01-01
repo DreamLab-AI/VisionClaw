@@ -1,0 +1,1057 @@
+{
+ "what": "Random baselines for Experiment 4B, counts only",
+ "pages": 9909,
+ "recorded_pairs": 108443,
+ "graph_sha256": "9466fdb65e8153eda6afbbd5082580086a5d1a3986b05958343727123bf2eb49",
+ "draws": 1000,
+ "seed": 20270101,
+ "published_rows_reproduced": true,
+ "footing_top1_distinct": 4961,
+ "batches": {
+  "Footing": {
+   "100": {
+    "pages_1hop": 184,
+    "pages_2hop": 3882,
+    "share": 0.3918,
+    "reach_per_link": 38.82,
+    "new_per_page": 3.9902,
+    "cross_domain": 0.8023,
+    "ends_degree_sum": 227.08
+   },
+   "500": {
+    "pages_1hop": 803,
+    "pages_2hop": 6468,
+    "share": 0.6527,
+    "reach_per_link": 12.936,
+    "new_per_page": 7.9882,
+    "cross_domain": 0.7645,
+    "ends_degree_sum": 185.182
+   },
+   "2000": {
+    "pages_1hop": 2503,
+    "pages_2hop": 8266,
+    "share": 0.8342,
+    "reach_per_link": 4.133,
+    "new_per_page": 22.3467,
+    "cross_domain": 0.7616,
+    "ends_degree_sum": 176.931
+   }
+  },
+  "SN": {
+   "100": {
+    "pages_1hop": 156,
+    "pages_2hop": 1919,
+    "share": 0.1937,
+    "reach_per_link": 19.19,
+    "new_per_page": 3.6811,
+    "cross_domain": 0.5569,
+    "ends_degree_sum": 214.03
+   },
+   "500": {
+    "pages_1hop": 601,
+    "pages_2hop": 4959,
+    "share": 0.5005,
+    "reach_per_link": 9.918,
+    "new_per_page": 5.5584,
+    "cross_domain": 0.6146,
+    "ends_degree_sum": 149.194
+   },
+   "2000": {
+    "pages_1hop": 1725,
+    "pages_2hop": 7616,
+    "share": 0.7686,
+    "reach_per_link": 3.808,
+    "new_per_page": 16.6933,
+    "cross_domain": 0.6353,
+    "ends_degree_sum": 118.4
+   }
+  },
+  "KW": {
+   "100": {
+    "pages_1hop": 178,
+    "pages_2hop": 1960,
+    "share": 0.1978,
+    "reach_per_link": 19.6,
+    "new_per_page": 2.6755,
+    "cross_domain": 0.4985,
+    "ends_degree_sum": 74.82
+   },
+   "500": {
+    "pages_1hop": 754,
+    "pages_2hop": 6194,
+    "share": 0.6251,
+    "reach_per_link": 12.388,
+    "new_per_page": 5.3122,
+    "cross_domain": 0.5553,
+    "ends_degree_sum": 84.812
+   },
+   "2000": {
+    "pages_1hop": 2272,
+    "pages_2hop": 9014,
+    "share": 0.9097,
+    "reach_per_link": 4.507,
+    "new_per_page": 16.9308,
+    "cross_domain": 0.6078,
+    "ends_degree_sum": 87.559
+   }
+  },
+  "TS": {
+   "100": {
+    "pages_1hop": 159,
+    "pages_2hop": 1580,
+    "share": 0.1595,
+    "reach_per_link": 15.8,
+    "new_per_page": 2.6456,
+    "cross_domain": 0.6,
+    "ends_degree_sum": 120.15
+   },
+   "500": {
+    "pages_1hop": 522,
+    "pages_2hop": 5000,
+    "share": 0.5046,
+    "reach_per_link": 10.0,
+    "new_per_page": 6.296,
+    "cross_domain": 0.5989,
+    "ends_degree_sum": 132.346
+   },
+   "2000": {
+    "pages_1hop": 1602,
+    "pages_2hop": 8418,
+    "share": 0.8495,
+    "reach_per_link": 4.209,
+    "new_per_page": 18.2901,
+    "cross_domain": 0.644,
+    "ends_degree_sum": 112.5685
+   }
+  },
+  "footing_best": {
+   "100": {
+    "pages_1hop": 169,
+    "pages_2hop": 1498,
+    "share": 0.1512,
+    "reach_per_link": 14.98,
+    "new_per_page": 2.4499,
+    "cross_domain": 0.7041,
+    "ends_degree_sum": 88.29
+   },
+   "500": {
+    "pages_1hop": 756,
+    "pages_2hop": 5507,
+    "share": 0.5558,
+    "reach_per_link": 11.014,
+    "new_per_page": 6.4238,
+    "cross_domain": 0.7208,
+    "ends_degree_sum": 129.716
+   },
+   "2000": {
+    "pages_1hop": 2587,
+    "pages_2hop": 7960,
+    "share": 0.8033,
+    "reach_per_link": 3.98,
+    "new_per_page": 22.4113,
+    "cross_domain": 0.7386,
+    "ends_degree_sum": 157.058
+   }
+  }
+ },
+ "baselines": {
+  "random": {
+   "100": {
+    "pages_1hop": {
+     "mean": 197.976,
+     "lo": 195.0,
+     "hi": 200.0
+    },
+    "pages_2hop": {
+     "mean": 2619.403,
+     "lo": 2202.925,
+     "hi": 3154.125
+    },
+    "share": {
+     "mean": 0.2643,
+     "lo": 0.2223,
+     "hi": 0.3183
+    },
+    "reach_per_link": {
+     "mean": 26.194,
+     "lo": 22.0293,
+     "hi": 31.5412
+    },
+    "new_per_page": {
+     "mean": 2.7409,
+     "lo": 2.5783,
+     "hi": 2.9648
+    },
+    "cross_domain": {
+     "mean": 0.9341,
+     "lo": 0.8843,
+     "hi": 0.966
+    },
+    "ends_degree_sum": {
+     "mean": 43.6705,
+     "lo": 34.7255,
+     "hi": 55.58
+    }
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 951.772,
+     "lo": 938.0,
+     "hi": 965.0
+    },
+    "pages_2hop": {
+     "mean": 6455.31,
+     "lo": 6144.95,
+     "hi": 6798.075
+    },
+    "share": {
+     "mean": 0.6515,
+     "lo": 0.6201,
+     "hi": 0.6861
+    },
+    "reach_per_link": {
+     "mean": 12.9106,
+     "lo": 12.2899,
+     "hi": 13.5961
+    },
+    "new_per_page": {
+     "mean": 5.564,
+     "lo": 5.1917,
+     "hi": 5.9767
+    },
+    "cross_domain": {
+     "mean": 0.9346,
+     "lo": 0.9141,
+     "hi": 0.9513
+    },
+    "ends_degree_sum": {
+     "mean": 43.5473,
+     "lo": 39.0152,
+     "hi": 48.2368
+    }
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 3291.899,
+     "lo": 3248.975,
+     "hi": 3331.025
+    },
+    "pages_2hop": {
+     "mean": 9122.927,
+     "lo": 8991.0,
+     "hi": 9261.05
+    },
+    "share": {
+     "mean": 0.9207,
+     "lo": 0.9074,
+     "hi": 0.9346
+    },
+    "reach_per_link": {
+     "mean": 4.5615,
+     "lo": 4.4955,
+     "hi": 4.6305
+    },
+    "new_per_page": {
+     "mean": 15.8648,
+     "lo": 15.0721,
+     "hi": 16.7135
+    },
+    "cross_domain": {
+     "mean": 0.9344,
+     "lo": 0.9249,
+     "hi": 0.9429
+    },
+    "ends_degree_sum": {
+     "mean": 43.5392,
+     "lo": 41.2801,
+     "hi": 45.7937
+    }
+   }
+  },
+  "footing_sample": {
+   "100": {
+    "pages_1hop": {
+     "mean": 187.59,
+     "lo": 181.0,
+     "hi": 193.025
+    },
+    "pages_2hop": {
+     "mean": 3126.912,
+     "lo": 2531.825,
+     "hi": 3678.0
+    },
+    "share": {
+     "mean": 0.3156,
+     "lo": 0.2555,
+     "hi": 0.3712
+    },
+    "reach_per_link": {
+     "mean": 31.2691,
+     "lo": 25.3182,
+     "hi": 36.78
+    },
+    "new_per_page": {
+     "mean": 2.9552,
+     "lo": 2.4372,
+     "hi": 3.813
+    },
+    "cross_domain": {
+     "mean": 0.7558,
+     "lo": 0.667,
+     "hi": 0.8406
+    },
+    "ends_degree_sum": {
+     "mean": 173.8957,
+     "lo": 139.7335,
+     "hi": 214.6242
+    }
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 807.578,
+     "lo": 788.975,
+     "hi": 826.0
+    },
+    "pages_2hop": {
+     "mean": 6492.63,
+     "lo": 6239.975,
+     "hi": 6714.0
+    },
+    "share": {
+     "mean": 0.6552,
+     "lo": 0.6297,
+     "hi": 0.6776
+    },
+    "reach_per_link": {
+     "mean": 12.9853,
+     "lo": 12.48,
+     "hi": 13.428
+    },
+    "new_per_page": {
+     "mean": 7.1737,
+     "lo": 6.2035,
+     "hi": 8.3453
+    },
+    "cross_domain": {
+     "mean": 0.7569,
+     "lo": 0.72,
+     "hi": 0.7917
+    },
+    "ends_degree_sum": {
+     "mean": 174.1143,
+     "lo": 158.1446,
+     "hi": 189.1826
+    }
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 2534.357,
+     "lo": 2507.0,
+     "hi": 2563.0
+    },
+    "pages_2hop": {
+     "mean": 8284.358,
+     "lo": 8196.0,
+     "hi": 8376.0
+    },
+    "share": {
+     "mean": 0.836,
+     "lo": 0.8271,
+     "hi": 0.8453
+    },
+    "reach_per_link": {
+     "mean": 4.1422,
+     "lo": 4.098,
+     "hi": 4.188
+    },
+    "new_per_page": {
+     "mean": 22.6562,
+     "lo": 21.1211,
+     "hi": 24.1057
+    },
+    "cross_domain": {
+     "mean": 0.757,
+     "lo": 0.743,
+     "hi": 0.772
+    },
+    "ends_degree_sum": {
+     "mean": 174.5055,
+     "lo": 168.0895,
+     "hi": 180.9639
+    }
+   }
+  },
+  "matched_to_Footing": {
+   "100": {
+    "pages_1hop": {
+     "mean": 189.515,
+     "lo": 184.0,
+     "hi": 194.0
+    },
+    "pages_2hop": {
+     "mean": 5464.88,
+     "lo": 5078.875,
+     "hi": 5841.075
+    },
+    "share": {
+     "mean": 0.5515,
+     "lo": 0.5126,
+     "hi": 0.5895
+    },
+    "reach_per_link": {
+     "mean": 54.6488,
+     "lo": 50.7888,
+     "hi": 58.4107
+    },
+    "new_per_page": {
+     "mean": 4.653,
+     "lo": 4.263,
+     "hi": 5.1395
+    },
+    "cross_domain": {
+     "mean": 0.9359,
+     "lo": 0.8986,
+     "hi": 0.9647
+    },
+    "ends_degree_sum": {
+     "mean": 182.8306,
+     "lo": 169.4395,
+     "hi": 199.1005
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 833.741,
+     "lo": 816.0,
+     "hi": 849.0
+    },
+    "pages_2hop": {
+     "mean": 8078.881,
+     "lo": 7865.95,
+     "hi": 8296.0
+    },
+    "share": {
+     "mean": 0.8153,
+     "lo": 0.7938,
+     "hi": 0.8372
+    },
+    "reach_per_link": {
+     "mean": 16.1578,
+     "lo": 15.7319,
+     "hi": 16.592
+    },
+    "new_per_page": {
+     "mean": 13.5626,
+     "lo": 12.865,
+     "hi": 14.2501
+    },
+    "cross_domain": {
+     "mean": 0.9333,
+     "lo": 0.9176,
+     "hi": 0.9472
+    },
+    "ends_degree_sum": {
+     "mean": 161.4706,
+     "lo": 156.3019,
+     "hi": 166.9587
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 2477.807,
+     "lo": 2442.0,
+     "hi": 2513.025
+    },
+    "pages_2hop": {
+     "mean": 9334.849,
+     "lo": 9169.8,
+     "hi": 9478.025
+    },
+    "share": {
+     "mean": 0.9421,
+     "lo": 0.9254,
+     "hi": 0.9565
+    },
+    "reach_per_link": {
+     "mean": 4.6674,
+     "lo": 4.5849,
+     "hi": 4.739
+    },
+    "new_per_page": {
+     "mean": 44.9148,
+     "lo": 43.6178,
+     "hi": 46.2759
+    },
+    "cross_domain": {
+     "mean": 0.9332,
+     "lo": 0.9257,
+     "hi": 0.9399
+    },
+    "ends_degree_sum": {
+     "mean": 155.5041,
+     "lo": 153.287,
+     "hi": 157.958
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   }
+  },
+  "matched_to_SN": {
+   "100": {
+    "pages_1hop": {
+     "mean": 187.696,
+     "lo": 182.0,
+     "hi": 193.0
+    },
+    "pages_2hop": {
+     "mean": 5655.494,
+     "lo": 5273.975,
+     "hi": 6044.025
+    },
+    "share": {
+     "mean": 0.5707,
+     "lo": 0.5322,
+     "hi": 0.61
+    },
+    "reach_per_link": {
+     "mean": 56.5549,
+     "lo": 52.7398,
+     "hi": 60.4402
+    },
+    "new_per_page": {
+     "mean": 4.3339,
+     "lo": 4.0275,
+     "hi": 4.7042
+    },
+    "cross_domain": {
+     "mean": 0.9392,
+     "lo": 0.9077,
+     "hi": 0.9628
+    },
+    "ends_degree_sum": {
+     "mean": 204.0001,
+     "lo": 193.4875,
+     "hi": 216.4542
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 811.793,
+     "lo": 792.0,
+     "hi": 831.0
+    },
+    "pages_2hop": {
+     "mean": 8180.318,
+     "lo": 7951.95,
+     "hi": 8423.0
+    },
+    "share": {
+     "mean": 0.8255,
+     "lo": 0.8025,
+     "hi": 0.85
+    },
+    "reach_per_link": {
+     "mean": 16.3606,
+     "lo": 15.9039,
+     "hi": 16.846
+    },
+    "new_per_page": {
+     "mean": 10.9746,
+     "lo": 10.4899,
+     "hi": 11.4581
+    },
+    "cross_domain": {
+     "mean": 0.9366,
+     "lo": 0.923,
+     "hi": 0.9485
+    },
+    "ends_degree_sum": {
+     "mean": 146.4224,
+     "lo": 143.5379,
+     "hi": 149.5944
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 2390.653,
+     "lo": 2359.975,
+     "hi": 2422.0
+    },
+    "pages_2hop": {
+     "mean": 9397.61,
+     "lo": 9252.975,
+     "hi": 9519.0
+    },
+    "share": {
+     "mean": 0.9484,
+     "lo": 0.9338,
+     "hi": 0.9606
+    },
+    "reach_per_link": {
+     "mean": 4.6988,
+     "lo": 4.6265,
+     "hi": 4.7595
+    },
+    "new_per_page": {
+     "mean": 32.0308,
+     "lo": 31.3419,
+     "hi": 32.734
+    },
+    "cross_domain": {
+     "mean": 0.9351,
+     "lo": 0.9283,
+     "hi": 0.9411
+    },
+    "ends_degree_sum": {
+     "mean": 117.4225,
+     "lo": 116.5268,
+     "hi": 118.377
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   }
+  },
+  "matched_to_KW": {
+   "100": {
+    "pages_1hop": {
+     "mean": 196.654,
+     "lo": 193.0,
+     "hi": 200.0
+    },
+    "pages_2hop": {
+     "mean": 3427.884,
+     "lo": 3225.975,
+     "hi": 3651.0
+    },
+    "share": {
+     "mean": 0.3459,
+     "lo": 0.3256,
+     "hi": 0.3685
+    },
+    "reach_per_link": {
+     "mean": 34.2788,
+     "lo": 32.2597,
+     "hi": 36.51
+    },
+    "new_per_page": {
+     "mean": 3.0421,
+     "lo": 2.8966,
+     "hi": 3.1999
+    },
+    "cross_domain": {
+     "mean": 0.9349,
+     "lo": 0.9023,
+     "hi": 0.9602
+    },
+    "ends_degree_sum": {
+     "mean": 74.851,
+     "lo": 74.3698,
+     "hi": 75.35
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 912.604,
+     "lo": 896.0,
+     "hi": 927.0
+    },
+    "pages_2hop": {
+     "mean": 7524.426,
+     "lo": 7293.95,
+     "hi": 7768.025
+    },
+    "share": {
+     "mean": 0.7594,
+     "lo": 0.7361,
+     "hi": 0.7839
+    },
+    "reach_per_link": {
+     "mean": 15.0489,
+     "lo": 14.5879,
+     "hi": 15.536
+    },
+    "new_per_page": {
+     "mean": 7.9649,
+     "lo": 7.6691,
+     "hi": 8.2796
+    },
+    "cross_domain": {
+     "mean": 0.9347,
+     "lo": 0.9183,
+     "hi": 0.9485
+    },
+    "ends_degree_sum": {
+     "mean": 84.4564,
+     "lo": 83.2498,
+     "hi": 86.12
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 2852.409,
+     "lo": 2815.0,
+     "hi": 2888.0
+    },
+    "pages_2hop": {
+     "mean": 9400.07,
+     "lo": 9246.95,
+     "hi": 9519.05
+    },
+    "share": {
+     "mean": 0.9486,
+     "lo": 0.9332,
+     "hi": 0.9606
+    },
+    "reach_per_link": {
+     "mean": 4.7,
+     "lo": 4.6235,
+     "hi": 4.7595
+    },
+    "new_per_page": {
+     "mean": 26.3142,
+     "lo": 25.8039,
+     "hi": 26.8751
+    },
+    "cross_domain": {
+     "mean": 0.9337,
+     "lo": 0.9269,
+     "hi": 0.94
+    },
+    "ends_degree_sum": {
+     "mean": 87.39,
+     "lo": 86.7809,
+     "hi": 88.1068
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   }
+  },
+  "matched_to_TS": {
+   "100": {
+    "pages_1hop": {
+     "mean": 191.403,
+     "lo": 186.0,
+     "hi": 196.0
+    },
+    "pages_2hop": {
+     "mean": 4241.443,
+     "lo": 3959.95,
+     "hi": 4542.05
+    },
+    "share": {
+     "mean": 0.428,
+     "lo": 0.3996,
+     "hi": 0.4584
+    },
+    "reach_per_link": {
+     "mean": 42.4144,
+     "lo": 39.5995,
+     "hi": 45.4205
+    },
+    "new_per_page": {
+     "mean": 3.3145,
+     "lo": 3.1269,
+     "hi": 3.5343
+    },
+    "cross_domain": {
+     "mean": 0.9388,
+     "lo": 0.9097,
+     "hi": 0.9606
+    },
+    "ends_degree_sum": {
+     "mean": 119.6689,
+     "lo": 117.6595,
+     "hi": 123.861
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 798.534,
+     "lo": 782.0,
+     "hi": 816.0
+    },
+    "pages_2hop": {
+     "mean": 8015.235,
+     "lo": 7801.925,
+     "hi": 8241.025
+    },
+    "share": {
+     "mean": 0.8089,
+     "lo": 0.7874,
+     "hi": 0.8317
+    },
+    "reach_per_link": {
+     "mean": 16.0305,
+     "lo": 15.6038,
+     "hi": 16.4821
+    },
+    "new_per_page": {
+     "mean": 9.7421,
+     "lo": 9.325,
+     "hi": 10.1564
+    },
+    "cross_domain": {
+     "mean": 0.9385,
+     "lo": 0.9271,
+     "hi": 0.9492
+    },
+    "ends_degree_sum": {
+     "mean": 132.132,
+     "lo": 130.82,
+     "hi": 133.9162
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 2350.954,
+     "lo": 2320.0,
+     "hi": 2380.025
+    },
+    "pages_2hop": {
+     "mean": 9412.034,
+     "lo": 9277.975,
+     "hi": 9521.025
+    },
+    "share": {
+     "mean": 0.9498,
+     "lo": 0.9363,
+     "hi": 0.9608
+    },
+    "reach_per_link": {
+     "mean": 4.706,
+     "lo": 4.639,
+     "hi": 4.7605
+    },
+    "new_per_page": {
+     "mean": 29.8449,
+     "lo": 29.2555,
+     "hi": 30.5297
+    },
+    "cross_domain": {
+     "mean": 0.9359,
+     "lo": 0.9299,
+     "hi": 0.9415
+    },
+    "ends_degree_sum": {
+     "mean": 112.1374,
+     "lo": 111.522,
+     "hi": 112.8322
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   }
+  },
+  "matched_to_footing_best": {
+   "100": {
+    "pages_1hop": {
+     "mean": 195.813,
+     "lo": 192.0,
+     "hi": 199.0
+    },
+    "pages_2hop": {
+     "mean": 3986.912,
+     "lo": 3734.975,
+     "hi": 4259.05
+    },
+    "share": {
+     "mean": 0.4024,
+     "lo": 0.3769,
+     "hi": 0.4298
+    },
+    "reach_per_link": {
+     "mean": 39.8691,
+     "lo": 37.3498,
+     "hi": 42.5905
+    },
+    "new_per_page": {
+     "mean": 3.4031,
+     "lo": 3.2067,
+     "hi": 3.6038
+    },
+    "cross_domain": {
+     "mean": 0.9277,
+     "lo": 0.8869,
+     "hi": 0.9575
+    },
+    "ends_degree_sum": {
+     "mean": 89.4502,
+     "lo": 86.6298,
+     "hi": 93.853
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "500": {
+    "pages_1hop": {
+     "mean": 893.65,
+     "lo": 878.975,
+     "hi": 909.0
+    },
+    "pages_2hop": {
+     "mean": 7858.194,
+     "lo": 7645.9,
+     "hi": 8076.025
+    },
+    "share": {
+     "mean": 0.793,
+     "lo": 0.7716,
+     "hi": 0.815
+    },
+    "reach_per_link": {
+     "mean": 15.7164,
+     "lo": 15.2918,
+     "hi": 16.1521
+    },
+    "new_per_page": {
+     "mean": 11.1492,
+     "lo": 10.7033,
+     "hi": 11.5811
+    },
+    "cross_domain": {
+     "mean": 0.9294,
+     "lo": 0.9128,
+     "hi": 0.9448
+    },
+    "ends_degree_sum": {
+     "mean": 115.4726,
+     "lo": 112.4738,
+     "hi": 118.7331
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   },
+   "2000": {
+    "pages_1hop": {
+     "mean": 2707.927,
+     "lo": 2673.0,
+     "hi": 2741.025
+    },
+    "pages_2hop": {
+     "mean": 9325.169,
+     "lo": 9156.975,
+     "hi": 9478.0
+    },
+    "share": {
+     "mean": 0.9411,
+     "lo": 0.9241,
+     "hi": 0.9565
+    },
+    "reach_per_link": {
+     "mean": 4.6626,
+     "lo": 4.5785,
+     "hi": 4.739
+    },
+    "new_per_page": {
+     "mean": 42.3043,
+     "lo": 41.197,
+     "hi": 43.4403
+    },
+    "cross_domain": {
+     "mean": 0.9305,
+     "lo": 0.9229,
+     "hi": 0.9381
+    },
+    "ends_degree_sum": {
+     "mean": 135.7929,
+     "lo": 133.5575,
+     "hi": 138.0533
+    },
+    "draws_reaching_at_least_the_batch": 1000
+   }
+  }
+ },
+ "entailment_requires": {
+  "random_as_drawn": {
+   "n": 5000,
+   "already_entailed": 0.019,
+   "cycles": 0.0194,
+   "median": 11.0,
+   "mean": 6701.0,
+   "p90": 873.3,
+   "ge_100": 0.3846
+  },
+  "random_to_busier": {
+   "n": 5000,
+   "already_entailed": 0.0204,
+   "cycles": 0.018,
+   "median": 130.0,
+   "mean": 9036.9,
+   "p90": 790.0,
+   "ge_100": 0.5246
+  },
+  "SN_top500": {
+   "n": 500,
+   "already_entailed": 0.02,
+   "cycles": 0.02,
+   "median": 160.5,
+   "mean": 2686.6,
+   "p90": 1809.8,
+   "ge_100": 0.59
+  },
+  "matched_to_SN": {
+   "n": 5000,
+   "already_entailed": 0.1346,
+   "cycles": 0.0636,
+   "median": 173.0,
+   "mean": 26943.7,
+   "p90": 12062.8,
+   "ge_100": 0.561
+  },
+  "KW_top500": {
+   "n": 500,
+   "already_entailed": 0.01,
+   "cycles": 0.016,
+   "median": 125.5,
+   "mean": 971.1,
+   "p90": 947.8,
+   "ge_100": 0.53
+  },
+  "matched_to_KW": {
+   "n": 5000,
+   "already_entailed": 0.0592,
+   "cycles": 0.0372,
+   "median": 188.0,
+   "mean": 14506.0,
+   "p90": 2471.3,
+   "ge_100": 0.5846
+  },
+  "TS_top500": {
+   "n": 500,
+   "already_entailed": 0.014,
+   "cycles": 0.014,
+   "median": 104.5,
+   "mean": 1183.2,
+   "p90": 1336.6,
+   "ge_100": 0.518
+  },
+  "matched_to_TS": {
+   "n": 5000,
+   "already_entailed": 0.1216,
+   "cycles": 0.0654,
+   "median": 164.0,
+   "mean": 22769.1,
+   "p90": 14272.6,
+   "ge_100": 0.5526
+  },
+  "footing_top1": {
+   "n": 5022,
+   "already_entailed": 0.4703,
+   "cycles": 0.0193,
+   "median": 1.0,
+   "mean": 1189.3,
+   "p90": 352.0,
+   "ge_100": 0.2091
+  },
+  "matched_to_footing_top1": {
+   "n": 5022,
+   "already_entailed": 0.1223,
+   "cycles": 0.046,
+   "median": 148.0,
+   "mean": 17479.9,
+   "p90": 4910.1,
+   "ge_100": 0.539
+  }
+ }
+}
