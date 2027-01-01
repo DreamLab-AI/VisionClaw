@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-01: co-analysis, the test of fused lists again on a public corpus
+
+- **The result: undecided.** The test of fused lists was run once more on a corpus that anyone can rebuild, 11,823 English Wikipedia articles with 91,968
+  linked pairs. As on the private corpus, the list fused from shared neighbours and keyword search ranked balanced pairs better than
+  its better part (0.746 against 0.717) and found fewer hidden links in 20 rounds of 1,000 places (447 against 494, of 16,286). But here the loss is not clear of
+  chance: 0.91 times the better part, 95% interval 0.77 to 1.07, where the private corpus gave 0.75 (0.65 to 0.86). The label is
+  "no gain shown". So the clear loss was not reproduced, and a smaller one is not ruled out.
+- **Without a label:** in the first 100 places the fused list found more than shared neighbours (82 against 44), the other way round from the private corpus; and the list fused
+  with text similarity had both the best ranking (0.754) and the most finds at 1,000 (554).
+- **Anyone can rerun it:** rules, selection rule, revision ids, scripts and every hidden link with the lists that found it are in
+  `crates/coanalysis/results/coanalysis-fusion-public-1/` (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`). The article text is not in the
+  repository. The kit's code and its digest are unchanged; the steps are run by an example, `fusion_public`.
+- **Limits:** a development test, not a preregistered study. Every hidden link lost text here, so the split by lost text says nothing on this corpus.
+
 ### 2027-01-01: co-analysis, frame and layout-step time with a question shown
 
 - **Showing a question made no clear difference to the layout step or to the app's GPU time in a headset, and a small one, about 1 % on the
