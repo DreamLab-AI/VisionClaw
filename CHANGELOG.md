@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "no gain shown". So the clear loss was not reproduced, and a smaller one is not ruled out.
 - **Without a label:** in the first 100 places the fused list found more than shared neighbours (82 against 44), the other way round from the private corpus,
   where the difference was not clear (109 against 133); and the list fused
-  with text similarity had both the best ranking (0.754) and the most finds at 1,000 (554).
+  with text similarity had both the best ranking (0.753) and the most finds at 1,000 (554).
 - **Anyone can rerun it:** rules, selection rule, revision ids, scripts and every hidden link with the lists that found it are in
   `crates/coanalysis/results/coanalysis-fusion-public-1/` (`crates/coanalysis/PROTOCOL-FUSION-PUBLIC.md`). The article text is not in the
   repository. The kit's code and its digest are unchanged; the steps are run by an example, `fusion_public`.

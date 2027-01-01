@@ -170,7 +170,7 @@ Wikipedia articles the fused list again ranked balanced pairs better than its be
 1,000 places (447 against 494, of 16,286), but 0.91 times as many, with a 95% interval of 0.77 to 1.07, is not clear of chance: *no gain shown*. The
 clear loss above was not reproduced; a smaller one is not ruled out. No split by lost text was possible, as every hidden link lost some.
 This holds under this test's way of hiding: for every hidden link the sentences that name the other article, and the sentence after each, were taken out, which can weaken KW and TS but not SN.
-Without a label, two results go against the private finding: in the first 100 places SN+KW found more than SN (82 against 44, 1.86 times, 95% interval 1.22 to 3.03), and SN+TS had both the best ranking (0.754) and the most finds at 1,000 (554, 1.12 times SN, 1.00 to 1.26), where on the private corpus it found fewer than SN (0.84 times, 0.77 to 0.93).
+Without a label, two results go against the private finding: in the first 100 places SN+KW found more than SN (82 against 44, 1.86 times, 95% interval 1.22 to 3.03), and SN+TS had both the best ranking (0.753) and the most finds at 1,000 (554, 1.12 times SN, 1.00 to 1.26), where on the private corpus it found fewer than SN (0.84 times, 0.77 to 0.93).
 It counts for none of points 3, 5
 and 8, and shared neighbours stay the simple method to beat by this record's rule. Text similarity, and its fusion with shared neighbours (554 finds), were reported
 without a label (`crates/coanalysis/results/coanalysis-fusion-public-1/fusion-report.md`).
