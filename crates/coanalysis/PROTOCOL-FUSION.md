@@ -1,6 +1,6 @@
 # Rules: is a fused list better than its best part? (test `coanalysis-fusion-1`)
 
-Status: DRAFT, not fixed
+Status: RULES FIXED 1 January 2027
 
 **Development test. Rules written before the run; not a preregistered study.** The rules are committed and pushed before
 anything is scored. There is one run, and everything is reported, whatever it shows. The kit refuses real data until the
