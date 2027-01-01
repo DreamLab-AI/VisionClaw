@@ -8,7 +8,7 @@ Rules: [`PROTOCOL-FUSION-PUBLIC.md`](../../PROTOCOL-FUSION-PUBLIC.md). Selection
 (`A` 0.746 against 0.717 for SN and 0.682 for KW), and it found fewer hidden links than SN in 20 rounds of 1,000 places: 447 against 494, of 16,286. But that is 0.91
 times as many with a 95% interval of 0.77 to 1.07, so the loss is not clear of chance, and the label is "no gain shown". The clear loss on the
 private corpus (0.75, 0.65 to 0.86) was not reproduced, and it is not ruled out that a smaller one exists. Every hidden link here lost text, so the split by lost text says nothing.
-This holds under this test's way of hiding: for every hidden link the sentences that name the other article, and the sentence after each, were taken out, which can weaken KW and TS but not SN.
+This holds under this test's way of hiding: for every hidden link the sentences that name the other article, and usually the sentence after each, were taken out, which can weaken KW and TS but not SN.
 
 Without a label, two results go against the private finding: in the first 100 places SN+KW found more than SN (82 against 44, 1.86 times, 95% interval 1.22 to 3.03), and SN+TS had both the best ranking (0.753) and the most finds at 1,000 (554, 1.12 times SN, 1.00 to 1.26), where on the private corpus it found fewer than SN (0.84 times, 0.77 to 0.93).
 
@@ -26,7 +26,7 @@ Without a label, two results go against the private finding: in the first 100 pl
 
 ## From a clean clone
 
-You need git, Python 3.11 or newer and the Rust toolchain named in `fusion-freeze.json`. From the root of the repository:
+You need git, Python 3.11 or newer and the Rust toolchain named in `fusion-freeze.json`. Keep this page open: the copy at that commit is an earlier one. From the root of the repository:
 
 ```sh
 git checkout 7244588d0b352bc897e1bfba7a33539095ca47da
