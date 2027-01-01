@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-01: co-analysis, a development test of fused lists
+
+- **The result: no. The fused list was worse than shared neighbours alone.** In 20 rounds of 1,000 places the list fused from shared
+  neighbours and keyword search found 654 of 18,040 hidden links; shared neighbours found 870 and keyword search 222. That is 0.75 times
+  the better part (95% interval 0.65 to 0.86). The claim does not hold and nothing is changed: shared neighbours stay the simple method
+  to beat. Over all matched pairs the fused ranking is still the better one (0.869 against 0.807), but not at the top of a list, which is
+  what people read. It was the same corpus as in the recovery test, with links that test had not scored.
+  This holds under this test's way of hiding, which also takes out the text that names the other page: on the 7,334 links that lost no text the two lists were level (129 against 123), and why the loss sits among the others was not tested.
+  (`crates/coanalysis/results/coanalysis-fusion-1/fusion-report.md`).
+- **A development test: does one list of 1,000 pairs fused from shared neighbours and keyword search find at least a fifth more hidden
+  links than the better of the two?** (`crates/coanalysis/PROTOCOL-FUSION.md`, `coanalysis fusion`). Rules written before the run; not a
+  preregistered study. Recorded links are hidden in rounds, lists are made without them, and the hidden links that each list finds
+  are counted. It is recovery, not discovery: no person judges anything, and nothing is promoted by it.
+- **The claim rests on the estimated gain**, by decision of the owner: better than both parts beyond chance (one-sided 97.5%), and by a fifth as estimated.
+  When the true gain is a little below a fifth it can hold by chance; the rules say how often.
+- **The fused list is also held against itself with the keyword scores exchanged among like pairs**, because keyword search falls as
+  pages have more links, and that alone can look like a gain. A gain that does not beat that is marked and does not count.
+- **Nothing is decided about lists of 100 pairs**: the corpus is too small for that.
+- **The kit's code digest changes again.** A table of synthetic tests made by earlier code no longer matches, so another screen
+  would need its own. What the screen and the recovery test compute is unchanged; the log and the scores of a bundle are now
+  shared with the new test.
+
 ### 2027-01-01: co-analysis, the fix confirmed on the workstation
 
 - **The fix for questions that stayed hidden has now been run on the owner's workstation**, at `424ca4c36`, with made-up data and no headset on.

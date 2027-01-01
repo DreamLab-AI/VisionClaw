@@ -184,6 +184,28 @@ pub struct Plan<'a> {
     pub sizes: Sizes,
 }
 
+/// The pairs with these page ids, and how many have a page that the corpus does not hold.
+/// Such a page may have gone since, or have another name.
+pub(crate) fn known(
+    corpus: &Corpus,
+    ids: &[[String; 2]],
+) -> Result<(BTreeSet<PagePair>, usize), Error> {
+    let pages = corpus.pages.iter().enumerate();
+    let at: BTreeMap<&str, PageIx> = pages.map(|(at, page)| (page.id.as_str(), at)).collect();
+    let (mut found, mut gone) = (BTreeSet::new(), 0);
+    for ids in ids {
+        if let [Some(&p), Some(&q)] = [&ids[0], &ids[1]].map(|id| at.get(id.as_str())) {
+            if p == q {
+                return Err(Error::Input("a pair seen before names one page twice"));
+            }
+            found.insert(page_pair(p, q));
+        } else {
+            gone += 1;
+        }
+    }
+    Ok((found, gone))
+}
+
 /// Every pair that the recovery test scored, and every pair on the list of those
 /// shown to somebody.
 fn seen_before(
@@ -199,21 +221,7 @@ fn seen_before(
         .iter()
         .map(|item| page_pair(item.a, item.b))
         .collect();
-    let pages = &ground.corpus().pages;
-    let at: BTreeMap<&str, PageIx> = pages
-        .iter()
-        .enumerate()
-        .map(|(at, page)| (page.id.as_str(), at))
-        .collect();
-    for ids in plan.seen {
-        // A page may have gone from the corpus since; then the pair cannot be drawn.
-        if let [Some(&p), Some(&q)] = [&ids[0], &ids[1]].map(|id| at.get(id.as_str())) {
-            if p == q {
-                return Err(Error::Input("a pair seen before names one page twice"));
-            }
-            seen.insert(page_pair(p, q));
-        }
-    }
+    seen.extend(known(ground.corpus(), plan.seen)?.0);
     Ok(seen)
 }
 

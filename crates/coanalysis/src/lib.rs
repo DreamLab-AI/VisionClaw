@@ -47,6 +47,9 @@
 //! under rules of its own (`PROTOCOL-MODEL-SCREEN.md`). It changes nothing of the
 //! registered run.
 //!
+//! [`fusion`] is the kit of a test of one fused ranking against its parts, on lists as
+//! they are served (`PROTOCOL-FUSION.md`, a draft). It has its own rules and log too.
+//!
 //! Nothing here writes to the corpus.
 
 #![forbid(unsafe_code)]
@@ -58,6 +61,7 @@ pub mod census;
 pub mod communities;
 pub mod corpus;
 pub mod eligible;
+pub mod fusion;
 pub mod gapclf;
 pub mod gaps;
 pub mod inferred;

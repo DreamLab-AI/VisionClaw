@@ -43,6 +43,7 @@ use super::freeze::{check_synthetic_tests, Freeze, FreezeError, FROZEN};
 use super::{time, QUESTION};
 
 pub mod screen;
+pub mod source;
 
 /// The run log, from the root of the repository.
 pub const LOG_PATH: &str = "crates/coanalysis/results/RUNS.jsonl";
@@ -474,6 +475,18 @@ impl Git {
         address: &str,
         branch: &str,
     ) -> Result<Self, LedgerError> {
+        let git = Self::on_any_branch(inside, remote, address, branch)?;
+        git.same_branch()?;
+        Ok(git)
+    }
+
+    /// The same whatever is checked out.
+    fn on_any_branch(
+        inside: &Path,
+        remote: &str,
+        address: &str,
+        branch: &str,
+    ) -> Result<Self, LedgerError> {
         let mut git = Self {
             root: inside.to_path_buf(),
             remote: remote.to_owned(),
@@ -484,7 +497,6 @@ impl Git {
             pause: Duration::from_secs(1),
         };
         git.root = PathBuf::from(git.run(&["rev-parse", "--show-toplevel"])?);
-        git.same_branch()?;
         Ok(git)
     }
 

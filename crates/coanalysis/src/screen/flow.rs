@@ -216,7 +216,7 @@ pub struct Screen {
 }
 
 /// Write a file, and the folders it lies in, for this user alone.
-pub(super) fn write(path: &Path, text: &str) -> Result<(), Error> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<(), Error> {
     let io = |e| Error::Io(path.to_path_buf(), e);
     if let Some(dir) = path.parent() {
         own::make_all(dir).map_err(io)?;
@@ -229,15 +229,15 @@ pub(super) fn write(path: &Path, text: &str) -> Result<(), Error> {
     file.write_all(text.as_bytes()).map_err(io)
 }
 
-pub(super) fn read(path: &Path) -> Result<String, Error> {
+pub(crate) fn read(path: &Path) -> Result<String, Error> {
     std::fs::read_to_string(path).map_err(|e| Error::Io(path.to_path_buf(), e))
 }
 
-pub(super) fn pretty<T: Serialize>(value: &T) -> String {
+pub(crate) fn pretty<T: Serialize>(value: &T) -> String {
     serde_json::to_string_pretty(value).expect("plain data") + "\n"
 }
 
-pub(super) fn parsed<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
+pub(crate) fn parsed<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
     let bad = |_| Error::Input("a file of the screen cannot be read back");
     serde_json::from_str(&read(path)?).map_err(bad)
 }
@@ -304,7 +304,7 @@ impl Prepared {
     }
 }
 
-fn right_log(synthetic: bool, log: &Log) -> Result<(), Error> {
+pub(crate) fn right_log(synthetic: bool, log: &Log) -> Result<(), Error> {
     if synthetic == log.is_public() {
         return Err(Error::Refused(
             "made-up data and the public log do not go together",
@@ -695,7 +695,7 @@ impl Screen {
 }
 
 /// SHA-256 of the first of the report's files, which is the JSON.
-fn report_digest(files: &[(String, String)]) -> String {
+pub(crate) fn report_digest(files: &[(String, String)]) -> String {
     files
         .first()
         .map_or_else(String::new, |(_, text)| digest(text))
@@ -705,7 +705,7 @@ fn report_digest(files: &[(String, String)]) -> String {
 pub type Readings = BTreeMap<(Model, Pass, usize), Reading>;
 
 /// The folder, made if it is missing, if it lies outside git and `snapshot`.
-pub(super) fn outside(folder: &Path, snapshot: Option<&Path>) -> Result<PathBuf, Error> {
+pub(crate) fn outside(folder: &Path, snapshot: Option<&Path>) -> Result<PathBuf, Error> {
     Private::open(folder, snapshot)
         .map_err(|_| Error::Refused("a private folder must be outside git and the snapshot"))?;
     folder

@@ -1,6 +1,8 @@
 //! What can be concluded from the remaining links (`PROTOCOL.md` section 4.3,
 //! exclusion 5, and the wide flag below it).
 
+use std::collections::HashSet;
+
 use crate::corpus::{Corpus, PageIx};
 
 /// Which links a derivation may use.
@@ -64,6 +66,26 @@ impl Derivations {
             has_part: steps("has-part", false),
             depends_on: steps("depends-on", false),
             part_of_reversed: steps("part-of", true),
+        }
+    }
+
+    /// The same links without those between the two pages of each `hidden` pair.
+    #[must_use]
+    pub fn without(&self, hidden: &HashSet<(PageIx, PageIx)>) -> Self {
+        let kept = |links: &[Vec<PageIx>]| -> Vec<Vec<PageIx>> {
+            let of = |(from, targets): (PageIx, &Vec<PageIx>)| {
+                let kept = targets.iter().copied();
+                kept.filter(|&to| !hidden.contains(&unordered(from, to)))
+                    .collect()
+            };
+            links.iter().enumerate().map(of).collect()
+        };
+        Self {
+            is_a: kept(&self.is_a),
+            requires: kept(&self.requires),
+            has_part: kept(&self.has_part),
+            depends_on: kept(&self.depends_on),
+            part_of_reversed: kept(&self.part_of_reversed),
         }
     }
 

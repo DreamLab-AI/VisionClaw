@@ -11,9 +11,9 @@ use super::{Arm, Arms};
 use crate::seeds::{ChaCha20Rng, Seeds};
 
 /// Pages of the imagined corpus.
-const PAGES: u32 = 9_900;
+pub(crate) const PAGES: u32 = 9_900;
 /// Share of the variance of an outcome that belongs to pages.
-const PAGE_SHARE: f64 = 0.3;
+pub(crate) const PAGE_SHARE: f64 = 0.3;
 
 /// One setting: observed shares of yes, both models together.
 #[derive(Debug, Clone, Copy)]
@@ -38,14 +38,14 @@ pub struct Found {
     pub covered: f64,
 }
 
-fn normal(rng: &mut ChaCha20Rng) -> f64 {
+pub(crate) fn normal(rng: &mut ChaCha20Rng) -> f64 {
     let radius = (-2.0 * (1.0 - rng.gen::<f64>()).ln()).sqrt();
     radius * (std::f64::consts::TAU * rng.gen::<f64>()).cos()
 }
 
 /// The point above which a standard normal value falls with chance `share`:
 /// bisection on Simpson's rule.
-fn threshold(share: f64) -> f64 {
+pub(crate) fn threshold(share: f64) -> f64 {
     let density = |x: f64| (-x * x / 2.0).exp() / std::f64::consts::TAU.sqrt();
     let above = |x: f64| {
         let h = x / 200.0;
