@@ -1,5 +1,5 @@
 {
- "what": "Random baselines for Experiment 4B, counts only",
+ "what": "Random baselines for Experiments 4A (entailment_requires: each random row is one seeded sample of n pairs, with no interval; the other rows are whole lists) and 4B (baselines: mean over the seeded draws; lo and hi are the 2.5th and 97.5th percentiles of single draws, not a confidence interval of the mean), counts only",
  "pages": 9909,
  "recorded_pairs": 108443,
  "graph_sha256": "9466fdb65e8153eda6afbbd5082580086a5d1a3986b05958343727123bf2eb49",
