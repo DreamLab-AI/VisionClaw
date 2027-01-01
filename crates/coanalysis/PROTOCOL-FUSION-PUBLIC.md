@@ -1,6 +1,6 @@
 # Rules: the test of fused lists again, on a public corpus (`coanalysis-fusion-public-1`)
 
-Status: DRAFT
+Status: RULES FIXED 1 January 2027
 
 **Development test. Rules written before the run; not a preregistered study.** The rules are committed and pushed before anything is
 scored. There is one run, and everything is reported, whatever it shows. `PROTOCOL-FUSION.md` (here "the earlier rules") applies in
