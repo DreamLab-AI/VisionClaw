@@ -32,7 +32,8 @@ const RING_STEP_PX = 9;
 const NODE_RADIUS = 1.3;
 /** The node meshes have this radius before they are scaled by their size. */
 const UNIT_RADIUS = 0.5;
-const HEAD_PX = 26;
+/** Half the helmet's drawing, so that each band is two pixels high with one between on a plain screen. */
+const HEAD_PX = 32;
 const LABEL_PX = 18;
 const LABEL_GAP_PX = 3;
 const TEXTURE_SCALE = 3;
@@ -73,7 +74,7 @@ function ringTexture(colour: string, held: boolean, fine: boolean): THREE.Canvas
   });
 }
 
-/** A compact helmet and collar at the graph's existing marker size. */
+/** A compact helmet and collar. The bands on the collar are thick enough to count at HEAD_PX. */
 function visorTexture(colour: string, mark: number): THREE.CanvasTexture {
   return texture(64, 64, (c) => {
     const plate = (x: number, y: number, w: number, h: number, radius: number, fill: string) => {
@@ -87,9 +88,9 @@ function visorTexture(colour: string, mark: number): THREE.CanvasTexture {
     plate(5, 15, 54, 26, 10, PALE);
     plate(9, 19, 46, 18, 7, DARK);
     plate(15, 21, 34, 4, 2, '#5088ae');
-    plate(14, 45, 36, 17, 7, DARK);
+    plate(14, 44, 36, 19, 7, DARK);
     for (let i = 0; i < mark % 4; i++) {
-      plate(21, 47 + i * 5, 22, 3, 1, PALE);
+      plate(21, 46 + i * 6, 22, 4, 1, PALE);
     }
   });
 }
@@ -302,7 +303,8 @@ export const RoomMarks: React.FC<Props> = ({ nodeIdToIndexMap, nodePositionsRef,
       d.sprite.visible = d.label.visible = true;
       const px = pixel(d.sprite.position);
       d.sprite.scale.setScalar(HEAD_PX * px);
-      label(d, d.sprite.position, px, (HEAD_PX / 3) * px, 0);
+      // From the helmet's middle to the picture's top edge, so the name clears the crown.
+      label(d, d.sprite.position, px, (HEAD_PX / 2) * px, 0);
     }
   });
 
