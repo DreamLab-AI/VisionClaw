@@ -71,7 +71,8 @@ void fragment() {
 	}
 #else
 	if (region == JACKET) {
-		// Dark shoulder yoke, piping and front zip stop above the identity bands.
+		// Dark shoulder yoke, piping and a zip down the whole front. A pale identity band
+		// (finish 1) is left plain, so the zip is missing only where a band is pale.
 		float bib = p.y + 0.212 - x * 0.42;
 		float piping = inside(abs(bib) - 0.003, edge);
 		float zip = inside(x - 0.004, edge) * step(p.z, 0.0);

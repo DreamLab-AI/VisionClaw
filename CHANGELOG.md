@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-02: people in the room, small fixes to the desktop helmet
+
+- **The name no longer touches the helmet,** and the helmet is drawn at 32 px with thicker bands, so the number of bands can be read on a plain
+  screen. A comment in the headset's shader about the zip is corrected. From the review of #246; ADR-2260 and ADR-2239 are read again.
+
 ### 2027-01-02: co-analysis, the owner's informal trial took place
 
 - **The owner has tried questions about the real corpus himself,** in a headset, on a development server with `CO_ANALYSIS_EXPERIMENT=1` and

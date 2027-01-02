@@ -7,7 +7,7 @@ implementation_status: partial
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: e903111af91363ee6ca3b7861d0787116b38b475
+verified_commit: d3fa0034586fd02688df1d19a8b8b02cd779142f
 verified_paths: [crates/visionclaw-xr-presence/src/participants.rs, src/actors/presence_actor.rs, src/actors/room_roster.rs, src/handlers/presence_handler.rs, src/handlers/socket_flow_handler/desk_seat.rs, src/services/node_sight.rs, client/src/features/room-presence, xr-client/scripts/room_marks.gd]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the presence sign-in changes; the first session with a real headset and a desk
@@ -33,6 +33,8 @@ relates: [ADR-2157, ADR-2169, ADR-2236, ADR-2237, ADR-2239, ADR-2246]
 7. **A head's place is sent in the graph's coordinates**, since each headset sizes and places its own volumes. The room's metric poses (ADR-2237) are not sent to desks.
 
 **2026-12-30, `b9f6800c3`.** The desktop visor now shows the same crown and zero to three bands as the headset. The texture is reused while the head moves. Names, surface visibility and selection rings retain their existing rules.
+
+**2027-01-02, `d3fa00345`.** On the desktop the helmet is drawn at 32 px, not 26, and its bands are thicker, so that the count can be read on a plain screen; the name now starts above the helmet and no longer touches it. Nothing else changes.
 
 ## Consequences
 - People at desks take places in a room: `PRESENCE_MAX_MEMBERS_PER_ROOM` may need raising.

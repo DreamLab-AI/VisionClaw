@@ -66,7 +66,7 @@ describe('the marks in the graph', () => {
       heads: new Map([[did, [1, 2, 3]]]),
     });
     render(marks([]));
-    const bands = () => roundRect.mock.calls.filter(([, , , height]) => height === 3);
+    const bands = () => roundRect.mock.calls.filter(([, , width, height]) => width === 22 && height === 4);
     expect(bands()).toHaveLength(3);
     act(() => useRoomStore.setState({ heads: new Map([[did, [4, 5, 6]]]) }));
     expect(bands()).toHaveLength(3);
