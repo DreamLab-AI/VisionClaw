@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 2027-01-02: co-analysis, the owner's informal trial took place
+
+- **The owner has tried questions about the real corpus himself,** in a headset, on a development server with `CO_ANALYSIS_EXPERIMENT=1` and
+  `CO_ANALYSIS_OWNER_TRIAL=1`, never in production. 60 missing-link questions were loaded, the 20 highest-scoring unlinked public pairs of each of three
+  simple methods, by rules written before loading. He judged some of them, blind to method and score until each first verdict. The day before he had
+  tried the feature once in a worn headset on made-up data, and reported that it worked as designed; nothing was measured.
+- **The results are not recorded** here or in the decision records; they are left for later work.
+- **Still not a review by people, not a study, and it promotes nothing:** one rater, who is the owner, on his own notes. No method has passed its test, and
+  ADR-2275, ADR-2279, ADR-2280 and ADR-2282 stay proposed. The shared room has not been used by two people, the structured headset checklist has not been
+  followed, and the erasure of a real question was not exercised.
+- **Records only, no code:** the same change corrects what these records say was run, and small points in ADR-2239 and ADR-2268.
+
 ### 2027-01-01: co-analysis, a switch for the owner's trial on the real corpus
 
 - **`CO_ANALYSIS_OWNER_TRIAL=1` lets an administrator load questions about the real corpus,** for an informal trial by its owner on his own
