@@ -15,7 +15,7 @@ review_trigger: "A new kind of candidate, a change to page identity, private or 
 repo: visionclaw
 domain: DATA-authority-erasure
 evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Only synthetic bundles can be loaded unless the owner's trial of ADR-2275 is switched on; no store with real candidates has been erased or restored."
+acceptance_boundary: "At verified_commit the changed code was read, and the tests named for that commit under Verification and the acceptance run were run, over made-up data. Only synthetic bundles can be loaded unless the owner's trial of ADR-2275 is switched on. In that informal trial real candidates were loaded and shown to the owner; the erasure of a real one and the restore of a store that holds them were not exercised."
 ---
 
 # ADR-2280 — Candidates have their own store, identifier and erasure
@@ -82,9 +82,11 @@ change nothing, keep no text and must vanish with their pages. The share store (
    loaded again or they are erased. The answer to a load is 204 and has no body that could say so. Therefore `coanalysis bundle`
    prints the name it wrote and a warning that candidates under another name stay, and its help says it too.
 7. **Checked again on loading.** The server refuses a wrong digest, an unknown schema or kind, or free text. It leaves
-   out a candidate that names, anywhere, something that is not a known public page: a page that is not public now, or a
-   sentence in the place of a name. That is decided before the first write, and the Admin is told only that the load is
-   done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), unless the
+   out a candidate that names, anywhere, something that is not a known page, public by the last sync: a page that was not
+   public then, or a sentence in the place of a name. Loading asks the graph that the server holds and its record of
+   unpublished pages, not the corpus itself. So a candidate that names a page made private since that sync can still be
+   stored; every read asks the corpus too (ADR-2281), and the next sync erases it (point 9). What is left out
+   is decided before the first write, and the Admin is told only that the load is done. Unknown fields are ignored and never stored. For now only synthetic bundles are taken (ADR-2279, point 7), unless the
    owner's trial is switched on (ADR-2275), and none while a sync runs.
 
    **Known limit.** A web address and the short machine names (generation, method, version) are checked for their form
@@ -230,3 +232,8 @@ exercise the change. `tests/an_incomplete_listing_removes_nothing.rs`, `tests/ca
 In an extra run of the version before the change (`fbc163b54`), with the script changed only to ask every 2 s, the question came back 9 to 11 s
 after the sync answered, 29 to 31 s after the listing made while the folder was locked; 30 s is how long a listing was kept. With that wait all
 148 checks passed. So the cause is now confirmed by timing on the workstation, not inferred. Not run again: the full GPU gate (on 31 December it stopped at its lint limit, 127 warnings against 33). Still not run: the time of a frame or of a layout step with and without a question shown, and any real headset.
+
+**Real questions loaded, 2 January 2027.** In the owner's informal trial (ADR-2275, "Owner's trial on the real corpus") questions made from the real corpus
+were loaded on a development server and shown to one person, the owner. Its results are not recorded here. The erasure of a real question was not
+exercised: what this record says of erasure rests on tests with made-up pages. Point 7 now says that "public" is by the last sync when a bundle is loaded, as
+`load` in `src/handlers/candidate_handler.rs` and `src/services/candidate_sight.rs` have it; the code did not change.

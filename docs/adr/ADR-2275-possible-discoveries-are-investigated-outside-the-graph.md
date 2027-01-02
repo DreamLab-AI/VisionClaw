@@ -15,7 +15,7 @@ review_trigger: "The first discovery method passes the tests of ADR-2276, or non
 repo: visionclaw
 domain: BASELINE-architecture
 evidence_class: source
-acceptance_boundary: "The code was read, not run, at verified_commit. No blind review, no candidate from the real corpus shown to anybody, no use of the shared room by people and no evidence from a worn headset."
+acceptance_boundary: "At verified_commit the changed code was read, and two test programs and the acceptance run were run, over made-up data. Candidates from the real corpus have been shown to one person, the owner, in an informal trial whose results are not recorded here. No blind review by people and no use of the shared room by two people. The only evidence from a worn headset is two informal tries by the owner, and no measurement from either is reported."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -206,8 +206,8 @@ rough 95 % intervals over rounds.
   layout; any judgement by a person.
 
 ## Owner's trial on the real corpus (1 January 2027)
-The owner decided on 1 January 2027 to try questions over his own real graph himself. This is what was built for it. At this
-commit no question from the real corpus has been loaded or shown to anybody.
+The owner decided on 1 January 2027 to try questions over his own real graph himself. This is what was built for it. When it
+was built no question from the real corpus had been loaded or shown to anybody; the note of 2 January 2027 below says what has happened since.
 
 - **What the switch allows.** With `CO_ANALYSIS_OWNER_TRIAL=1` beside `CO_ANALYSIS_EXPERIMENT=1`, the server takes a bundle
   that is not marked synthetic. Without it such a bundle is refused as before (422, `bundle-not-synthetic`).
@@ -233,3 +233,17 @@ commit no question from the real corpus has been loaded or shown to anybody.
 Read again at `907406712` on 1 January 2027: in `candidate_handler.rs` a bundle that is not marked synthetic is let past one check if the switch is on,
 and then goes the way of any other. `tests/candidate_routes.rs` and `tests/co_analysis_flag.rs` were run on a machine without a GPU, and so was
 `scripts/co-analysis-acceptance.sh` (176 of 176). All of it used made-up pages, some of them in bundles marked as of the real corpus.
+
+**The trial took place on 2 January 2027**, on a development server with both switches on, never in production. No result of it is recorded here; that is
+left for later work.
+- **The day before, on made-up data.** On 1 January 2027 the owner tried the feature once in a worn headset, on made-up pages and questions from a
+  throwaway server, and reported that it worked as designed. Nothing was measured or recorded.
+- **What was loaded:** 60 missing-link questions made from the real corpus, the 20 highest-scoring unlinked public pairs of each of shared
+  neighbours (SN), keyword search (KW) and text similarity (TS). The rules were written before loading, and nothing was pruned.
+- **How it was loaded:** by a short-lived administrator key, created for that purpose on the development server and removed straight after, at the
+  owner's instruction. So it was not loaded with an administrator's own standing key, as the rule above describes.
+- **Who judged:** the owner of the corpus himself, in a headset. He judged some of the questions, and saw neither method nor score of one until his first verdict on it.
+- **What it is not:** one rater, who is the owner, on his own notes. It is not a blind review by people and not a study, and it promotes nothing.
+  The status of this record and the label of the interface stay as they are.
+- **Still not done:** a review by people, the use of the shared room by two people, and the structured headset checklist. The erasure of a real question
+  was not exercised.

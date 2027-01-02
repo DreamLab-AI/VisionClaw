@@ -16,7 +16,7 @@ review_trigger: "A discovery method passes ADR-2276, or the last planned one fai
 repo: visionclaw
 domain: BASELINE-architecture
 evidence_class: source
-acceptance_boundary: "The code and its tests were read, not run, at verified_commit. Nothing was started under a real production profile here."
+acceptance_boundary: "At verified_commit the changed code was read, and tests/co_analysis_flag.rs and the acceptance run (ADR-2275, \"Owner's trial on the real corpus\") were run, over made-up data. The acceptance run starts a test server with APP_ENV=production; no real production server was started."
 ---
 
 # ADR-2279 — The co-analysis interface is built and tested before a method passes, and stays off

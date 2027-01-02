@@ -3,7 +3,7 @@
 **Epistemic Containment, Leak-Controlled Recovery, and the Serving Gap in Knowledge-Graph Link Suggestion**
 
 **Author:** Dr John O'Hare — DreamLab AI Consulting Ltd
-**Date:** 1 January 2027
+**Date:** 2 January 2027
 
 ## Files
 

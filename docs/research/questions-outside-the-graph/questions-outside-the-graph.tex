@@ -37,7 +37,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \lhead{\small\textsc{Questions Outside the Graph}}
-\rhead{\small Preprint --- 1 January 2027}
+\rhead{\small Preprint --- 2 January 2027}
 \cfoot{\thepage}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \newcommand{\ci}[2]{[#1,\,#2]}
@@ -52,7 +52,7 @@
 in Knowledge-Graph Link Suggestion}
 \author{Dr John O'Hare\\
 \small DreamLab AI Consulting Ltd}
-\date{1 January 2027}
+\date{2 January 2027}
 
 \begin{document}
 \maketitle
@@ -64,7 +64,7 @@ Methods that suggest missing links in a knowledge graph are usually compared by 
 
 We also describe \textbf{epistemic containment}, an architecture implemented in VisionClaw for suggestions that nobody has reviewed. It keeps them out of storage, reasoning, search and layout, shows them as questions and not as links, and withholds method and score until the analyst has recorded a first verdict. The reason is that any new link, right or wrong, changes the graph widely before anyone has checked it: on a copy of the live graph, 100 random links change what two-hop retrieval can reach for 26\% of pages on average, and batches of 100 high-scoring pairs from each of four methods do so for 15\% to 20\%.
 
-With known leaks controlled (54.3\% of recorded links were excluded as derivable from others, and names of the linked page were removed), simple methods still recovered recorded links in a preregistered test on the same notes, and in an exploratory one on a smaller Wikipedia sample. An audit by two local models still found unnamed paraphrase in 56\% of sampled linked pairs, against 10\% of unlinked ones. In a preregistered test on public Debian releases, no single method clearly beat a simple count of maintainers' habits. All recovery results concern recorded links. No person has judged a served question, and we claim neither discovery nor benefit to users.
+With known leaks controlled (54.3\% of recorded links were excluded as derivable from others, and names of the linked page were removed), simple methods still recovered recorded links in a preregistered test on the same notes, and in an exploratory one on a smaller Wikipedia sample. An audit by two local models still found unnamed paraphrase in 56\% of sampled linked pairs, against 10\% of unlinked ones. In a preregistered test on public Debian releases, no single method clearly beat a simple count of maintainers' habits. All recovery results concern recorded links. No review by people is reported here, and we claim neither discovery nor benefit to users.
 \end{abstract}
 
 % ==============================================================================
@@ -88,7 +88,7 @@ Our thesis has two parts: \textbf{methods that suggest links should be judged at
 \end{enumerate}
 
 \paragraph{Scope.}
-We distinguish \emph{recovery} (finding a hidden or future recorded link) from \emph{discovery} (confirming an unrecorded relation with domain reviewers). No person has judged any served question, and the feature has had one informal try in a headset, on made-up data (Section~\ref{sec:roadmap}).
+We distinguish \emph{recovery} (finding a hidden or future recorded link) from \emph{discovery} (confirming an unrecorded relation with domain reviewers). This paper reports no review by people. The owner has tried the feature informally, first on made-up data and then, on 2 January 2027, on his own pages; that trial is not reported here (Section~\ref{sec:roadmap}).
 
 % ==============================================================================
 \section{Related Work}
@@ -107,7 +107,7 @@ Immersive analytics explores networks through spatial layouts~\cite{ens2021}, ye
 \section{Epistemic Containment in VisionClaw}
 \label{sec:arch}
 
-VisionClaw serves an Obsidian/OntoMark knowledge vault (\texttt{visionGraph}, the public-tagged subset of the owner's notes: 9,900 Markdown pages and 101,051 linked pairs in the registered snapshot) through an Oxigraph SPARQL quad store, Whelk OWL/EL reasoning with Lean-4-checkable derivation certificates, GPU force-directed layout physics, a WebGPU desktop client, and a Godot XR client. Rather than tagging speculative links inside the graph store, VisionClaw enforces a hard architectural split between the \emph{canonical knowledge plane} and the \emph{speculative question plane} (Figure~\ref{fig:arch}). The decision records for the question store and both clients are proposed, not accepted, and the feature has run only on made-up data.
+VisionClaw serves an Obsidian/OntoMark knowledge vault (\texttt{visionGraph}, the public-tagged subset of the owner's notes: 9,900 Markdown pages and 101,051 linked pairs in the registered snapshot) through an Oxigraph SPARQL quad store, Whelk OWL/EL reasoning with Lean-4-checkable derivation certificates, GPU force-directed layout physics, a WebGPU desktop client, and a Godot XR client. Rather than tagging speculative links inside the graph store, VisionClaw enforces a hard architectural split between the \emph{canonical knowledge plane} and the \emph{speculative question plane} (Figure~\ref{fig:arch}). The decision records for the question store and both clients are proposed, not accepted, and every timing and automated check of the feature in this paper used made-up data.
 
 \begin{figure}[htbp]
 \centering
@@ -559,9 +559,9 @@ Four observations limit what such rates mean. For \texttt{visionGraph}: \screenl
 \label{sec:limits}
 
 \begin{enumerate}
-\item \textbf{No person has judged any served question.} A study with people would be needed to claim that the feature, its marks, or its blind-first review helps anyone find or judge links; none is being prepared at the time of writing.
-\item \textbf{Unreleased primary corpus:} \texttt{visionGraph} is the public-tagged subset of one owner's notes, much of it written with tools. The snapshot, page names, pair lists and model answers are not released, so third parties cannot rerun \texttt{coanalysis-1} or \texttt{coanalysis-fusion-1}. The public rerun of the fusion test can be repeated by anyone: its rules, code, list of article revisions and scripts are in the repository (\nolinkurl{crates/coanalysis/results/coanalysis-fusion-public-1/}). It is one more corpus, not a general answer, and it did not clearly reproduce the private loss. The smaller Wikipedia study, which is exploratory, points the same way on leakage. The Debian protocol and freeze record are not public, so its preregistration cannot be checked from outside.
-\item \textbf{One informal try in a headset, nothing measured:} On 1 January 2027 the owner tried the feature once in a worn headset, on made-up pages and questions, and reported that it worked as designed. Nothing was measured or recorded, no checklist was followed, and no real page or question was shown. Otherwise the Godot client is tested only by automated tests and under software GL. The frame timing (Table~\ref{tab:frametime}) ran separately, on a real headset that nobody wore: it lay still, mostly in standby, and showed a made-up scene with no server connection. It was one session on one machine, does not rule out a small effect on missed frames, and says nothing about head movement, comfort, legibility, controllers, or whether the feature helps anyone.
+\item \textbf{No review by people is reported.} On 2 January 2027 the owner of the corpus, who is also the author, judged served questions over his own pages in an informal trial. It is one rater on his own notes, it was not designed as a study, and its results are left for later work. A study with people would be needed to claim that the feature, its marks, or its blind-first review helps anyone find or judge links; none is being prepared at the time of writing.
+\item \textbf{Unreleased primary corpus:} \texttt{visionGraph} is the public-tagged subset of one owner's notes, much of it written with tools. The snapshot, page names, pair lists and model answers are not released, so third parties cannot rerun \texttt{coanalysis-1} or \texttt{coanalysis-fusion-1}. The public rerun of the fusion test can be repeated by anyone: its rules, code, list of article revisions and scripts are in the repository (\nolinkurl{crates/coanalysis/results/coanalysis-fusion-public-1/}). It is one more corpus, not a general answer, and it did not clearly reproduce the private loss. The smaller Wikipedia study, which is exploratory, points the same way on leakage. The Debian protocol, freeze record and full report are not public, so its preregistration cannot be checked from outside.
+\item \textbf{Use in a headset has been informal:} On 1 January 2027 the owner tried the feature once in a worn headset, on made-up pages and questions, and reported that it worked as designed; nothing was measured or recorded. He has since used it in a headset in the trial above; comfort, legibility and controllers have not been measured. Otherwise the Godot client is tested only by automated tests and under software GL. The frame timing (Table~\ref{tab:frametime}) ran separately, on a real headset that nobody wore: it lay still, mostly in standby, and showed a made-up scene with no server connection. It was one session on one machine, does not rule out a small effect on missed frames, and says nothing about head movement, comfort, legibility, controllers, or whether the feature helps anyone.
 \end{enumerate}
 
 \subsection{Conclusion}
@@ -569,11 +569,11 @@ Four observations limit what such rates mean. For \texttt{visionGraph}: \screenl
 
 Balanced-pair AUC was not a safe guide to a served list. On the private corpus, fusing shared neighbours with keyword search raised it by $+0.0624$, yet the fused top-1,000 lists held 25\% fewer hidden links (654 vs 870), and a near tie on AUC between shared neighbours and keyword search hid an almost fourfold difference in finds. A public rerun on Wikipedia did not clearly reproduce that loss (0.91 \ci{0.77}{1.07}), and another fusion was best there on both measures; AUC and finds again gave different orders, but no such difference was clear of chance. Both were development tests, with rules written before the run, not preregistered studies. Methods that suggest links should be evaluated at the depth an analyst inspects.
 
-VisionClaw's containment lets an analyst open, discuss and discard a possible link without changing the graph. On a copy of the live graph, a hundred new links changed the two-hop neighbourhood of 15\% to 20\% of pages when a method had scored them highest and 26\% on average when random. Correct links would do so too: the case for containment is that nobody has yet checked which these are.
+VisionClaw's containment lets an analyst open, discuss and discard a possible link without changing the graph. On a copy of the live graph, a hundred new links changed the two-hop neighbourhood of 15\% to 20\% of pages when a method had scored them highest and 26\% on average when random. Correct links would do so too: the case for containment is that nobody knows which these are until someone checks.
 
 On \texttt{visionGraph} 54.3\% of recorded links were derivable from others and had to be set aside, and there and on Wikipedia degree and naming inflated scores; unnamed paraphrase remains. Simple methods still recovered recorded links, though on Debian none clearly beat a maintainer-habit baseline. We make no claim of discovery, which would need review by people.
 
-\paragraph{Code and artefacts.} The source, PDF, figures and many aggregate receipts of this preprint are at \url{https://github.com/DreamLab-AI/VisionClaw/tree/main/docs/research/questions-outside-the-graph}. The folder holds no scripts. The code, protocols, freeze records and counts-only results of the \texttt{visionGraph} tests, and the public rerun, are in the same repository, under \texttt{crates/coanalysis}. The Debian protocol, freeze record and full report are not public, and the \texttt{visionGraph} pages are not released.
+\paragraph{Code and artefacts.} The source, PDF, figures and many aggregate receipts of this preprint are at \url{https://github.com/DreamLab-AI/VisionClaw/tree/main/docs/research/questions-outside-the-graph}. The folder holds no scripts. The code, protocols, freeze records and counts-only results of the \texttt{visionGraph} tests, and the public rerun, are in the same repository, under \texttt{crates/coanalysis}. Limitation~2 lists what is not public.
 
 \begin{thebibliography}{99}
 \footnotesize
