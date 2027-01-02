@@ -15,7 +15,7 @@ review_trigger: "The first discovery method passes the tests of ADR-2276, or non
 repo: visionclaw
 domain: BASELINE-architecture
 evidence_class: source
-acceptance_boundary: "At verified_commit the changed code was read, and two test programs and the acceptance run were run, over made-up data. Candidates from the real corpus have been shown to one person, the owner, in an informal trial whose results are not recorded here. No blind review by people and no use of the shared room by two people. The only evidence from a worn headset is two informal tries by the owner, in which nothing was measured."
+acceptance_boundary: "At verified_commit the changed code was read, and two test programs and the acceptance run were run, over made-up data. Candidates from the real corpus have been shown to one person, the owner, in an informal trial whose results are not recorded here. No blind review by people and no use of the shared room by two people. The only evidence from a worn headset is two informal tries by the owner, and no measurement from either is reported."
 ---
 
 # ADR-2275 — People and agents investigate possible discoveries outside the graph
@@ -241,7 +241,7 @@ left for later work.
 - **What was loaded:** 60 missing-link questions made from the real corpus, the 20 highest-scoring unlinked public pairs of each of shared
   neighbours (SN), keyword search (KW) and text similarity (TS). The rules were written before loading, and nothing was pruned.
 - **How it was loaded:** by a short-lived administrator key, created for that purpose on the development server and removed straight after, at the
-  owner's instruction.
+  owner's instruction. So it was not loaded with an administrator's own standing key, as the rule above describes.
 - **Who judged:** the owner of the corpus himself, in a headset. He judged some of the questions, and saw neither method nor score of one until his first verdict on it.
 - **What it is not:** one rater, who is the owner, on his own notes. It is not a blind review by people and not a study, and it promotes nothing.
   The status of this record and the label of the interface stay as they are.

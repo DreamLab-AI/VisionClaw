@@ -15,7 +15,7 @@ review_trigger: "A new kind of candidate, a change to page identity, private or 
 repo: visionclaw
 domain: DATA-authority-erasure
 evidence_class: source
-acceptance_boundary: "At verified_commit the changed code was read, and its tests and the acceptance run were run, over made-up data. Only synthetic bundles can be loaded unless the owner's trial of ADR-2275 is switched on. In that informal trial real candidates were loaded and shown to the owner; the erasure of a real one and the restore of a store that holds them were not exercised."
+acceptance_boundary: "At verified_commit the changed code was read, and the tests named for that commit under Verification and the acceptance run were run, over made-up data. Only synthetic bundles can be loaded unless the owner's trial of ADR-2275 is switched on. In that informal trial real candidates were loaded and shown to the owner; the erasure of a real one and the restore of a store that holds them were not exercised."
 ---
 
 # ADR-2280 — Candidates have their own store, identifier and erasure

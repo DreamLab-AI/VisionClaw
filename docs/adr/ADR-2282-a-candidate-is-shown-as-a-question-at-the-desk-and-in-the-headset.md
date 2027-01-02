@@ -15,7 +15,7 @@ review_trigger: "Anyone mistakes a candidate for a recorded link, or a headset s
 repo: visionclaw
 domain: XR-client
 evidence_class: source+test
-acceptance_boundary: "Tests and an acceptance run at verified_commit, over made-up data. The frame timing in a headset was taken unworn. Worn only in two informal tries by the owner, on 1 and 2 January 2027, with nothing measured and no checklist followed: reading comfort, the mark in stereo and real presses are not confirmed by a structured check. The room was tried with two signed desks and a server, not with a headset and not by two people."
+acceptance_boundary: "Tests and an acceptance run at verified_commit, over made-up data. The frame timing in a headset was taken unworn. Worn only in two informal tries by the owner, on 1 and 2 January 2027, with no measurement reported and no checklist followed: reading comfort, the mark in stereo and real presses are not confirmed by a structured check. The room was tried with two signed desks and a server, not with a headset and not by two people."
 ---
 
 # ADR-2282 — A candidate is shown as a question, at the desk and in the headset
@@ -320,5 +320,5 @@ rough 95 % intervals over rounds.
 - **1 January:** one try in a worn headset, on made-up pages and questions from a throwaway server. The owner reported that it worked as designed.
 - **2 January:** the owner judged some questions made from the real corpus in a headset, connected to a development server (ADR-2275, "Owner's trial on the real
   corpus"). The results are not recorded here.
-- **Nothing was measured in either**, and the structured headset checklist was not followed. So neither confirms reading comfort, the mark in stereo or
+- **No measurement from either is reported here**, and the structured headset checklist was not followed. So neither confirms reading comfort, the mark in stereo or
   the presses. The shared room has still not been used by two people.
