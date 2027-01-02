@@ -7,7 +7,7 @@ implementation_status: complete
 activation_status: inactive
 supersedes: []
 superseded_by: []
-verified_commit: b9f6800c3a144d1310ed1914561bb5d83d67ed10
+verified_commit: d3fa0034586fd02688df1d19a8b8b02cd779142f
 verified_paths: [xr-client/scripts/person_look.gd, xr-client/materials/person_common.gdshaderinc, xr-client/scripts/start_spot.gd, xr-client/scripts/avatar.gd, xr-client/scenes/Avatar.tscn, xr-client/rust/src/presence.rs]
 owner: jjohare
 review_trigger: the owner accepts or rejects this record; the first session with two headsets; a change to the domain palette or agent colours; body tracking or colocation
@@ -82,6 +82,7 @@ The decision is not changed by this note. The ids are rows of the open-work regi
 - **`7e3f4b48e`, one of the eight colours (read 2026-12-28).** `person_look.gd` moves the fifth colour to `#b4759c`, clear of the idle agents' slate; the choice of colour and marking from the key is as it was. `presence.rs` changes a comment. The clauses hold.
 - **`a0cebbd7d`, an open question in a shared room (read on 2026-12-29).** `presence.rs` gains the question that a user shows the room. Nothing of how a person is drawn or where they begin. The clauses hold.
 - **`b9f6800c3`, the shader of the head, body and hands (read 2027-01-02).** `person_common.gdshaderinc` is now in `verified_paths`. It hangs the body upright under the head, puts a left hand's thumb on its inner side, paints the bands and the crown from the marking, and makes the left cuff pale and the right one dark. Decisions 1 to 3 hold in it.
+- **`d3fa00345`, a comment in the shader (read 2027-01-02).** Only a comment in `person_common.gdshaderinc` changes: the zip runs the whole front and is missing only where a band is pale. Nothing is drawn differently.
 
 **Kept from earlier checks.** Each point is as it was written on its day; line numbers, "above" and "at HEAD" are of that commit, and a later line, an amendment or the check above may have settled it.
 
